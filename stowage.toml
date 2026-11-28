@@ -1,0 +1,21 @@
+# Stowage's own rules, checked by crates/stowage-rules/tests/stowage.rs.
+
+[groups]
+test-only = { name = ["insta", "proptest"] }
+async-runtimes = { name = ["tokio", "async-std"] }
+
+[[forbid]]
+name = "test-only-crates-stay-in-tests"
+from = "workspace"
+to = "test-only"
+reach = "transitive"
+kinds = ["normal", "build"]
+reason = "Test-only crates are dev-dependencies, so users never build them."
+
+[[forbid]]
+name = "no-async-runtime"
+from = "workspace"
+to = "async-runtimes"
+reach = "transitive"
+kinds = ["normal", "build"]
+reason = "Checking a dependency graph needs no async runtime, and users shouldn't build one for it."
