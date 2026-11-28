@@ -1,0 +1,10 @@
+[package]
+name = "shop-cli"
+description = "Prints the total of an order stored as JSON"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+shop-repository.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,10 @@
+[package]
+name = "shop-tests"
+description = "Tests of the workspace as a whole"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+shop-cli.workspace = true
+stowage-rules.workspace = true

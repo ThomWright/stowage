@@ -51,6 +51,19 @@ jobs:
       - name: Check fixture lockfiles are up to date
         run: git diff --exit-code
 
+  example:
+    name: example workspace
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: examples/shop
+      - run: cargo fmt --all --check --manifest-path examples/shop/Cargo.toml
+      - run: cargo clippy --workspace --all-targets --locked --manifest-path examples/shop/Cargo.toml
+      - run: cargo test --workspace --locked --manifest-path examples/shop/Cargo.toml
+
   deny:
     name: cargo-deny
     runs-on: ubuntu-latest

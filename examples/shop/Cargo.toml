@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+members = ["shop-domain", "shop-repository", "shop-cli", "shop-tests"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+shop-cli = { path = "shop-cli" }
+shop-domain = { path = "shop-domain" }
+shop-repository = { path = "shop-repository" }
+stowage-rules = { path = "../../crates/stowage-rules" }
+thiserror = "2.0.21"

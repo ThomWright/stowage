@@ -1,4 +1,5 @@
 /target
+/examples/*/target
 /.local
 
 # insta writes these when a snapshot doesn't match; review them with `cargo insta review`.

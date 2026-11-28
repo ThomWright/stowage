@@ -1,0 +1,30 @@
+[groups]
+domain = { name = "shop-domain", workspace = true }
+entrypoints = { workspace = true, bin = true }
+test-harnesses = { name = "*-tests", workspace = true }
+serialisation = { name = ["serde", "serde_*"] }
+
+[[forbid]]
+name = "domain-is-the-bottom-layer"
+from = "domain"
+to = "workspace"
+reason = "Every other crate builds on the domain."
+
+[[forbid]]
+name = "only-test-harnesses-depend-on-entrypoints"
+from = { not = "test-harnesses" }
+to = "entrypoints"
+reason = "Code needed by another crate belongs in a library."
+
+[[forbid]]
+name = "nothing-depends-on-test-harnesses"
+from = "workspace"
+to = "test-harnesses"
+reason = "Test harnesses bring in test-only dependencies, which must never end up in a deployable."
+
+[[forbid]]
+name = "domain-does-not-serialise"
+from = "domain"
+to = "serialisation"
+reach = "transitive"
+reason = "A serialised form is a contract, owned by the crate that stores or sends it."
