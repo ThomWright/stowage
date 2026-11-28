@@ -1,0 +1,144 @@
+//! The README's TOML examples are valid, so they can't drift from the config format.
+//!
+//! Configs are checked against the `orders` fixture workspace, whose crate names appear in the
+//! README.
+
+mod common;
+
+use stowage_rules::Config;
+
+const README: &str = include_str!("../README.md");
+
+/// The contents of each fenced block in `markdown` whose language is TOML.
+///
+/// Fences may be indented, use backticks or tildes, and have more after the language, such as
+/// `toml,ignore`. Every block is tracked, so a fence inside another language's block isn't
+/// mistaken for one.
+///
+/// # Panics
+///
+/// If a block is still open at the end.
+fn toml_blocks(markdown: &str) -> Vec<String> {
+    struct Open<'a> {
+        /// The run of backticks or tildes which opened the block.
+        fence: &'a str,
+        toml: bool,
+        contents: String,
+    }
+
+    /// The run of three or more backticks or tildes at the start of `line`, and what follows.
+    fn fence(line: &str) -> Option<(&str, &str)> {
+        let marker = line.chars().next().filter(|c| *c == '`' || *c == '~')?;
+        let length = line.len() - line.trim_start_matches(marker).len();
+        (length >= 3).then(|| line.split_at(length))
+    }
+
+    let mut blocks = Vec::new();
+    let mut open: Option<Open<'_>> = None;
+    for line in markdown.lines() {
+        let trimmed = line.trim();
+        match &mut open {
+            None => {
+                let Some((fence, info)) = fence(trimmed) else {
+                    continue;
+                };
+                let language = info.split([',', ' ']).next().unwrap_or_default();
+                open = Some(Open {
+                    fence,
+                    toml: language.eq_ignore_ascii_case("toml"),
+                    contents: String::new(),
+                });
+            }
+            // A closing fence is at least as long as the opening one, with nothing after it.
+            Some(block)
+                if fence(trimmed).is_some_and(|(fence, rest)| {
+                    rest.is_empty() && fence.starts_with(block.fence)
+                }) =>
+            {
+                if block.toml {
+                    blocks.push(std::mem::take(&mut block.contents));
+                }
+                open = None;
+            }
+            Some(block) => {
+                block.contents.push_str(line);
+                block.contents.push('\n');
+            }
+        }
+    }
+    assert!(open.is_none(), "a fenced block is never closed");
+    blocks
+}
+
+/// Whether `block` is part of a `Cargo.toml` rather than a Stowage config.
+fn is_manifest(block: &str) -> bool {
+    block.trim_start().starts_with("[dev-dependencies]")
+}
+
+#[test]
+fn every_config_in_the_readme_is_valid() {
+    let graph = common::fixture("orders");
+    let configs: Vec<String> = toml_blocks(README)
+        .into_iter()
+        .filter(|block| !is_manifest(block))
+        .collect();
+    assert!(!configs.is_empty(), "the README has no configs");
+
+    for config in configs {
+        if let Err(errors) = Config::parse(&config, &graph) {
+            panic!("invalid config in the README:\n{config}\n{errors}");
+        }
+    }
+}
+
+#[test]
+fn every_manifest_snippet_in_the_readme_is_valid_toml() {
+    let manifests: Vec<String> = toml_blocks(README)
+        .into_iter()
+        .filter(|block| is_manifest(block))
+        .collect();
+    assert!(!manifests.is_empty(), "the README has no manifest snippets");
+
+    for manifest in manifests {
+        if let Err(error) = manifest.parse::<toml::Table>() {
+            panic!("invalid TOML in the README:\n{manifest}\n{error}");
+        }
+    }
+}
+
+#[test]
+fn toml_blocks_are_found_whatever_their_fence() {
+    let markdown = "\
+```toml
+a = 1
+```
+
+- In a list:
+
+  ~~~TOML
+  b = 2
+  ~~~
+
+```toml,ignore
+c = 3
+```
+
+````markdown
+```toml
+not = \"a block\"
+```
+````
+";
+    let blocks: Vec<String> = toml_blocks(markdown)
+        .iter()
+        .map(|block| block.trim().to_owned())
+        .collect();
+
+    assert_eq!(blocks, ["a = 1", "b = 2", "c = 3"]);
+}
+
+#[test]
+#[should_panic(expected = "never closed")]
+fn a_block_left_open_is_an_error() {
+    toml_blocks("```toml\na = 1\n");
+}

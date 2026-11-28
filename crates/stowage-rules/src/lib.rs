@@ -1,7 +1,4 @@
-//! Declarative dependency rules for Cargo workspaces.
-//!
-//! Stowage checks rules such as "the domain crate depends on no infrastructure" against a
-//! workspace's dependency graph, from a `stowage.toml` config, inside `cargo test`.
+#![doc = include_str!("../README.md")]
 
 mod assert;
 mod check;

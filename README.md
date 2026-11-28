@@ -2,9 +2,16 @@
 
 Declarative dependency rules for Cargo workspaces.
 
-Teams that split a Rust service into a workspace of crates usually have rules about which crates may depend on which: the domain stays free of infrastructure, nothing depends on a binary, test harnesses never reach production code. Cargo doesn't enforce any of this. Stowage checks these rules from a `stowage.toml` config, inside `cargo test`.
-
 Stowage is in early development and not yet published.
+
+> [!NOTE]
+> This project is heavily vibe coded.
+
+## Usage
+
+[`crates/stowage-rules`](crates/stowage-rules/README.md) explains how to write the rules and check them from a test. [`examples/shop`](examples/shop/README.md) is a small example workspace.
+
+Stowage checks its own dependencies too, with the rules in [`stowage.toml`](stowage.toml).
 
 ## Development
 
@@ -16,9 +23,17 @@ cargo test --workspace --locked
 
 They need no network access: the tests load small fixture workspaces, described in [`crates/stowage-rules/tests/fixtures`](crates/stowage-rules/tests/fixtures/README.md).
 
+CI also checks the example workspace, which is separate from Stowage's:
+
+```sh
+cargo test --workspace --locked --manifest-path examples/shop/Cargo.toml
+```
+
+It builds `stowage-rules` from this repository, but has its own `Cargo.lock`. After changing `stowage-rules`' dependencies, run that command once without `--locked`, and commit the example's updated lockfile.
+
 The search for dependency paths has [proptest](https://proptest-rs.github.io/proptest/) property tests. When one fails, proptest saves the failing case under `proptest-regressions/` and replays it on every later run, so commit that file with the fix. Set `PROPTEST_CASES` (default 256) to run more cases.
 
-Messages that users read, such as config errors, are checked with [insta](https://insta.rs) inline snapshots, so a change to their wording shows up as a diff in review. They aren't a contract: improve them freely, and accept the new snapshots with `cargo insta review`, from [cargo-insta](https://insta.rs/docs/cli/).
+Messages shown to users, such as config errors, are checked with [insta](https://insta.rs) inline snapshots, so a change to their wording shows up as a diff in review. They aren't a contract: improve them freely, and accept the new snapshots with `cargo insta review`, from [cargo-insta](https://insta.rs/docs/cli/).
 
 ## License
 
