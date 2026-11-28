@@ -1,7 +1,7 @@
-//! Checking rules against fixture workspaces, and rendering the report. `orders` and
-//! `orders-broken` are the design doc's worked example; `features` covers how a source crate's
-//! features and build dependencies count; `versions` has two versions of one crate. Each
-//! fixture's README has a diagram.
+//! Checking rules against fixture workspaces, and rendering the report. `orders` follows the
+//! worked example's rules and `orders-broken` breaks each of them; `features` covers which of a
+//! source crate's features and build dependencies are checked; `versions` has two versions of one
+//! crate. Each fixture's README has a diagram.
 
 #![expect(
     clippy::expect_used,
@@ -19,7 +19,8 @@ static ORDERS_BROKEN: LazyLock<Graph> = LazyLock::new(|| common::fixture("orders
 static FEATURES: LazyLock<Graph> = LazyLock::new(|| common::fixture("features"));
 static VERSIONS: LazyLock<Graph> = LazyLock::new(|| common::fixture("versions"));
 
-/// The design doc's worked example, which `orders` follows and `orders-broken` breaks.
+/// The worked example: five rules for a service with a domain, adapters, entrypoints and a test
+/// harness. `orders` follows them and `orders-broken` breaks each one.
 const WORKED_EXAMPLE: &str = include_str!("fixtures/orders/stowage.toml");
 
 /// A violation as (rule, source, target, target group, path kind).

@@ -1,11 +1,11 @@
 # orders
 
-The design doc's worked example: a workspace with no violations of its rules.
+A workspace which follows the worked example: five rules for a service with a domain, adapters, entrypoints and a test harness.
 
 ```text
 orders-tests ──► orders-api ──┬──► orders-domain
                   [bin]       ├──► orders-db ──┬──► orders-domain
-                              │                ├──► sqlx-core
+                              │                ├──► db-pool ──► sqlx-core
                               │                └──► serde
                               ├──► orders-ids
                               └──► async-graphql
@@ -17,8 +17,8 @@ orders-worker ──┬──► orders-domain
 - `orders-domain` depends on nothing, so it is the bottom layer.
 - Only the test harness, `orders-tests`, depends on an entrypoint. It depends on nothing else, so it tests the service through its API.
 - Nothing depends on the test harness.
-- Serialisation (`serde`) and SQL (`sqlx-core`, through `db-pool`) are reached only through `orders-db`, so the domain doesn't reach infrastructure, even transitively.
+- Serialisation (`serde`) and SQL (`sqlx-core`, through `db-pool`) are reached only through `orders-db`. So the domain depends on no infrastructure, directly or through other crates, and on no serialisation crate directly.
 
 `orders-api` and `orders-worker` have a lib target as well as a bin, because Cargo ignores a dependency on a crate with no lib target.
 
-Its `stowage.toml` is the worked example.
+The rules are in [`stowage.toml`](stowage.toml).
