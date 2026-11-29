@@ -40,7 +40,8 @@ pub struct Violation {
     path: Vec<Hop>,
 }
 
-/// A crate on the path of a [`Violation`].
+/// One step along the path of a [`Violation`]: a dependency of the previous crate, or of the
+/// source crate for the first hop, on the crate reached by the hop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hop {
     name: String,
@@ -93,21 +94,21 @@ impl Violation {
         self.kind
     }
 
-    /// The crates on a shortest path from the source to the target, in order, starting with one
-    /// of the source's own dependencies and ending with the target. The source isn't included, so
-    /// a direct dependency's path is just the target.
+    /// The hops along a shortest path from the source to the target, in order. The first is one
+    /// of the source's own dependencies, and the last reaches the target, so a direct
+    /// dependency's path is one hop.
     pub fn path(&self) -> &[Hop] {
         &self.path
     }
 }
 
 impl Hop {
-    /// The crate's name.
+    /// The name of the crate reached by the hop.
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// The crate's version.
+    /// The version of the crate reached by the hop.
     pub fn version(&self) -> &str {
         &self.version
     }
