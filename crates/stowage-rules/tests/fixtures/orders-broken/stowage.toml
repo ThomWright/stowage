@@ -19,7 +19,7 @@ reason = "Every other crate builds on the domain."
 name = "only-test-harnesses-depend-on-entrypoints"
 from = { not = "test-harnesses" }
 to = "entrypoints"
-reason = "Code another crate needs belongs in a library."
+reason = "Code needed by another crate belongs in a library."
 
 [[forbid]]
 name = "nothing-depends-on-test-harnesses"
@@ -32,7 +32,7 @@ name = "domain-is-independent-of-infrastructure"
 from = "domain"
 to = ["graphql", "sql", "grpc", "http", "amqp"]
 reach = "transitive"
-reason = "Keeping transport and storage out of the domain means its rules can be tested without infrastructure."
+reason = "Keeping transport and storage out of the domain means its logic can be tested without infrastructure."
 
 [[forbid]]
 name = "domain-does-not-serialise"

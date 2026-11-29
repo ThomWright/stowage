@@ -393,7 +393,7 @@ fn the_report_shows_each_violation_with_its_path_and_reason() {
 
     error[only-test-harnesses-depend-on-entrypoints]: orders-api depends on orders-worker (entrypoints)
       orders-api → orders-worker
-      reason: Code another crate needs belongs in a library.
+      reason: Code needed by another crate belongs in a library.
 
     error[nothing-depends-on-test-harnesses]: orders-worker depends on orders-tests (test-harnesses)
       orders-worker → orders-tests (dev)
@@ -401,7 +401,7 @@ fn the_report_shows_each_violation_with_its_path_and_reason() {
 
     error[domain-is-independent-of-infrastructure]: orders-domain depends on sqlx-core (sql)
       orders-domain → db-pool → sqlx-core
-      reason: Keeping transport and storage out of the domain means its rules can be tested without infrastructure.
+      reason: Keeping transport and storage out of the domain means its logic can be tested without infrastructure.
 
     error[domain-does-not-serialise]: orders-domain depends on serde (serialisation)
       orders-domain → serde
