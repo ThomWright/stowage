@@ -24,7 +24,7 @@ static VERSIONS: LazyLock<Graph> = LazyLock::new(|| common::fixture("versions"))
 const WORKED_EXAMPLE: &str = include_str!("fixtures/orders/stowage.toml");
 
 /// A violation as (rule, source, target, target group, path kind).
-type Found = (String, String, String, String, PathKind);
+type Found = (String, String, String, Option<String>, PathKind);
 
 fn violations(toml: &str, graph: &Graph) -> Vec<Found> {
     let config = Config::parse(toml, graph).expect("config is valid");
@@ -37,7 +37,7 @@ fn violations(toml: &str, graph: &Graph) -> Vec<Found> {
                 v.rule().to_owned(),
                 v.source().to_owned(),
                 v.target().to_owned(),
-                v.target_group().to_owned(),
+                v.target_group().map(str::to_owned),
                 v.kind(),
             )
         })
@@ -69,19 +69,32 @@ fn paths(toml: &str, graph: &Graph) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
-fn found(rule: &str, source: &str, target: &str, group: &str, kind: PathKind) -> Found {
+/// A violation whose target was named in a rule directly or by an inline group, so it isn't in a
+/// named group.
+fn found(rule: &str, source: &str, target: &str, kind: PathKind) -> Found {
     (
         rule.to_owned(),
         source.to_owned(),
         target.to_owned(),
-        group.to_owned(),
+        None,
+        kind,
+    )
+}
+
+/// A violation whose target is in the named group `group`.
+fn found_in(rule: &str, source: &str, target: &str, group: &str, kind: PathKind) -> Found {
+    (
+        rule.to_owned(),
+        source.to_owned(),
+        target.to_owned(),
+        Some(group.to_owned()),
         kind,
     )
 }
 
 #[test]
 fn worked_example_passes_on_a_workspace_that_follows_it() {
-    // Includes `orders-tests → orders-api`, which the negated `from` of
+    // Includes `orders-tests → orders-api`, which the `except` in the `from` of
     // `only-test-harnesses-depend-on-entrypoints` allows.
     assert_eq!(violations(WORKED_EXAMPLE, &ORDERS), []);
 }
@@ -96,25 +109,22 @@ fn worked_example_catches_each_violation() {
                 "domain-is-the-bottom-layer",
                 "orders-domain",
                 "orders-ids",
-                "workspace",
                 PathKind::Normal
             ),
             found(
                 "only-test-harnesses-depend-on-entrypoints",
                 "orders-api",
                 "orders-worker",
-                "entrypoints",
                 PathKind::Normal
             ),
             found(
                 "nothing-depends-on-test-harnesses",
                 "orders-worker",
                 "orders-tests",
-                "test-harnesses",
                 PathKind::Dev
             ),
             // Through `db-pool`, which is not itself in any of the rule's groups.
-            found(
+            found_in(
                 "domain-is-independent-of-infrastructure",
                 "orders-domain",
                 "sqlx-core",
@@ -122,7 +132,7 @@ fn worked_example_catches_each_violation() {
                 PathKind::Normal
             ),
             // Only `orders-domain`'s own `serde` feature turns this dependency on.
-            found(
+            found_in(
                 "domain-does-not-serialise",
                 "orders-domain",
                 "serde",
@@ -136,13 +146,10 @@ fn worked_example_catches_each_violation() {
 #[test]
 fn only_the_rules_kinds_are_violations() {
     let toml = r#"
-        [groups]
-        test-harnesses = { name = "*-tests", workspace = true }
-
         [[forbid]]
         name = "r"
-        from = "workspace"
-        to = "test-harnesses"
+        from = { workspace = true }
+        to = "orders-tests"
         kinds = ["normal", "build"]
         reason = "r"
     "#;
@@ -155,10 +162,6 @@ fn a_target_reached_by_several_edges_is_reported_once_with_the_most_serious_kind
     let rule = |kinds: &str| {
         format!(
             r#"
-            [groups]
-            domain = {{ name = "domain", workspace = true }}
-            dual = {{ name = "dual" }}
-
             [[forbid]]
             name = "r"
             from = "domain"
@@ -170,54 +173,180 @@ fn a_target_reached_by_several_edges_is_reported_once_with_the_most_serious_kind
     };
     assert_eq!(
         violations(&rule(r#"["normal", "build", "dev"]"#), &FEATURES),
-        [found("r", "domain", "dual", "dual", PathKind::Normal)]
+        [found("r", "domain", "dual", PathKind::Normal)]
     );
     assert_eq!(
         violations(&rule(r#"["build"]"#), &FEATURES),
-        [found("r", "domain", "dual", "dual", PathKind::Build)]
+        [found("r", "domain", "dual", PathKind::Build)]
     );
     assert_eq!(violations(&rule(r#"["dev"]"#), &FEATURES), []);
+}
+
+#[test]
+fn a_crate_named_in_a_rule_is_a_target() {
+    let toml = r#"
+        [[forbid]]
+        name = "r"
+        from = "domain"
+        to = ["serde", "sqlx-*"]
+        reach = "transitive"
+        reason = "r"
+    "#;
+    assert_eq!(
+        violations(toml, &FEATURES),
+        [
+            found("r", "domain", "serde", PathKind::Normal),
+            found("r", "domain", "sqlx-core", PathKind::Build),
+        ]
+    );
+}
+
+#[test]
+fn an_inline_group_selects_its_targets() {
+    let toml = r#"
+        [[forbid]]
+        name = "r"
+        from = "domain"
+        to = { workspace = false }
+        reason = "r"
+    "#;
+    assert_eq!(
+        violations(toml, &FEATURES),
+        [
+            found("r", "domain", "dual", PathKind::Normal),
+            found("r", "domain", "serde", PathKind::Normal),
+        ]
+    );
+}
+
+#[test]
+fn a_target_in_a_named_group_is_labelled_with_it() {
+    let toml = r#"
+        [groups]
+        serialisation = { name = "serde" }
+
+        [[forbid]]
+        name = "r"
+        from = "domain"
+        to = { group = "serialisation" }
+        reason = "r"
+    "#;
+    assert_eq!(
+        violations(toml, &FEATURES),
+        [found_in(
+            "r",
+            "domain",
+            "serde",
+            "serialisation",
+            PathKind::Normal
+        )]
+    );
 }
 
 #[test]
 fn a_target_in_several_groups_is_labelled_with_the_first() {
     let toml = r#"
         [groups]
-        domain = { name = "domain", workspace = true }
         serialisation = { name = "serde" }
+        external = { workspace = false }
 
         [[forbid]]
         name = "r"
         from = "domain"
-        to = ["serialisation", "external"]
+        to = { group = ["serialisation", "external"] }
         reason = "r"
     "#;
     assert_eq!(
         violations(toml, &FEATURES),
         [
-            found("r", "domain", "dual", "external", PathKind::Normal),
-            found("r", "domain", "serde", "serialisation", PathKind::Normal),
+            found_in("r", "domain", "dual", "external", PathKind::Normal),
+            found_in("r", "domain", "serde", "serialisation", PathKind::Normal),
         ]
+    );
+}
+
+#[test]
+fn except_leaves_crates_out_of_the_sources() {
+    let toml = r#"
+        [[forbid]]
+        name = "r"
+        from = { workspace = true, except = "dom*" }
+        to = { workspace = false }
+        reason = "r"
+    "#;
+    assert_eq!(
+        violations(toml, &FEATURES),
+        [found("r", "shared", "sqlx-core", PathKind::Normal)]
+    );
+}
+
+#[test]
+fn except_leaves_crates_out_of_the_targets() {
+    let toml = r#"
+        [groups]
+        external = { workspace = false, except = "serde" }
+
+        [[forbid]]
+        name = "r"
+        from = { workspace = true }
+        to = { group = "external" }
+        reason = "r"
+
+        [[forbid]]
+        name = "s"
+        from = { workspace = true }
+        to = { workspace = false, except = ["dual", "sqlx_*"] }
+        reason = "r"
+    "#;
+    assert_eq!(
+        violations(toml, &FEATURES),
+        [
+            found_in("r", "domain", "dual", "external", PathKind::Normal),
+            found_in("r", "shared", "sqlx-core", "external", PathKind::Normal),
+            found("s", "domain", "serde", PathKind::Normal),
+        ]
+    );
+}
+
+/// A transitive rule searches through a crate left out of its targets, so `except` can say a
+/// crate may only build on certain others.
+#[test]
+fn a_transitive_rule_searches_through_crates_left_out_of_its_targets() {
+    // `api` reaches `dual` only through `domain`, which isn't a target. `domain`'s optional
+    // `serde` is off, because `api` doesn't turn it on. `sqlx-core` is behind `shared`, which is
+    // a target, or behind a build dependency.
+    let toml = r#"
+        [[forbid]]
+        name = "r"
+        from = "api"
+        to = { name = "*", except = "domain" }
+        reach = "transitive"
+        kinds = ["normal"]
+        reason = "r"
+    "#;
+    assert_eq!(
+        violations(toml, &FEATURES)
+            .into_iter()
+            .map(|(_, _, target, _, _)| target)
+            .collect::<Vec<_>>(),
+        ["dual", "shared"]
     );
 }
 
 #[test]
 fn only_workspace_members_are_sources() {
     // `dual → sqlx-core` is an edge from an external crate, so it isn't checked. `shared` reaches
-    // `sqlx-core` through its own optional `sqlx` feature, which counts when it's the source.
+    // `sqlx-core` through its own optional `sqlx` feature, which is on when it's the source.
     let toml = r#"
-        [groups]
-        sql = { name = "sqlx-core" }
-
         [[forbid]]
         name = "r"
-        from = "workspace"
-        to = "sql"
+        from = { name = "*" }
+        to = "sqlx-core"
         reason = "r"
     "#;
     assert_eq!(
         violations(toml, &FEATURES),
-        [found("r", "shared", "sqlx-core", "sql", PathKind::Normal)]
+        [found("r", "shared", "sqlx-core", PathKind::Normal)]
     );
 }
 
@@ -250,16 +379,16 @@ fn violations_are_ordered_by_source_then_target() {
     let toml = r#"
         [[forbid]]
         name = "r"
-        from = "workspace"
-        to = "external"
+        from = { workspace = true }
+        to = { workspace = false }
         reason = "r"
     "#;
     assert_eq!(
         violations(toml, &FEATURES),
         [
-            found("r", "domain", "dual", "external", PathKind::Normal),
-            found("r", "domain", "serde", "external", PathKind::Normal),
-            found("r", "shared", "sqlx-core", "external", PathKind::Normal),
+            found("r", "domain", "dual", PathKind::Normal),
+            found("r", "domain", "serde", PathKind::Normal),
+            found("r", "shared", "sqlx-core", PathKind::Normal),
         ]
     );
 }
@@ -268,14 +397,10 @@ fn violations_are_ordered_by_source_then_target() {
 fn a_direct_rule_ignores_dependencies_of_dependencies() {
     // `orders-domain` reaches `sqlx-core` only through `db-pool`.
     let toml = r#"
-        [groups]
-        domain = { name = "orders-domain", workspace = true }
-        sql = { name = "sqlx-core" }
-
         [[forbid]]
         name = "r"
-        from = "domain"
-        to = "sql"
+        from = "orders-domain"
+        to = "sqlx-core"
         reason = "r"
     "#;
     assert_eq!(violations(toml, &ORDERS_BROKEN), []);
@@ -286,14 +411,10 @@ fn a_transitive_rule_only_checks_paths_from_its_sources() {
     // `orders-api` and `orders-worker` reach `sqlx-core` through `orders-db`, but only the domain
     // is a source.
     let toml = r#"
-        [groups]
-        domain = { name = "orders-domain", workspace = true }
-        sql = { name = "sqlx-core" }
-
         [[forbid]]
         name = "r"
-        from = "domain"
-        to = "sql"
+        from = "orders-domain"
+        to = "sqlx-core"
         reach = "transitive"
         reason = "r"
     "#;
@@ -307,14 +428,10 @@ fn a_transitive_path_through_a_build_dependency_is_a_build_path() {
     let rule = |kinds: &str| {
         format!(
             r#"
-            [groups]
-            domain = {{ name = "domain", workspace = true }}
-            sql = {{ name = "sqlx-core" }}
-
             [[forbid]]
             name = "r"
             from = "domain"
-            to = "sql"
+            to = "sqlx-core"
             reach = "transitive"
             kinds = {kinds}
             reason = "r"
@@ -323,7 +440,7 @@ fn a_transitive_path_through_a_build_dependency_is_a_build_path() {
     };
     assert_eq!(
         violations(&rule(r#"["normal", "build", "dev"]"#), &FEATURES),
-        [found("r", "domain", "sqlx-core", "sql", PathKind::Build)]
+        [found("r", "domain", "sqlx-core", PathKind::Build)]
     );
     assert_eq!(violations(&rule(r#"["normal"]"#), &FEATURES), []);
 }
@@ -358,12 +475,9 @@ fn violations_carry_a_shortest_path_from_the_source_to_the_target() {
 /// `app` reaches `codec` 1.0.0 directly and 2.0.0 through `codec-compat`, and each is a
 /// violation of its own.
 const CODEC: &str = r#"
-    [groups]
-    codec = { name = "codec" }
-
     [[forbid]]
     name = "no-codec"
-    from = "workspace"
+    from = { workspace = true }
     to = "codec"
     reach = "transitive"
     reason = "Encoding belongs at the edges."
@@ -387,15 +501,15 @@ fn each_version_of_a_target_is_a_separate_violation() {
 #[test]
 fn the_report_shows_each_violation_with_its_path_and_reason() {
     insta::assert_snapshot!(report(WORKED_EXAMPLE, &ORDERS_BROKEN), @r#"
-    error[domain-is-the-bottom-layer]: orders-domain depends on orders-ids (workspace)
+    error[domain-is-the-bottom-layer]: orders-domain depends on orders-ids
       orders-domain → orders-ids
       reason: Every other crate builds on the domain.
 
-    error[only-test-harnesses-depend-on-entrypoints]: orders-api depends on orders-worker (entrypoints)
+    error[only-test-harnesses-depend-on-entrypoints]: orders-api depends on orders-worker
       orders-api → orders-worker
       reason: Code needed by another crate belongs in a library.
 
-    error[nothing-depends-on-test-harnesses]: orders-worker depends on orders-tests (test-harnesses)
+    error[nothing-depends-on-test-harnesses]: orders-worker depends on orders-tests
       orders-worker → orders-tests (dev)
       reason: Test harnesses bring in mocks and fixtures, which must never end up in a deployable.
 
@@ -415,13 +529,12 @@ fn the_report_shows_each_violation_with_its_path_and_reason() {
 fn build_paths_are_labelled() {
     let toml = r#"
         [groups]
-        domain = { name = "domain", workspace = true }
         sql = { name = "sqlx-core" }
 
         [[forbid]]
         name = "domain-avoids-sql"
         from = "domain"
-        to = "sql"
+        to = { group = "sql" }
         reach = "transitive"
         reason = "The domain is tested without a database."
     "#;
@@ -437,15 +550,15 @@ fn build_paths_are_labelled() {
 #[test]
 fn crate_names_with_several_versions_are_shown_with_their_version() {
     insta::assert_snapshot!(report(CODEC, &VERSIONS), @r#"
-    error[no-codec]: app depends on codec@1.0.0 (codec)
+    error[no-codec]: app depends on codec@1.0.0
       app → codec@1.0.0
       reason: Encoding belongs at the edges.
 
-    error[no-codec]: app depends on codec@2.0.0 (codec)
+    error[no-codec]: app depends on codec@2.0.0
       app → codec-compat → codec@2.0.0
       reason: Encoding belongs at the edges.
 
-    error[no-codec]: lib depends on codec@2.0.0 (codec)
+    error[no-codec]: lib depends on codec@2.0.0
       lib → codec-compat → codec@2.0.0
       reason: Encoding belongs at the edges.
 
@@ -455,8 +568,7 @@ fn crate_names_with_several_versions_are_shown_with_their_version() {
 
 #[test]
 fn warnings_come_before_violations_one_per_line() {
-    // `fakes` and `harnesses` match nothing, so negating them excludes nothing, which is warned
-    // about for each.
+    // `fakes` and `harnesses` aren't used by any rule, which is warned about for each.
     let toml = r#"
         [groups]
         fakes = { name = "*-fake" }
@@ -465,13 +577,13 @@ fn warnings_come_before_violations_one_per_line() {
 
         [[forbid]]
         name = "nothing-depends-on-test-harnesses"
-        from = { not = ["fakes", "harnesses"] }
-        to = "test-harnesses"
+        from = { workspace = true }
+        to = { group = "test-harnesses" }
         reason = "Test harnesses bring in mocks and fixtures, which must never end up in a deployable."
     "#;
     insta::assert_snapshot!(report(toml, &ORDERS_BROKEN), @r#"
-    warning: group `fakes` matches no package, so negating it in `from` excludes nothing; was a crate renamed?
-    warning: group `harnesses` matches no package, so negating it in `from` excludes nothing; was a crate renamed?
+    warning: group `fakes` isn't used by any rule
+    warning: group `harnesses` isn't used by any rule
 
     error[nothing-depends-on-test-harnesses]: orders-worker depends on orders-tests (test-harnesses)
       orders-worker → orders-tests (dev)

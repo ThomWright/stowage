@@ -10,7 +10,7 @@ use std::fmt;
 use crate::config::ConfigWarning;
 use crate::graph::{Edge, EdgeKind, Graph, Node, Package, PackageId, Platform, Resolution};
 use crate::group::Groups;
-use crate::rule::{PathKind, Reach, Rule, Sources};
+use crate::rule::{PathKind, Reach, Rule, Selector};
 
 /// The result of checking a config against a workspace.
 ///
@@ -35,7 +35,7 @@ pub struct Violation {
     source_version: String,
     target: String,
     target_version: String,
-    target_group: String,
+    target_group: Option<String>,
     kind: PathKind,
     path: Vec<Hop>,
 }
@@ -82,9 +82,11 @@ impl Violation {
         &self.target
     }
 
-    /// The first of the rule's `to` groups that the target is in.
-    pub fn target_group(&self) -> &str {
-        &self.target_group
+    /// The named group the target is in, if the rule's `to` refers to named groups: the first
+    /// of them that the target is in. `None` if the rule names the target's crate directly or by
+    /// an inline group.
+    pub fn target_group(&self) -> Option<&str> {
+        self.target_group.as_deref()
     }
 
     /// The kind of the path from the source to the target. When the source reaches the target
@@ -147,11 +149,11 @@ impl Report {
     fn fmt_violation(&self, violation: &Violation, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let source = self.crate_name(&violation.source, &violation.source_version);
         let target = self.crate_name(&violation.target, &violation.target_version);
-        writeln!(
-            f,
-            "error[{}]: {source} depends on {target} ({})",
-            violation.rule, violation.target_group
-        )?;
+        write!(f, "error[{}]: {source} depends on {target}", violation.rule)?;
+        if let Some(group) = &violation.target_group {
+            write!(f, " ({group})")?;
+        }
+        writeln!(f)?;
         write!(f, "  {source}")?;
         for hop in &violation.path {
             write!(f, " → {}", self.crate_name(&hop.name, &hop.version))?;
@@ -303,25 +305,20 @@ fn violations(groups: &Groups, rule: &Rule, graph: &Graph) -> Vec<Violation> {
         .iter()
         // There's a resolution for each workspace member, and only for them, so only members are
         // ever sources.
-        .filter(|resolution| is_source(groups, &rule.from, graph.package(resolution.source)))
+        .filter(|resolution| selects(groups, &rule.from, graph.package(resolution.source)))
         .collect();
     // Package IDs are ordered by name, then version.
     resolutions.sort_by_key(|resolution| resolution.source);
-    let group_of = |target: PackageId| target_group(groups, &rule.to, graph.package(target));
     let mut violations = Vec::new();
     for resolution in resolutions {
         let source = graph.package(resolution.source);
         let paths = search(
             resolution,
-            |package| group_of(package).is_some(),
+            |package| selects(groups, &rule.to, graph.package(package)),
             &rule.kinds,
             rule.reach,
         );
         for (target, path) in paths {
-            // Every reported target passed `group_of`.
-            let Some(group) = group_of(target) else {
-                continue;
-            };
             let target_package = graph.package(target);
             violations.push(Violation {
                 rule: rule.name.clone(),
@@ -330,7 +327,7 @@ fn violations(groups: &Groups, rule: &Rule, graph: &Graph) -> Vec<Violation> {
                 source_version: source.version.clone(),
                 target: target_package.name.clone(),
                 target_version: target_package.version.clone(),
-                target_group: group.to_owned(),
+                target_group: target_group(groups, &rule.to, target_package).map(str::to_owned),
                 kind: path.kind,
                 path: path
                     .edges
@@ -360,21 +357,26 @@ fn ambiguous_names(graph: &Graph) -> BTreeSet<String> {
         .collect()
 }
 
-/// Whether the workspace member `package` is one of the rule's source crates, as described on
-/// [`Sources`].
-fn is_source(groups: &Groups, sources: &Sources, package: &Package) -> bool {
-    let in_any = sources
-        .groups
-        .iter()
-        .any(|name| groups.get(name).is_some_and(|group| group.matches(package)));
-    in_any != sources.negated
+/// Whether `package` is one of the crates selected by `selector`.
+fn selects(groups: &Groups, selector: &Selector, package: &Package) -> bool {
+    match selector {
+        Selector::Groups(names) => names
+            .iter()
+            .any(|name| groups.get(name).is_some_and(|group| group.matches(package))),
+        Selector::Inline(group) => group.matches(package),
+    }
 }
 
-/// The first of `to` that `package` is in.
-fn target_group<'a>(groups: &Groups, to: &'a [String], package: &Package) -> Option<&'a str> {
-    to.iter()
-        .find(|name| groups.get(name).is_some_and(|group| group.matches(package)))
-        .map(String::as_str)
+/// The first of the named groups in `selector` that `package` is in, if it refers to named
+/// groups.
+fn target_group<'a>(groups: &Groups, selector: &'a Selector, package: &Package) -> Option<&'a str> {
+    match selector {
+        Selector::Groups(names) => names
+            .iter()
+            .find(|name| groups.get(name).is_some_and(|group| group.matches(package)))
+            .map(String::as_str),
+        Selector::Inline(_) => None,
+    }
 }
 
 /// The kind of a path made of just one edge of `kind`.

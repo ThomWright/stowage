@@ -12,7 +12,7 @@ mod common;
 
 use std::sync::LazyLock;
 
-use stowage_rules::{Config, ConfigError, ConfigWarning, Graph};
+use stowage_rules::{Config, ConfigError, ConfigWarning, Graph, GroupId};
 
 static GRAPH: LazyLock<Graph> = LazyLock::new(|| common::fixture("features"));
 
@@ -42,34 +42,41 @@ fn s(value: &str) -> String {
     value.to_owned()
 }
 
+/// A group defined in `[groups]`.
+fn named(group: &str) -> GroupId {
+    GroupId::Named(s(group))
+}
+
+/// A group written in a rule's `from` or `to`.
+fn inline(rule: &str, key: &'static str) -> GroupId {
+    GroupId::Inline { rule: s(rule), key }
+}
+
 #[test]
 fn valid_config_has_no_warnings() {
     let toml = r#"
         [groups]
-        domain = { name = "domain", workspace = true }
-        api = { name = "api", workspace = true }
-        sql = { name = "sqlx-core" }
-        amqp = { name = "lapin" }
+        infrastructure = { name = ["sqlx-core", "lapin"] }
 
         [[forbid]]
         name = "domain-avoids-infrastructure"
         from = "domain"
-        to = ["sql", "amqp"]
+        to = { group = "infrastructure" }
         reach = "transitive"
         kinds = ["normal", "build"]
         reason = "The domain is tested without infrastructure."
 
         [[forbid]]
         name = "nothing-depends-on-api"
-        from = "workspace"
+        from = { workspace = true }
         to = "api"
         reason = "The API is an entrypoint."
 
         [[forbid]]
-        name = "libraries-avoid-sql"
-        from = { not = ["api", "domain"] }
-        to = "sql"
-        reason = "Only the API and the domain's adapters talk to the database."
+        name = "libraries-avoid-infrastructure"
+        from = { workspace = true, except = ["api", "domain"] }
+        to = { group = "infrastructure" }
+        reason = "Only the API and the domain's adapters talk to the database or the broker."
     "#;
     assert_eq!(warnings(toml), []);
 }
@@ -77,6 +84,117 @@ fn valid_config_has_no_warnings() {
 #[test]
 fn config_without_rules_is_warned_about() {
     assert_eq!(warnings(""), [ConfigWarning::NoRules]);
+}
+
+// Ways of naming crates in a rule. Each of these configs is valid.
+
+#[test]
+fn rules_may_name_crates_directly() {
+    let toml = r#"
+        [[forbid]]
+        name = "one-crate"
+        from = "domain"
+        to = "serde"
+        reason = "r"
+
+        [[forbid]]
+        name = "a-list"
+        from = ["domain", "shared"]
+        to = ["serde", "sqlx-core"]
+        reason = "r"
+
+        [[forbid]]
+        name = "a-glob"
+        from = "dom*"
+        to = "sqlx-*"
+        reason = "r"
+
+        [[forbid]]
+        name = "normalised"
+        from = "DOMAIN"
+        to = "sqlx_core"
+        reason = "r"
+    "#;
+    assert_eq!(warnings(toml), []);
+}
+
+#[test]
+fn rules_may_refer_to_named_groups() {
+    let toml = r#"
+        [groups]
+        core = { name = ["domain", "shared"], workspace = true }
+        sql = { name = "sqlx-core" }
+        serialisation = { name = "serde" }
+
+        [[forbid]]
+        name = "one-group"
+        from = { group = "core" }
+        to = { group = "sql" }
+        reason = "r"
+
+        [[forbid]]
+        name = "a-list"
+        from = { group = ["core"] }
+        to = { group = ["sql", "serialisation"] }
+        reason = "r"
+    "#;
+    assert_eq!(warnings(toml), []);
+}
+
+#[test]
+fn rules_may_have_inline_groups() {
+    let toml = r#"
+        [[forbid]]
+        name = "r"
+        from = { workspace = true }
+        to = { name = "s*", workspace = false }
+        reason = "r"
+
+        [[forbid]]
+        name = "s"
+        from = { name = ["api", "domain"], bin = false }
+        to = { workspace = true, except = "shared" }
+        reason = "r"
+    "#;
+    assert_eq!(warnings(toml), []);
+}
+
+#[test]
+fn groups_may_leave_crates_out_with_except() {
+    let toml = r#"
+        [groups]
+        libraries = { workspace = true, except = "api" }
+        external = { workspace = false, except = ["serde", "tokio"] }
+
+        [[forbid]]
+        name = "r"
+        from = { group = "libraries" }
+        to = { group = "external" }
+        reason = "r"
+
+        [[forbid]]
+        name = "s"
+        from = { name = "*", except = "a?i" }
+        to = { name = "*", except = ["serde", "sqlx_*"] }
+        reason = "r"
+    "#;
+    assert_eq!(warnings(toml), []);
+}
+
+#[test]
+fn a_group_may_be_called_workspace() {
+    let toml = r#"
+        [groups]
+        workspace = { workspace = true }
+        external = { workspace = false }
+
+        [[forbid]]
+        name = "r"
+        from = { group = "workspace" }
+        to = { group = "external" }
+        reason = "r"
+    "#;
+    assert_eq!(warnings(toml), []);
 }
 
 // Schema errors: the config isn't TOML, or doesn't have the structure of a config. These come
@@ -101,8 +219,8 @@ fn schema_errors_point_at_the_problem() {
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
-        from = "workspace"
-        to = "external"
+        from = "domain"
+        to = "serde"
         reason = "r"
         level = "warn"
     "#), @r#"
@@ -115,8 +233,8 @@ fn schema_errors_point_at_the_problem() {
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
-        from = "workspace"
-        to = "external"
+        from = "domain"
+        to = "serde"
     "#), @"
     TOML parse error at line 2, column 9
       |
@@ -127,8 +245,8 @@ fn schema_errors_point_at_the_problem() {
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
-        from = "workspace"
-        to = "external"
+        from = "domain"
+        to = "serde"
         reach = "indirect"
         reason = "r"
     "#), @r#"
@@ -141,8 +259,8 @@ fn schema_errors_point_at_the_problem() {
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
-        from = "workspace"
-        to = "external"
+        from = "domain"
+        to = "serde"
         kinds = ["normal", "test"]
         reason = "r"
     "#), @r#"
@@ -155,96 +273,116 @@ fn schema_errors_point_at_the_problem() {
 }
 
 #[test]
-fn group_reference_schema_errors_point_at_the_problem() {
+fn rule_schema_errors_point_at_the_problem() {
+    // A table refers to named groups, or is an inline group, but not both.
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
-        from = { all = ["workspace", "domain"] }
-        to = "external"
+        from = { group = "core", bin = false }
+        to = "serde"
         reason = "r"
     "#), @r#"
     TOML parse error at line 4, column 16
       |
-    4 |         from = { all = ["workspace", "domain"] }
-      |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    the only table allowed here is `{ not = ... }`; combinators such as `any` and `all` aren't supported
+    4 |         from = { group = "core", bin = false }
+      |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    a table with `group` refers to named groups, so it can't also have `name`, `workspace`, `bin` or `except`
     "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
-        from = { not = "api", unless = "domain" }
-        to = "external"
-        reason = "r"
-    "#), @r#"
-    TOML parse error at line 4, column 16
-      |
-    4 |         from = { not = "api", unless = "domain" }
-      |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    the only table allowed here is `{ not = ... }`; combinators such as `any` and `all` aren't supported
-    "#);
-    insta::assert_snapshot!(schema_error(r#"
-        [[forbid]]
-        name = "r"
-        from = {}
-        to = "external"
-        reason = "r"
-    "#), @"
-    TOML parse error at line 4, column 16
-      |
-    4 |         from = {}
-      |                ^^
-    the only table allowed here is `{ not = ... }`; combinators such as `any` and `all` aren't supported
-    ");
-    insta::assert_snapshot!(schema_error(r#"
-        [[forbid]]
-        name = "r"
-        from = { not = { not = "api" } }
-        to = "external"
-        reason = "r"
-    "#), @r#"
-    TOML parse error at line 4, column 24
-      |
-    4 |         from = { not = { not = "api" } }
-      |                        ^^^^^^^^^^^^^^^
-    `not` takes a group name or a list of them
-    "#);
-    insta::assert_snapshot!(schema_error(r#"
-        [[forbid]]
-        name = "r"
-        from = { not = ["api", 5] }
-        to = "external"
-        reason = "r"
-    "#), @r#"
-    TOML parse error at line 4, column 32
-      |
-    4 |         from = { not = ["api", 5] }
-      |                                ^
-    invalid type: integer `5`, expected a group name
-    "#);
-    insta::assert_snapshot!(schema_error(r#"
-        [[forbid]]
-        name = "r"
-        from = "workspace"
-        to = { not = "shared" }
+        from = "domain"
+        to = { except = "serde", group = "external" }
         reason = "r"
     "#), @r#"
     TOML parse error at line 5, column 14
       |
-    5 |         to = { not = "shared" }
-      |              ^^^^^^^^^^^^^^^^^^
-    `to` takes a group name or a list of them; negating it, as in `{ not = ... }`, would make an allow-list, and allow-lists aren't supported yet
+    5 |         to = { except = "serde", group = "external" }
+      |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    a table with `group` refers to named groups, so it can't also have `name`, `workspace`, `bin` or `except`
+    "#);
+    // A list is of crate names only.
+    insta::assert_snapshot!(schema_error(r#"
+        [[forbid]]
+        name = "r"
+        from = "domain"
+        to = ["serde", { group = "sql" }]
+        reason = "r"
+    "#), @r#"
+    TOML parse error at line 5, column 24
+      |
+    5 |         to = ["serde", { group = "sql" }]
+      |                        ^^^^^^^^^^^^^^^^^
+    a list here takes crate names only; to refer to several named groups, write `{ group = [...] }`
     "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
-        from = "workspace"
-        to = ["external", 5]
+        from = "domain"
+        to = ["serde", 5]
         reason = "r"
     "#), @r#"
-    TOML parse error at line 5, column 27
+    TOML parse error at line 5, column 24
       |
-    5 |         to = ["external", 5]
-      |                           ^
+    5 |         to = ["serde", 5]
+      |                        ^
+    invalid type: integer `5`, expected a crate name
+    "#);
+    insta::assert_snapshot!(schema_error(r#"
+        [[forbid]]
+        name = "r"
+        from = "domain"
+        to = 5
+        reason = "r"
+    "#), @"
+    TOML parse error at line 5, column 14
+      |
+    5 |         to = 5
+      |              ^
+    invalid type: integer `5`, expected a crate name, a list of them, or a table
+    ");
+}
+
+#[test]
+fn group_reference_schema_errors_point_at_the_problem() {
+    // `not` is gone: `except` leaves crates out of a group.
+    insta::assert_snapshot!(schema_error(r#"
+        [[forbid]]
+        name = "r"
+        from = { not = "api" }
+        to = "serde"
+        reason = "r"
+    "#), @r#"
+    TOML parse error at line 4, column 18
+      |
+    4 |         from = { not = "api" }
+      |                  ^^^
+    unknown field `not`, expected one of `group`, `name`, `workspace`, `bin`, `except`
+    "#);
+    insta::assert_snapshot!(schema_error(r#"
+        [[forbid]]
+        name = "r"
+        from = { group = { name = "api" } }
+        to = "serde"
+        reason = "r"
+    "#), @r#"
+    TOML parse error at line 4, column 26
+      |
+    4 |         from = { group = { name = "api" } }
+      |                          ^^^^^^^^^^^^^^^^
+    `group` takes a group name or a list of them
+    "#);
+    insta::assert_snapshot!(schema_error(r#"
+        [[forbid]]
+        name = "r"
+        from = { group = ["core", 5] }
+        to = "serde"
+        reason = "r"
+    "#), @r#"
+    TOML parse error at line 4, column 35
+      |
+    4 |         from = { group = ["core", 5] }
+      |                                   ^
     invalid type: integer `5`, expected a group name
     "#);
 }
@@ -265,7 +403,16 @@ fn group_schema_errors_point_at_the_problem() {
       |
     2 |         domain = { name = "orders-domain", tag = "domain" }
       |                                            ^^^
-    unknown field `tag`, expected one of `name`, `workspace`, `bin`
+    unknown field `tag`, expected one of `name`, `workspace`, `bin`, `except`
+    "#);
+    // A group can't refer to other groups.
+    insta::assert_snapshot!(schema_error(r#"[groups]
+        infrastructure = { group = ["sql", "amqp"] }"#), @r#"
+    TOML parse error at line 2, column 28
+      |
+    2 |         infrastructure = { group = ["sql", "amqp"] }
+      |                            ^^^^^
+    unknown field `group`, expected one of `name`, `workspace`, `bin`, `except`
     "#);
     insta::assert_snapshot!(schema_error(r#"[groups]
         a = { workspace = "yes" }"#), @r#"
@@ -307,6 +454,14 @@ fn group_schema_errors_point_at_the_problem() {
       |                                ^^^^^^^^^^^^^^^^^^^^^^^
     table matchers like `{ regex = "..." }` aren't supported; use a glob string
     "#);
+    insta::assert_snapshot!(schema_error(r#"[groups]
+        a = { workspace = true, except = { group = "tests" } }"#), @r#"
+    TOML parse error at line 2, column 42
+      |
+    2 |         a = { workspace = true, except = { group = "tests" } }
+      |                                          ^^^^^^^^^^^^^^^^^^^
+    `except` takes a glob string or a list of them; leaving out a named group isn't supported
+    "#);
 }
 
 #[test]
@@ -319,7 +474,7 @@ fn schema_errors_have_a_span() {
     assert_eq!(error.span().map(|span| &toml[span]), Some("tag"));
 }
 
-// Group errors.
+// Group errors, in named groups and in rules.
 
 #[test]
 fn group_names_may_only_use_letters_digits_dashes_and_underscores() {
@@ -341,27 +496,6 @@ fn group_names_may_only_use_letters_digits_dashes_and_underscores() {
 }
 
 #[test]
-fn built_in_group_names_are_reserved() {
-    assert_eq!(
-        errors(
-            r#"
-            [groups]
-            external = { workspace = false }
-            workspace = { name = "*" }
-            "#
-        ),
-        [
-            ConfigError::ReservedGroupName {
-                group: s("external")
-            },
-            ConfigError::ReservedGroupName {
-                group: s("workspace")
-            },
-        ]
-    );
-}
-
-#[test]
 fn patterns_may_only_use_crate_name_characters_and_wildcards() {
     assert_eq!(
         errors(
@@ -371,26 +505,87 @@ fn patterns_may_only_use_crate_name_characters_and_wildcards() {
             brackets = { name = "serde[_-]json" }
             empty = { name = "" }
             list = { name = ["x y", "", "ok"] }
+            excepted = { name = "*", except = ["a.b", ""] }
+
+            [[forbid]]
+            name = "r"
+            from = "a b"
+            to = ["serde", "serde json"]
+            reason = "r"
             "#
         ),
         [
             ConfigError::InvalidPattern {
-                group: s("braces"),
+                group: named("braces"),
                 pattern: s("{serde,serde_json}"),
                 character: '{'
             },
             ConfigError::InvalidPattern {
-                group: s("brackets"),
+                group: named("brackets"),
                 pattern: s("serde[_-]json"),
                 character: '['
             },
-            ConfigError::EmptyPattern { group: s("empty") },
+            ConfigError::EmptyPattern {
+                group: named("empty")
+            },
             ConfigError::InvalidPattern {
-                group: s("list"),
+                group: named("excepted"),
+                pattern: s("a.b"),
+                character: '.'
+            },
+            ConfigError::EmptyPattern {
+                group: named("excepted")
+            },
+            ConfigError::InvalidPattern {
+                group: named("list"),
                 pattern: s("x y"),
                 character: ' '
             },
-            ConfigError::EmptyPattern { group: s("list") },
+            ConfigError::EmptyPattern {
+                group: named("list")
+            },
+            ConfigError::InvalidPattern {
+                group: inline("r", "from"),
+                pattern: s("a b"),
+                character: ' '
+            },
+            ConfigError::InvalidPattern {
+                group: inline("r", "to"),
+                pattern: s("serde json"),
+                character: ' '
+            },
+        ]
+    );
+}
+
+#[test]
+fn prefix_negation_points_to_except() {
+    assert_eq!(
+        errors(
+            r#"
+            [groups]
+            libraries = { name = ["*", "!api"], workspace = true }
+
+            [[forbid]]
+            name = "r"
+            from = "!api"
+            to = ["serde", "!domain"]
+            reason = "r"
+            "#
+        ),
+        [
+            ConfigError::PrefixNegation {
+                group: named("libraries"),
+                pattern: s("!api")
+            },
+            ConfigError::PrefixNegation {
+                group: inline("r", "from"),
+                pattern: s("!api")
+            },
+            ConfigError::PrefixNegation {
+                group: inline("r", "to"),
+                pattern: s("!domain")
+            },
         ]
     );
 }
@@ -399,17 +594,73 @@ fn patterns_may_only_use_crate_name_characters_and_wildcards() {
 fn groups_that_would_match_nothing_or_everything_are_rejected() {
     assert_eq!(
         errors(
-            "
+            r#"
             [groups]
             everything = {}
+            only-except = { except = "api" }
             none = { name = [] }
-            "
+
+            [[forbid]]
+            name = "r"
+            from = []
+            to = {}
+            reason = "r"
+
+            [[forbid]]
+            name = "s"
+            from = { except = "api" }
+            to = { name = [] }
+            reason = "r"
+            "#
         ),
         [
             ConfigError::GroupHasNoConditions {
-                group: s("everything")
+                group: named("everything")
             },
-            ConfigError::EmptyNameList { group: s("none") },
+            ConfigError::EmptyNameList {
+                group: named("none")
+            },
+            ConfigError::GroupHasNoConditions {
+                group: named("only-except")
+            },
+            ConfigError::EmptyNameList {
+                group: inline("r", "from")
+            },
+            ConfigError::GroupHasNoConditions {
+                group: inline("r", "to")
+            },
+            ConfigError::GroupHasNoConditions {
+                group: inline("s", "from")
+            },
+            ConfigError::EmptyNameList {
+                group: inline("s", "to")
+            },
+        ]
+    );
+}
+
+#[test]
+fn except_must_not_be_empty() {
+    assert_eq!(
+        errors(
+            r#"
+            [groups]
+            libraries = { workspace = true, except = [] }
+
+            [[forbid]]
+            name = "r"
+            from = { group = "libraries" }
+            to = { workspace = false, except = [] }
+            reason = "r"
+            "#
+        ),
+        [
+            ConfigError::EmptyExceptList {
+                group: named("libraries")
+            },
+            ConfigError::EmptyExceptList {
+                group: inline("r", "to")
+            },
         ]
     );
 }
@@ -429,20 +680,69 @@ fn groups_of_members_must_match_a_member() {
 
             [[forbid]]
             name = "r"
-            from = "serialisation"
-            to = "entrypoints"
+            from = { group = "serialisation" }
+            to = { group = "entrypoints" }
             reason = "r"
             "#
         ),
         [
             ConfigError::GroupMatchesNoMembers {
-                group: s("entrypoints")
+                group: named("entrypoints")
             },
             ConfigError::GroupMatchesNoMembers {
-                group: s("renamed")
+                group: named("renamed")
             },
             ConfigError::GroupMatchesNoMembers {
-                group: s("serialisation")
+                group: named("serialisation")
+            },
+        ]
+    );
+}
+
+#[test]
+fn crates_and_inline_groups_in_from_must_match_a_member() {
+    assert_eq!(
+        errors(
+            r#"
+            [[forbid]]
+            name = "misspelt"
+            from = "domian"
+            to = "serde"
+            reason = "r"
+
+            # A bare string is a crate name. Every member is `{ workspace = true }`.
+            [[forbid]]
+            name = "built-in"
+            from = "workspace"
+            to = "serde"
+            reason = "r"
+
+            [[forbid]]
+            name = "external"
+            from = { name = "serde" }
+            to = "sqlx-core"
+            reason = "r"
+
+            # Selects members, so it must match one, even in `to`.
+            [[forbid]]
+            name = "entrypoints"
+            from = "api"
+            to = { workspace = true, bin = true }
+            reason = "r"
+            "#
+        ),
+        [
+            ConfigError::GroupMatchesNoMembers {
+                group: inline("misspelt", "from")
+            },
+            ConfigError::GroupMatchesNoMembers {
+                group: inline("built-in", "from")
+            },
+            ConfigError::GroupMatchesNoMembers {
+                group: inline("external", "from")
+            },
+            ConfigError::GroupMatchesNoMembers {
+                group: inline("entrypoints", "to")
             },
         ]
     );
@@ -453,13 +753,18 @@ fn groups_may_match_several_members() {
     let toml = r#"
         [groups]
         core = { name = ["domain", "shared"], workspace = true }
-        everything = { name = "*", workspace = true }
         sql = { name = ["sqlx-core", "tokio-postgres"] }
 
         [[forbid]]
         name = "r"
-        from = ["core", "everything"]
-        to = "sql"
+        from = { group = "core" }
+        to = { group = "sql" }
+        reason = "r"
+
+        [[forbid]]
+        name = "s"
+        from = "*"
+        to = { group = "sql" }
         reason = "r"
     "#;
     assert_eq!(warnings(toml), []);
@@ -480,39 +785,131 @@ fn every_name_pattern_in_a_group_of_members_must_match_a_member() {
 
             [[forbid]]
             name = "r"
-            from = "sources"
-            to = "external"
+            from = { group = ["core", "mixed", "sources"] }
+            to = "serde"
+            reason = "r"
+
+            [[forbid]]
+            name = "s"
+            from = ["domain", "sahred"]
+            to = { name = ["api", "dual"], workspace = true }
             reason = "r"
             "#
         ),
         [
             ConfigError::PatternMatchesNoMembers {
-                group: s("core"),
+                group: named("core"),
                 pattern: s("sahred")
             },
             ConfigError::PatternMatchesNoMembers {
-                group: s("mixed"),
+                group: named("mixed"),
                 pattern: s("dual")
             },
             ConfigError::PatternMatchesNoMembers {
-                group: s("sources"),
+                group: named("sources"),
                 pattern: s("ap?-*")
+            },
+            ConfigError::PatternMatchesNoMembers {
+                group: inline("s", "from"),
+                pattern: s("sahred")
+            },
+            ConfigError::PatternMatchesNoMembers {
+                group: inline("s", "to"),
+                pattern: s("dual")
             },
         ]
     );
 }
 
 #[test]
-fn groups_of_external_crates_may_match_nothing() {
+fn every_except_pattern_in_a_group_of_members_must_leave_out_a_member() {
+    assert_eq!(
+        errors(
+            r#"
+            [groups]
+            # A typo.
+            libraries = { workspace = true, except = ["api", "sahred"] }
+            # `serde` is an external crate, so it's never in this group.
+            members = { workspace = true, except = "serde" }
+            # `domain` is a member, but isn't in this group anyway.
+            api = { name = "api", workspace = true, except = "domain" }
+
+            [[forbid]]
+            name = "r"
+            from = { group = ["libraries", "members"] }
+            to = { group = "api" }
+            reason = "r"
+
+            [[forbid]]
+            name = "s"
+            from = { workspace = true, except = "*-tests" }
+            to = "serde"
+            reason = "r"
+            "#
+        ),
+        [
+            ConfigError::ExceptMatchesNoMembers {
+                group: named("api"),
+                pattern: s("domain")
+            },
+            ConfigError::ExceptMatchesNoMembers {
+                group: named("libraries"),
+                pattern: s("sahred")
+            },
+            ConfigError::ExceptMatchesNoMembers {
+                group: named("members"),
+                pattern: s("serde")
+            },
+            ConfigError::ExceptMatchesNoMembers {
+                group: inline("s", "from"),
+                pattern: s("*-tests")
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_group_whose_except_leaves_out_every_member_matches_none() {
+    assert_eq!(
+        errors(
+            r#"
+            [[forbid]]
+            name = "r"
+            from = { name = "api", except = "api" }
+            to = "serde"
+            reason = "r"
+            "#
+        ),
+        [ConfigError::GroupMatchesNoMembers {
+            group: inline("r", "from")
+        }]
+    );
+}
+
+#[test]
+fn crates_and_groups_of_external_crates_may_match_nothing() {
+    // Forbidding a crate before anyone adds it is the point of these rules.
     let toml = r#"
         [groups]
         amqp = { name = "lapin" }
 
         [[forbid]]
         name = "r"
-        from = "workspace"
-        to = "amqp"
-        reason = "Forbidding it now stops it being added later."
+        from = { workspace = true }
+        to = { group = "amqp" }
+        reason = "r"
+
+        [[forbid]]
+        name = "s"
+        from = { workspace = true }
+        to = ["tonic", "prost"]
+        reason = "r"
+
+        [[forbid]]
+        name = "t"
+        from = { workspace = true }
+        to = { name = "*", workspace = false, except = ["tokio", "hyper"] }
+        reason = "r"
     "#;
     assert_eq!(warnings(toml), []);
 }
@@ -526,8 +923,8 @@ fn rule_names_may_only_use_letters_digits_dashes_and_underscores() {
             r#"
             [[forbid]]
             name = "no sql"
-            from = "workspace"
-            to = "external"
+            from = "domain"
+            to = "sqlx-core"
             reason = "r"
             "#
         ),
@@ -540,8 +937,8 @@ fn rule_names_must_be_unique() {
     let rule = r#"
         [[forbid]]
         name = "r"
-        from = "workspace"
-        to = "external"
+        from = "domain"
+        to = "sqlx-core"
         reason = "r"
     "#;
     assert_eq!(
@@ -558,16 +955,19 @@ fn rules_must_refer_to_defined_groups() {
     assert_eq!(
         errors(
             r#"
+            [groups]
+            domain = { name = "domain", workspace = true }
+
             [[forbid]]
             name = "a"
-            from = "domian"
-            to = ["external", "sql"]
+            from = { group = "domian" }
+            to = { group = ["sql", "domain"] }
             reason = "r"
 
             [[forbid]]
             name = "b"
-            from = { not = "missing" }
-            to = ""
+            from = { group = "domain" }
+            to = { group = "" }
             reason = "r"
             "#
         ),
@@ -582,38 +982,7 @@ fn rules_must_refer_to_defined_groups() {
             },
             ConfigError::UnknownGroup {
                 rule: s("b"),
-                group: s("missing")
-            },
-            ConfigError::UnknownGroup {
-                rule: s("b"),
                 group: s("")
-            },
-        ]
-    );
-}
-
-#[test]
-fn prefix_negation_points_to_not() {
-    assert_eq!(
-        errors(
-            r#"
-            [[forbid]]
-            name = "r"
-            from = "!api"
-            to = ["external", "!domain"]
-            reason = "r"
-            "#
-        ),
-        [
-            ConfigError::PrefixNegation {
-                rule: s("r"),
-                key: "from",
-                group: s("api")
-            },
-            ConfigError::PrefixNegation {
-                rule: s("r"),
-                key: "to",
-                group: s("domain")
             },
         ]
     );
@@ -624,24 +993,21 @@ fn rules_must_not_have_empty_lists_or_reasons() {
     assert_eq!(
         errors(
             r#"
+            [groups]
+            sql = { name = "sqlx-core" }
+
             [[forbid]]
             name = "a"
-            from = []
-            to = []
+            from = { group = [] }
+            to = { group = [] }
             kinds = []
             reason = ""
 
             [[forbid]]
             name = "b"
-            from = "workspace"
-            to = "external"
+            from = "domain"
+            to = { group = "sql" }
             reason = "  "
-
-            [[forbid]]
-            name = "c"
-            from = { not = [] }
-            to = "external"
-            reason = "r"
             "#
         ),
         [
@@ -656,10 +1022,6 @@ fn rules_must_not_have_empty_lists_or_reasons() {
             ConfigError::EmptyKinds { rule: s("a") },
             ConfigError::EmptyReason { rule: s("a") },
             ConfigError::EmptyReason { rule: s("b") },
-            ConfigError::EmptyGroupList {
-                rule: s("c"),
-                key: "from"
-            },
         ]
     );
 }
@@ -674,20 +1036,21 @@ fn rules_using_an_invalid_group_get_no_extra_error() {
 
             [[forbid]]
             name = "r"
-            from = "workspace"
-            to = "bad"
+            from = "domain"
+            to = { group = "bad" }
             reason = "r"
             "#
         ),
         [ConfigError::InvalidPattern {
-            group: s("bad"),
+            group: named("bad"),
             pattern: s("x y"),
             character: ' '
         }]
     );
 }
 
-/// Group errors come first, in group name order, then rule errors in file order.
+/// Named group errors come first, in group name order, then rule errors in file order. A rule's
+/// errors are in the order of its keys: `name`, `from`, `to`, `kinds`, `reason`.
 #[test]
 fn every_error_is_reported() {
     assert_eq!(
@@ -701,26 +1064,30 @@ fn every_error_is_reported() {
             [[forbid]]
             name = "second"
             from = "missing"
-            to = "external"
+            to = { group = "z" }
             reason = ""
 
             [[forbid]]
             name = "first"
-            from = "workspace"
-            to = "external"
+            from = { workspace = true }
+            to = { name = "x y" }
             kinds = []
             reason = "r"
             "#
         ),
         [
-            ConfigError::EmptyPattern { group: s("a") },
-            ConfigError::GroupMatchesNoMembers { group: s("m") },
-            ConfigError::GroupHasNoConditions { group: s("z") },
-            ConfigError::UnknownGroup {
-                rule: s("second"),
-                group: s("missing")
+            ConfigError::EmptyPattern { group: named("a") },
+            ConfigError::GroupMatchesNoMembers { group: named("m") },
+            ConfigError::GroupHasNoConditions { group: named("z") },
+            ConfigError::GroupMatchesNoMembers {
+                group: inline("second", "from")
             },
             ConfigError::EmptyReason { rule: s("second") },
+            ConfigError::InvalidPattern {
+                group: inline("first", "to"),
+                pattern: s("x y"),
+                character: ' '
+            },
             ConfigError::EmptyKinds { rule: s("first") },
         ]
     );
@@ -738,8 +1105,8 @@ fn unused_groups_are_warned_about() {
 
         [[forbid]]
         name = "r"
-        from = "workspace"
-        to = "sql"
+        from = "domain"
+        to = { group = "sql" }
         reason = "r"
     "#;
     assert_eq!(
@@ -767,88 +1134,38 @@ fn groups_are_warned_about_before_a_config_without_rules() {
 }
 
 #[test]
-fn groups_used_only_negated_are_not_unused() {
-    let toml = r#"
-        [groups]
-        harnesses = { name = "*-tests", workspace = false }
-        api = { name = "api", workspace = true }
-
-        [[forbid]]
-        name = "r"
-        from = { not = "api" }
-        to = "harnesses"
-        reason = "r"
-    "#;
-    assert_eq!(warnings(toml), []);
-}
-
-#[test]
-fn negated_group_matching_nothing_is_warned_about() {
-    let toml = r#"
-        [groups]
-        harnesses = { name = "*-tests" }
-
-        [[forbid]]
-        name = "r"
-        from = { not = "harnesses" }
-        to = "workspace"
-        reason = "r"
-    "#;
-    assert_eq!(
-        warnings(toml),
-        [ConfigWarning::NegatedGroupMatchesNothing {
-            group: s("harnesses")
-        }]
-    );
-}
-
-#[test]
-fn group_also_used_positively_is_not_warned_about() {
-    // `to` groups may match nothing, so this group is fine.
-    let toml = r#"
-        [groups]
-        harnesses = { name = "*-tests" }
-
-        [[forbid]]
-        name = "r"
-        from = { not = "harnesses" }
-        to = "harnesses"
-        reason = "r"
-    "#;
-    assert_eq!(warnings(toml), []);
-}
-
-#[test]
 fn messages_name_the_group_or_rule_and_the_problem() {
     let invalid = Config::parse(
         r#"
         [groups]
         "g h" = { bin = true }
-        workspace = { bin = true }
         d = { name = "x y" }
         e = { name = "" }
         f = { name = [] }
         g = {}
+        h = { workspace = true, except = [] }
         renamed = { name = "orders-domain", workspace = true }
         typo = { name = ["domain", "sahred"], workspace = true }
+        leave-out = { workspace = true, except = "sahred" }
+        negated = { name = "!api" }
 
         [[forbid]]
         name = "no sql"
-        from = []
-        to = "missing"
+        from = { group = [] }
+        to = { group = "missing" }
         kinds = []
         reason = " "
 
         [[forbid]]
         name = "no sql"
-        from = "workspace"
-        to = "external"
+        from = "domain"
+        to = "sqlx-core"
         reason = "r"
 
         [[forbid]]
-        name = "negated"
-        from = "!api"
-        to = "external"
+        name = "inline"
+        from = "domian"
+        to = ["sqlx core", "!serde"]
         reason = "r"
         "#,
         &GRAPH,
@@ -857,43 +1174,32 @@ fn messages_name_the_group_or_rule_and_the_problem() {
     insta::assert_snapshot!(invalid.to_string(), @r#"
     group `d`: name pattern `x y` contains ` `; patterns may only contain letters, digits, `-`, `_`, `*` and `?`
     group `e`: name pattern is empty
-    group `f`: `name` is an empty list, so the group would match nothing
-    group `g` has no conditions, so it would match every package; use the built-in `workspace` or `external` group instead
+    group `f`: the list of crate names is empty, so it would match nothing
+    group `g` has no `name`, `workspace` or `bin`, so it would match every package; for every workspace member, write `{ workspace = true }`
     group name `g h` may only contain letters, digits, `-` and `_`
-    group `renamed` matches no workspace member, so rules using it would check nothing; was a crate renamed?
+    group `h`: `except` is an empty list; remove it to leave nothing out
+    group `leave-out`: `except` pattern `sahred` leaves out no workspace member in the group; is it misspelt?
+    group `negated`: name pattern `!api` starts with `!`, but a `!` prefix doesn't negate; to leave crates out of a group, use `except`
+    group `renamed` matches no workspace member; was a crate renamed?
     group `typo`: name pattern `sahred` matches no workspace member in the group; is it misspelt?
-    `workspace` is a built-in group and can't be redefined
     rule name `no sql` may only contain letters, digits, `-` and `_`
-    rule `no sql`: `from` is an empty list, so the rule would check nothing
+    rule `no sql`: `from` is an empty list of groups, so the rule would check nothing
     rule `no sql` refers to unknown group `missing`
     rule `no sql`: `kinds` is empty, so the rule would check nothing
     rule `no sql` has an empty `reason`; say why the dependency is forbidden
     rule name `no sql` may only contain letters, digits, `-` and `_`
     rule name `no sql` is used by more than one rule
-    rule `negated`: `from` refers to `!api`, but a `!` prefix doesn't negate a group; write `{ not = "api" }` instead (only `from` supports negation)
+    `from` of rule `inline` matches no workspace member; was a crate renamed?
+    `to` of rule `inline`: name pattern `sqlx core` contains ` `; patterns may only contain letters, digits, `-`, `_`, `*` and `?`
+    `to` of rule `inline`: name pattern `!serde` starts with `!`, but a `!` prefix doesn't negate; to leave crates out of a group, use `except`
     "#);
 
-    let negated = r#"
-        [groups]
-        harnesses = { name = "*-tests" }
-
-        [[forbid]]
-        name = "r"
-        from = { not = "harnesses" }
-        to = "workspace"
-        reason = "r"
-    "#;
     let unused = r#"
         [groups]
         amqp = { name = "lapin" }
     "#;
-    let messages: Vec<String> = [warnings(negated), warnings(unused)]
-        .concat()
-        .iter()
-        .map(ToString::to_string)
-        .collect();
+    let messages: Vec<String> = warnings(unused).iter().map(ToString::to_string).collect();
     insta::assert_snapshot!(messages.join("\n"), @"
-    group `harnesses` matches no package, so negating it in `from` excludes nothing; was a crate renamed?
     group `amqp` isn't used by any rule
     the config has no `[[forbid]]` rules, so it checks nothing
     ");

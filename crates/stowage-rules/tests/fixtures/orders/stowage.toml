@@ -1,7 +1,4 @@
 [groups]
-domain = { name = "orders-domain", workspace = true }
-entrypoints = { workspace = true, bin = true }
-test-harnesses = { name = "*-tests", workspace = true }
 graphql = { name = "async-graphql" }
 sql = { name = ["sqlx-core", "tokio-postgres"] }
 grpc = { name = ["tonic", "prost"] }
@@ -11,31 +8,31 @@ serialisation = { name = ["serde", "serde_json"] }
 
 [[forbid]]
 name = "domain-is-the-bottom-layer"
-from = "domain"
-to = "workspace"
+from = "orders-domain"
+to = { workspace = true }
 reason = "Every other crate builds on the domain."
 
 [[forbid]]
 name = "only-test-harnesses-depend-on-entrypoints"
-from = { not = "test-harnesses" }
-to = "entrypoints"
+from = { workspace = true, except = "*-tests" }
+to = { workspace = true, bin = true }
 reason = "Code needed by another crate belongs in a library."
 
 [[forbid]]
 name = "nothing-depends-on-test-harnesses"
-from = "workspace"
-to = "test-harnesses"
+from = { workspace = true }
+to = { name = "*-tests", workspace = true }
 reason = "Test harnesses bring in mocks and fixtures, which must never end up in a deployable."
 
 [[forbid]]
 name = "domain-is-independent-of-infrastructure"
-from = "domain"
-to = ["graphql", "sql", "grpc", "http", "amqp"]
+from = "orders-domain"
+to = { group = ["graphql", "sql", "grpc", "http", "amqp"] }
 reach = "transitive"
 reason = "Keeping transport and storage out of the domain means its logic can be tested without infrastructure."
 
 [[forbid]]
 name = "domain-does-not-serialise"
-from = "domain"
-to = "serialisation"
+from = "orders-domain"
+to = { group = "serialisation" }
 reason = "A serialised form is a contract owned by another crate."

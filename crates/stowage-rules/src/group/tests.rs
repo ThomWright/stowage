@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use super::{GroupDef, Groups};
+use crate::config::{ConfigError, GroupId};
 use crate::graph::Package;
-use crate::graph::fixtures::fixture;
 
 fn parse(toml: &str) -> Groups {
     let defs: BTreeMap<String, GroupDef> =
@@ -110,32 +110,63 @@ fn conditions_are_all_required() {
 }
 
 #[test]
-fn built_in_groups_split_members_from_external_crates() {
-    let graph = fixture("features");
-    let groups = parse("");
-    let names = |group: &str| {
-        let group = groups.get(group).expect("built-in group exists");
-        graph
-            .packages()
-            .iter()
-            .filter(|p| group.matches(p))
-            .map(|p| p.name.as_str())
-            .collect::<Vec<_>>()
-    };
-
-    assert_eq!(names("workspace"), ["api", "domain", "shared"]);
-    assert_eq!(names("external"), ["dual", "serde", "sqlx-core"]);
+fn except_leaves_matching_names_out() {
+    let groups = r#"
+        libraries = { workspace = true, except = ["*-cli", "orders_tests"] }
+    "#;
+    assert!(matches(groups, "libraries", &member("orders-domain")));
+    assert!(!matches(groups, "libraries", &member("orders-cli")));
+    assert!(!matches(groups, "libraries", &member("orders-tests")));
+    assert!(!matches(groups, "libraries", &external("serde")));
 }
 
 #[test]
-fn patterns_only_count_packages_meeting_the_other_conditions() {
-    let groups =
-        parse(r#"cli = { name = ["orders-cli", "orders-domain", "orders-typo"], bin = true }"#);
+fn name_patterns_are_checked_against_members_meeting_the_other_conditions() {
+    let groups = parse(
+        r#"cli = { name = ["orders-cli", "orders-tool", "orders-domain", "orders-typo"], bin = true, except = "orders-cli" }"#,
+    );
     let cli = member("orders-cli").with_bin();
+    let tool = member("orders-tool").with_bin();
     let domain = member("orders-domain");
+    let id = GroupId::Named("cli".to_owned());
+    let group = groups.get("cli").expect("group exists");
+    // `orders-cli` is left out by `except`, but its name pattern still has an effect: without it,
+    // `except` would leave out nothing.
+    let pattern = |pattern: &str| ConfigError::PatternMatchesNoMembers {
+        group: id.clone(),
+        pattern: pattern.to_owned(),
+    };
+    assert_eq!(
+        group.member_errors(&id, true, &[&cli, &tool, &domain]),
+        [pattern("orders-domain"), pattern("orders-typo")]
+    );
+}
+
+#[test]
+fn except_patterns_are_checked_against_members_meeting_the_conditions() {
+    let groups = parse(r#"cli = { bin = true, except = ["orders-cli", "orders-domain"] }"#);
+    let cli = member("orders-cli").with_bin();
+    let tool = member("orders-tool").with_bin();
+    let domain = member("orders-domain");
+    let id = GroupId::Named("cli".to_owned());
     let group = groups.get("cli").expect("group exists");
     assert_eq!(
-        group.unmatched_patterns(&[&cli, &domain]),
-        ["orders-domain", "orders-typo"]
+        group.member_errors(&id, true, &[&cli, &tool, &domain]),
+        [ConfigError::ExceptMatchesNoMembers {
+            group: id.clone(),
+            pattern: "orders-domain".to_owned()
+        }]
+    );
+}
+
+#[test]
+fn only_groups_selecting_members_are_checked_against_them() {
+    let groups = parse(r#"sql = { name = "sqlx-core" }"#);
+    let id = GroupId::Named("sql".to_owned());
+    let group = groups.get("sql").expect("group exists");
+    assert_eq!(group.member_errors(&id, false, &[&member("app")]), []);
+    assert_eq!(
+        group.member_errors(&id, true, &[&member("app")]),
+        [ConfigError::GroupMatchesNoMembers { group: id.clone() }]
     );
 }

@@ -30,17 +30,6 @@ pub(crate) fn strings<'de, D: Deserializer<'de>>(
     })
 }
 
-/// [`strings`] as a [`DeserializeSeed`], for a value read from inside another visitor.
-pub(crate) struct Strings(pub(crate) Expected);
-
-impl<'de> DeserializeSeed<'de> for Strings {
-    type Value = Vec<String>;
-
-    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
-        strings(deserializer, self.0)
-    }
-}
-
 struct StringsVisitor {
     expected: Expected,
     /// Whether a list is accepted, which it isn't for an item inside a list.

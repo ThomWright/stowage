@@ -77,7 +77,7 @@ fn an_invalid_config_fails_the_check_with_every_error() {
     insta::assert_snapshot!(redacted(&failure.to_string()), @"
     stowage.toml at [crate]/tests/fixtures/bin-only is invalid:
     rule name `no tools` may only contain letters, digits, `-` and `_`
-    rule `no tools` refers to unknown group `tool`
+    rule `no tools` refers to unknown group `tools`
     rule `no tools` has an empty `reason`; say why the dependency is forbidden
     ");
 }

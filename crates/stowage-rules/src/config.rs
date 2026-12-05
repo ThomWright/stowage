@@ -7,8 +7,8 @@ use std::ops::Range;
 use serde::Deserialize;
 
 use crate::check::{self, Report};
-use crate::graph::Graph;
-use crate::group::{BUILT_IN, GroupDef, Groups};
+use crate::graph::{Graph, Package};
+use crate::group::{GroupDef, Groups};
 use crate::rule::{Rule, RuleDef};
 
 /// The groups and rules of a config, validated against a workspace.
@@ -49,69 +49,93 @@ pub enum ConfigError {
         group: String,
     },
 
-    /// A group has the name of a built-in group.
-    #[error("`{group}` is a built-in group and can't be redefined")]
-    ReservedGroupName {
-        /// The group's name.
-        group: String,
-    },
-
     /// A name pattern contains a character that can't appear in a crate name and isn't a
     /// wildcard.
     #[error(
-        "group `{group}`: name pattern `{pattern}` contains `{character}`; patterns may only contain letters, digits, `-`, `_`, `*` and `?`"
+        "{group}: name pattern `{pattern}` contains `{character}`; patterns may only contain letters, digits, `-`, `_`, `*` and `?`"
     )]
     InvalidPattern {
-        /// The group's name.
-        group: String,
+        /// The group the pattern is in.
+        group: GroupId,
         /// The pattern as written.
         pattern: String,
         /// The first character not allowed.
         character: char,
     },
 
-    /// A name pattern is an empty string.
-    #[error("group `{group}`: name pattern is empty")]
-    EmptyPattern {
-        /// The group's name.
-        group: String,
-    },
-
-    /// A group's `name` is an empty list, so the group would match nothing.
-    #[error("group `{group}`: `name` is an empty list, so the group would match nothing")]
-    EmptyNameList {
-        /// The group's name.
-        group: String,
-    },
-
-    /// A group has no conditions, so it would match every package.
+    /// A name pattern starts with `!`, as other tools write negation. Stowage leaves crates out
+    /// of a group with `except`.
     #[error(
-        "group `{group}` has no conditions, so it would match every package; use the built-in `workspace` or `external` group instead"
+        "{group}: name pattern `{pattern}` starts with `!`, but a `!` prefix doesn't negate; to leave crates out of a group, use `except`"
+    )]
+    PrefixNegation {
+        /// The group the pattern is in.
+        group: GroupId,
+        /// The pattern as written.
+        pattern: String,
+    },
+
+    /// A name pattern is an empty string.
+    #[error("{group}: name pattern is empty")]
+    EmptyPattern {
+        /// The group the pattern is in.
+        group: GroupId,
+    },
+
+    /// A group's `name`, or a rule's list of crate names, is an empty list, so the group would
+    /// match nothing.
+    #[error("{group}: the list of crate names is empty, so it would match nothing")]
+    EmptyNameList {
+        /// The group.
+        group: GroupId,
+    },
+
+    /// A group's `except` is an empty list, so it leaves nothing out.
+    #[error("{group}: `except` is an empty list; remove it to leave nothing out")]
+    EmptyExceptList {
+        /// The group.
+        group: GroupId,
+    },
+
+    /// A group has none of `name`, `workspace` and `bin`, so it would match every package.
+    #[error(
+        "{group} has no `name`, `workspace` or `bin`, so it would match every package; for every workspace member, write `{{ workspace = true }}`"
     )]
     GroupHasNoConditions {
-        /// The group's name.
-        group: String,
+        /// The group.
+        group: GroupId,
     },
 
-    /// A group that selects workspace members matches none. A group selects members if it has
+    /// A group which selects workspace members matches none. A group selects members if it has
     /// `workspace = true`, or a rule uses it in `from`.
-    #[error(
-        "group `{group}` matches no workspace member, so rules using it would check nothing; was a crate renamed?"
-    )]
+    #[error("{group} matches no workspace member; was a crate renamed?")]
     GroupMatchesNoMembers {
-        /// The group's name.
-        group: String,
+        /// The group.
+        group: GroupId,
     },
 
-    /// A name pattern in a group that selects workspace members matches none of the members that
-    /// meet the group's other conditions, so it has no effect. It's most likely misspelt. Reported
-    /// only when the group as a whole matches at least one member.
+    /// A name pattern in a group which selects workspace members matches none of the members
+    /// meeting the group's `workspace` and `bin` conditions, so it has no effect. It's most
+    /// likely misspelt. Reported only when the group as a whole matches at least one member.
     #[error(
-        "group `{group}`: name pattern `{pattern}` matches no workspace member in the group; is it misspelt?"
+        "{group}: name pattern `{pattern}` matches no workspace member in the group; is it misspelt?"
     )]
     PatternMatchesNoMembers {
-        /// The group's name.
-        group: String,
+        /// The group the pattern is in.
+        group: GroupId,
+        /// The pattern as written.
+        pattern: String,
+    },
+
+    /// An `except` pattern in a group which selects workspace members matches none of the
+    /// members meeting the group's other conditions, so it leaves nothing out. It's most likely
+    /// misspelt. Reported only when the group as a whole matches at least one member.
+    #[error(
+        "{group}: `except` pattern `{pattern}` leaves out no workspace member in the group; is it misspelt?"
+    )]
+    ExceptMatchesNoMembers {
+        /// The group the pattern is in.
+        group: GroupId,
         /// The pattern as written.
         pattern: String,
     },
@@ -139,22 +163,9 @@ pub enum ConfigError {
         group: String,
     },
 
-    /// A rule refers to `!group`, as other tools write negation. Stowage negates with
-    /// `{ not = ... }`, and only in `from`.
-    #[error(
-        "rule `{rule}`: `{key}` refers to `!{group}`, but a `!` prefix doesn't negate a group; write `{{ not = \"{group}\" }}` instead (only `from` supports negation)"
-    )]
-    PrefixNegation {
-        /// The rule's name.
-        rule: String,
-        /// `from` or `to`.
-        key: &'static str,
-        /// The group name after the `!`.
-        group: String,
-    },
-
-    /// A rule's `from` or `to` is an empty list, so the rule would check nothing.
-    #[error("rule `{rule}`: `{key}` is an empty list, so the rule would check nothing")]
+    /// A rule's `from` or `to` refers to an empty list of named groups, so the rule would check
+    /// nothing.
+    #[error("rule `{rule}`: `{key}` is an empty list of groups, so the rule would check nothing")]
     EmptyGroupList {
         /// The rule's name.
         rule: String,
@@ -177,6 +188,30 @@ pub enum ConfigError {
     },
 }
 
+/// The group a [`ConfigError`] is about.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum GroupId {
+    /// A group defined in `[groups]`, by its name.
+    Named(String),
+    /// A group written in a rule: a crate name, a list of them, or an inline group.
+    Inline {
+        /// The rule's name.
+        rule: String,
+        /// `from` or `to`.
+        key: &'static str,
+    },
+}
+
+impl fmt::Display for GroupId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Named(name) => write!(f, "group `{name}`"),
+            Self::Inline { rule, key } => write!(f, "`{key}` of rule `{rule}`"),
+        }
+    }
+}
+
 /// The config isn't valid TOML, or doesn't have the structure of a config.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(transparent)]
@@ -186,16 +221,6 @@ pub struct SchemaError(toml::de::Error);
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ConfigWarning {
-    /// A group is used only inside `from = { not = ... }` and matches no package, so negating it
-    /// excludes nothing.
-    #[error(
-        "group `{group}` matches no package, so negating it in `from` excludes nothing; was a crate renamed?"
-    )]
-    NegatedGroupMatchesNothing {
-        /// The group's name.
-        group: String,
-    },
-
     /// A group defined in `[groups]` isn't used by any rule. It's most likely left over from a
     /// rule that was removed, or meant for a rule that refers to another group by mistake.
     #[error("group `{group}` isn't used by any rule")]
@@ -215,28 +240,35 @@ impl Config {
     /// # Errors
     ///
     /// If the config isn't valid TOML or doesn't have the structure of a config, returns that one
-    /// error. Otherwise returns every problem found: group errors first, ordered by group name,
-    /// then rule errors in the order the rules are written.
+    /// error. Otherwise returns every problem found: errors in named groups first, ordered by
+    /// group name, then errors in rules, in the order the rules are written.
     pub fn parse(source: &str, graph: &Graph) -> Result<Self, ConfigErrors> {
         let ConfigDef { groups, forbid } = toml::from_str(source)
             .map_err(|error| ConfigErrors(vec![ConfigError::Schema(SchemaError(error))]))?;
 
-        // Invalid groups still count as defined, so rules using them don't get a second error.
-        let defined: BTreeSet<String> = groups
-            .keys()
-            .cloned()
-            .chain(BUILT_IN.map(str::to_owned))
+        let members: Vec<&Package> = graph
+            .packages()
+            .iter()
+            .filter(|package| package.workspace_member)
             .collect();
+        // Invalid groups still count as defined, so rules using them don't get a second error.
+        let defined: BTreeSet<String> = groups.keys().cloned().collect();
         let references = References::of(&forbid);
         let (groups, mut errors) = Groups::new(groups);
-        errors.extend(member_errors(&groups, &references, graph));
+        for (name, group) in groups.iter() {
+            errors.extend(group.member_errors(
+                &GroupId::Named(name.to_owned()),
+                references.sources.contains(name),
+                &members,
+            ));
+        }
         // Stable, so each group's own errors stay in order.
         errors.sort_by(|a, b| a.group().cmp(&b.group()));
 
         let mut rules = Vec::new();
         let mut seen = BTreeSet::new();
         for def in forbid {
-            match Rule::new(def, |group| defined.contains(group), &mut seen) {
+            match Rule::new(def, |group| defined.contains(group), &members, &mut seen) {
                 Ok(rule) => rules.push(rule),
                 Err(mut rule_errors) => errors.append(&mut rule_errors),
             }
@@ -245,7 +277,7 @@ impl Config {
             return Err(ConfigErrors(errors));
         }
 
-        let warnings = warnings(&groups, &rules, &references, graph);
+        let warnings = warnings(&groups, &rules, &references);
         Ok(Self {
             groups,
             rules,
@@ -268,103 +300,39 @@ impl Config {
     }
 }
 
-/// The group names used by a config's rules.
+/// The named groups used by a config's rules.
 struct References {
-    /// Used in a `from` that isn't negated.
+    /// Used in a `from`.
     sources: BTreeSet<String>,
-    /// Used anywhere other than a negated `from`.
-    positive: BTreeSet<String>,
-    /// Used in a negated `from`.
-    negated: BTreeSet<String>,
+    /// Used in a `from` or a `to`.
+    used: BTreeSet<String>,
 }
 
 impl References {
     fn of(rules: &[RuleDef]) -> Self {
         let mut references = Self {
             sources: BTreeSet::new(),
-            positive: BTreeSet::new(),
-            negated: BTreeSet::new(),
+            used: BTreeSet::new(),
         };
         for rule in rules {
-            let from = rule.from();
-            if from.negated {
-                references.negated.extend(from.groups.iter().cloned());
-            } else {
-                references.sources.extend(from.groups.iter().cloned());
-                references.positive.extend(from.groups.iter().cloned());
-            }
-            references.positive.extend(rule.to().iter().cloned());
+            references
+                .sources
+                .extend(rule.from().groups().iter().cloned());
+            references.used.extend(rule.from().groups().iter().cloned());
+            references.used.extend(rule.to().groups().iter().cloned());
         }
         references
     }
 }
 
-/// Errors for groups that select workspace members but match none, or have name patterns that
-/// match none, as described on [`ConfigError::GroupMatchesNoMembers`] and
-/// [`ConfigError::PatternMatchesNoMembers`].
-fn member_errors(groups: &Groups, references: &References, graph: &Graph) -> Vec<ConfigError> {
-    let members: Vec<_> = graph
-        .packages()
-        .iter()
-        .filter(|package| package.workspace_member)
-        .collect();
-    let mut errors = Vec::new();
-    for (name, group) in groups.iter() {
-        if !(group.selects_members() || references.sources.contains(name)) {
-            continue;
-        }
-        if members.iter().any(|member| group.matches(member)) {
-            errors.extend(
-                group
-                    .unmatched_patterns(&members)
-                    .into_iter()
-                    .map(|pattern| ConfigError::PatternMatchesNoMembers {
-                        group: name.to_owned(),
-                        pattern: pattern.to_owned(),
-                    }),
-            );
-        } else {
-            errors.push(ConfigError::GroupMatchesNoMembers {
-                group: name.to_owned(),
-            });
-        }
-    }
-    errors
-}
-
-fn warnings(
-    groups: &Groups,
-    rules: &[Rule],
-    references: &References,
-    graph: &Graph,
-) -> Vec<ConfigWarning> {
+fn warnings(groups: &Groups, rules: &[Rule], references: &References) -> Vec<ConfigWarning> {
     let mut warnings: Vec<ConfigWarning> = groups
         .iter()
-        .filter(|(name, _)| {
-            references.negated.contains(*name) && !references.positive.contains(*name)
-        })
-        .filter(|(_, group)| {
-            !graph
-                .packages()
-                .iter()
-                .any(|package| group.matches(package))
-        })
-        .map(|(name, _)| ConfigWarning::NegatedGroupMatchesNothing {
+        .filter(|(name, _)| !references.used.contains(*name))
+        .map(|(name, _)| ConfigWarning::UnusedGroup {
             group: name.to_owned(),
         })
         .collect();
-    warnings.extend(
-        groups
-            .iter()
-            .filter(|(name, _)| {
-                !BUILT_IN.contains(name)
-                    && !references.positive.contains(*name)
-                    && !references.negated.contains(*name)
-            })
-            .map(|(name, _)| ConfigWarning::UnusedGroup {
-                group: name.to_owned(),
-            }),
-    );
     if rules.is_empty() {
         warnings.push(ConfigWarning::NoRules);
     }
@@ -372,22 +340,27 @@ fn warnings(
 }
 
 impl ConfigError {
-    /// The group the error is about, if it's about one.
+    /// The name of the group defined in `[groups]` that the error is about, if it's about one.
+    /// Errors in a rule have none, even if they're about a group in the rule.
     fn group(&self) -> Option<&str> {
         match self {
-            Self::InvalidGroupName { group }
-            | Self::ReservedGroupName { group }
-            | Self::InvalidPattern { group, .. }
+            Self::InvalidGroupName { group } => Some(group),
+            Self::InvalidPattern { group, .. }
+            | Self::PrefixNegation { group, .. }
             | Self::EmptyPattern { group }
             | Self::EmptyNameList { group }
+            | Self::EmptyExceptList { group }
             | Self::GroupHasNoConditions { group }
             | Self::GroupMatchesNoMembers { group }
-            | Self::PatternMatchesNoMembers { group, .. } => Some(group),
+            | Self::PatternMatchesNoMembers { group, .. }
+            | Self::ExceptMatchesNoMembers { group, .. } => match group {
+                GroupId::Named(name) => Some(name),
+                GroupId::Inline { .. } => None,
+            },
             Self::Schema(_)
             | Self::InvalidRuleName { .. }
             | Self::DuplicateRuleName { .. }
             | Self::UnknownGroup { .. }
-            | Self::PrefixNegation { .. }
             | Self::EmptyGroupList { .. }
             | Self::EmptyKinds { .. }
             | Self::EmptyReason { .. } => None,

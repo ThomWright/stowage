@@ -1,17 +1,38 @@
 use std::collections::BTreeSet;
 
-use super::{PathKind, Reach, Rule, RuleDef, Sources};
+use super::{PathKind, Reach, Rule, RuleDef, Selector};
+use crate::graph::Package;
 
-fn rule(toml: &str) -> Rule {
-    let def: RuleDef = toml::from_str(toml).expect("rule has the right shape");
-    Rule::new(def, |_| true, &mut BTreeSet::new()).expect("rule is valid")
+/// A workspace member called `name`, with only a lib target.
+fn member(name: &str) -> Package {
+    Package {
+        name: name.to_owned(),
+        version: "0.1.0".to_owned(),
+        workspace_member: true,
+        has_bin: false,
+        proc_macro: false,
+    }
 }
 
-fn sources(groups: &[&str], negated: bool) -> Sources {
-    Sources {
-        groups: groups.iter().map(|&group| group.to_owned()).collect(),
-        negated,
-    }
+/// Parses a rule in a workspace whose members are `a`, `domain` and `shared`, where every group
+/// name is defined.
+fn rule(toml: &str) -> Rule {
+    let def: RuleDef = toml::from_str(toml).expect("rule has the right shape");
+    let members = [member("a"), member("domain"), member("shared")];
+    let members: Vec<&Package> = members.iter().collect();
+    Rule::new(def, |_| true, &members, &mut BTreeSet::new()).expect("rule is valid")
+}
+
+/// The names of `candidates` in the inline group `selector`.
+fn selected<'a>(selector: &Selector, candidates: &[&'a str]) -> Vec<&'a str> {
+    let Selector::Inline(group) = selector else {
+        panic!("expected an inline group, got {selector:?}");
+    };
+    candidates
+        .iter()
+        .copied()
+        .filter(|&name| group.matches(&member(name)))
+        .collect()
 }
 
 #[test]
@@ -65,7 +86,7 @@ fn reach_and_kinds_can_be_set() {
 }
 
 #[test]
-fn sources_may_be_one_group_or_a_list() {
+fn crate_names_are_inline_groups() {
     let one = rule(
         r#"
         name = "r"
@@ -74,7 +95,7 @@ fn sources_may_be_one_group_or_a_list() {
         reason = "r"
         "#,
     );
-    assert_eq!(one.from, sources(&["domain"], false));
+    assert_eq!(selected(&one.from, &["domain", "shared"]), ["domain"]);
     let list = rule(
         r#"
         name = "r"
@@ -83,40 +104,40 @@ fn sources_may_be_one_group_or_a_list() {
         reason = "r"
         "#,
     );
-    assert_eq!(list.from, sources(&["domain", "shared"], false));
+    assert_eq!(
+        selected(&list.from, &["a", "domain", "shared"]),
+        ["domain", "shared"]
+    );
 }
 
 #[test]
-fn sources_may_be_negated() {
-    let one = rule(
+fn inline_groups_have_a_definitions_keys() {
+    let rule = rule(
         r#"
         name = "r"
-        from = { not = "harnesses" }
+        from = { workspace = true, except = "a" }
         to = "b"
         reason = "r"
         "#,
     );
-    assert_eq!(one.from, sources(&["harnesses"], true));
-    let list = rule(
-        r#"
-        name = "r"
-        from = { not = ["api", "harnesses"] }
-        to = "b"
-        reason = "r"
-        "#,
+    assert_eq!(
+        selected(&rule.from, &["a", "domain", "shared"]),
+        ["domain", "shared"]
     );
-    assert_eq!(list.from, sources(&["api", "harnesses"], true));
 }
 
 #[test]
-fn targets_keep_each_group() {
+fn named_groups_are_kept_separate() {
     let rule = rule(
         r#"
         name = "r"
         from = "a"
-        to = ["sql", "amqp"]
+        to = { group = ["sql", "amqp"] }
         reason = "r"
         "#,
     );
-    assert_eq!(rule.to, ["sql", "amqp"]);
+    let Selector::Groups(groups) = &rule.to else {
+        panic!("expected named groups, got {:?}", rule.to);
+    };
+    assert_eq!(groups, &["sql", "amqp"]);
 }

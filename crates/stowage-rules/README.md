@@ -18,20 +18,16 @@ stowage-rules = { git = "https://github.com/ThomWright/stowage" }
 Write the rules in `stowage.toml`, next to the workspace's root `Cargo.toml`:
 
 ```toml
-[groups]
-domain = { name = "orders-domain", workspace = true }
-sql = { name = ["sqlx-core", "tokio-postgres"] }
-
 [[forbid]]
 name = "domain-is-the-bottom-layer"
-from = "domain"
-to = "workspace"
+from = "orders-domain"
+to = { workspace = true }
 reason = "Every other crate builds on the domain."
 
 [[forbid]]
 name = "domain-is-independent-of-sql"
-from = "domain"
-to = "sql"
+from = "orders-domain"
+to = ["sqlx-core", "tokio-postgres"]
 reach = "transitive"
 reason = "Keeping storage out of the domain means its logic can be tested without a database."
 ```
@@ -48,11 +44,11 @@ fn stowage_rules() {
 The test fails with a report of each broken rule:
 
 ```text
-error[domain-is-the-bottom-layer]: orders-domain depends on orders-ids (workspace)
+error[domain-is-the-bottom-layer]: orders-domain depends on orders-ids
   orders-domain → orders-ids
   reason: Every other crate builds on the domain.
 
-error[domain-is-independent-of-sql]: orders-domain depends on sqlx-core (sql)
+error[domain-is-independent-of-sql]: orders-domain depends on sqlx-core
   orders-domain → db-pool → sqlx-core
   reason: Keeping storage out of the domain means its logic can be tested without a database.
 
@@ -61,22 +57,6 @@ error[domain-is-independent-of-sql]: orders-domain depends on sqlx-core (sql)
 
 For a complete workspace, see [`examples/shop`](https://github.com/ThomWright/stowage/tree/main/examples/shop).
 
-## Groups
-
-A group selects the packages which meet all of its conditions:
-
-- `name`: a crate name, or a list of them. `*` matches any run of characters and `?` exactly one. Case, and `-` versus `_`, are ignored, as on crates.io.
-- `workspace`: `true` for workspace members, `false` for external crates.
-- `bin`: `true` for packages with a bin target, `false` for those without.
-
-```toml
-[groups]
-serialisation = { name = ["serde", "serde_*"] }
-test-harnesses = { name = "*-tests", workspace = true }
-```
-
-`workspace` (every member) and `external` (every other package) are built in.
-
 ## Rules
 
 Each `[[forbid]]` table forbids crates in `from` from depending on crates in `to`:
@@ -84,27 +64,65 @@ Each `[[forbid]]` table forbids crates in `from` from depending on crates in `to
 | Key | Value | Default |
 | --- | --- | --- |
 | `name` | A unique name for reports: letters, digits, `-` and `_`. | Required |
-| `from` | A group, a list of groups, or `{ not = ... }` for the members in none of them. | Required |
-| `to` | A group, or a list of groups. | Required |
+| `from` | The source crates, [chosen](#choosing-crates) from the workspace members. | Required |
+| `to` | The forbidden crates, [chosen](#choosing-crates) from every package. | Required |
 | `reach` | `"direct"` for each source's own dependencies, or `"transitive"` for dependencies of dependencies too. | `"direct"` |
 | `kinds` | The [path kinds](#path-kinds) forbidden: `"normal"`, `"build"` and `"dev"`. | All three |
 | `reason` | Why, shown with every violation. | Required |
 
+A transitive rule stops at the first forbidden crate on each path, and reports one shortest path to it, of its most serious kind.
+
+## Choosing crates
+
+`from` and `to` each take a crate name, a list of crate names, an inline group or named groups.
+
+A crate name can use `*` to match any run of characters and `?` to match exactly one. Case, and `-` versus `_`, are ignored, as on crates.io.
+
+An inline group is a table of conditions, and selects the packages which meet all of them:
+
+- `name`: a crate name, or a list of them.
+- `workspace`: `true` for workspace members, `false` for external crates.
+- `bin`: `true` for packages with a bin target, `false` for those without.
+- `except`: crate names to leave out, even if they meet the other conditions.
+
+A list selects a crate if it matches any name in it, but keys in a table must all match:
+
 ```toml
-[groups]
-entrypoints = { workspace = true, bin = true }
-test-harnesses = { name = "*-tests", workspace = true }
+[[forbid]]
+name = "nothing-depends-on-entrypoints"
+from = { workspace = true }
+# Either of these crates.
+to = ["orders-api", "orders-worker"]
+reason = "Code needed by another crate belongs in a library."
 
 [[forbid]]
 name = "only-test-harnesses-depend-on-entrypoints"
-from = { not = "test-harnesses" }
-to = "entrypoints"
+from = { workspace = true, except = "*-tests" }
+# Workspace members which have a bin target.
+to = { workspace = true, bin = true }
 reason = "Code needed by another crate belongs in a library."
 ```
 
-A transitive rule stops at the first forbidden crate on each path, and reports one shortest path to it, of its most serious kind.
+To use the same crates in several rules, name the group in `[groups]`, and refer to it with `{ group = "name" }`, or `{ group = [...] }` for several groups. Reports name the group each forbidden crate is in:
 
-Mistakes in `stowage.toml` fail the test before any rule is checked, such as a misspelt key, an unknown group, or a group which should match a member but doesn't (one with `workspace = true`, or used in `from` without `not`).
+```toml
+[groups]
+serialisation = { name = ["serde", "serde_*"] }
+
+[[forbid]]
+name = "domain-does-not-serialise"
+from = "orders-domain"
+to = { group = "serialisation" }
+reason = "A serialised form is a contract owned by another crate."
+
+[[forbid]]
+name = "ids-do-not-serialise"
+from = "orders-ids"
+to = { group = "serialisation" }
+reason = "A serialised form is a contract owned by another crate."
+```
+
+Mistakes in `stowage.toml` fail the test before any rule is checked, such as a misspelt key, an unknown group, a name in `from` which matches no workspace member, or an `except` which leaves out no member. A named group which no rule uses is a warning, which doesn't fail the test.
 
 ## Which dependencies are checked
 
@@ -121,13 +139,10 @@ Every edge out of a build dependency or a proc macro is a build edge. A dependen
 For example, this rule allows test-only crates only as dev-dependencies:
 
 ```toml
-[groups]
-test-only = { name = ["insta", "proptest"] }
-
 [[forbid]]
 name = "test-only-crates-stay-in-tests"
-from = "workspace"
-to = "test-only"
+from = { workspace = true }
+to = ["insta", "proptest"]
 reach = "transitive"
 kinds = ["normal", "build"]
 reason = "Users shouldn't build test-only crates."

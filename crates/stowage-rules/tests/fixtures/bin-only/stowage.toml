@@ -1,10 +1,7 @@
 # Invalid in three ways, so checking this workspace fails with every error.
 
-[groups]
-tools = { name = "tool", workspace = true, bin = true }
-
 [[forbid]]
 name = "no tools"
-from = "workspace"
-to = "tool"
+from = { workspace = true }
+to = { group = "tools" }
 reason = ""

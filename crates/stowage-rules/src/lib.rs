@@ -10,6 +10,6 @@ mod rule;
 
 pub use assert::assert_workspace;
 pub use check::{Hop, Report, Violation};
-pub use config::{Config, ConfigError, ConfigErrors, ConfigWarning, SchemaError};
+pub use config::{Config, ConfigError, ConfigErrors, ConfigWarning, GroupId, SchemaError};
 pub use graph::{Graph, LoadError};
 pub use rule::PathKind;

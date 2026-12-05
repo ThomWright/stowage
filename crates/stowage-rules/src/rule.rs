@@ -6,12 +6,14 @@ mod tests;
 use std::collections::BTreeSet;
 use std::fmt;
 
+use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
 use serde::de::{Error, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 
-use crate::config::ConfigError;
-use crate::de::{self, Expected, Strings};
-use crate::group::is_valid_name;
+use crate::config::{ConfigError, GroupId};
+use crate::de::{self, Expected};
+use crate::graph::Package;
+use crate::group::{self, Group, GroupDef, is_valid_name};
 
 /// A rule as written in a `[[forbid]]` table.
 ///
@@ -23,9 +25,8 @@ use crate::group::is_valid_name;
 )]
 pub(crate) struct RuleDef {
     name: String,
-    from: Sources,
-    #[serde(deserialize_with = "targets")]
-    to: Vec<String>,
+    from: SelectorDef,
+    to: SelectorDef,
     #[serde(default)]
     reach: Reach,
     #[serde(default = "all_kinds")]
@@ -38,11 +39,10 @@ pub(crate) struct RuleDef {
 pub(crate) struct Rule {
     /// Identifies the rule in errors.
     pub(crate) name: String,
-    /// The source crates, which are always workspace members.
-    pub(crate) from: Sources,
-    /// The groups of forbidden targets: a package in any of them is forbidden. Each group is kept
-    /// separate, so a violation can name the group its target is in.
-    pub(crate) to: Vec<String>,
+    /// The source crates. Only workspace members in it are checked.
+    pub(crate) from: Selector,
+    /// The forbidden targets.
+    pub(crate) to: Selector,
     pub(crate) reach: Reach,
     /// The kinds of path forbidden by the rule. Paths of other kinds are allowed.
     pub(crate) kinds: BTreeSet<PathKind>,
@@ -50,14 +50,22 @@ pub(crate) struct Rule {
     pub(crate) reason: String,
 }
 
-/// The source crates of a rule: the workspace members in any of `groups`, or, if `negated`, the
-/// workspace members in none of them.
-///
-/// Written as `"group"`, `["a", "b"]`, `{ not = "group" }` or `{ not = ["a", "b"] }`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Sources {
-    pub(crate) groups: Vec<String>,
-    pub(crate) negated: bool,
+/// A rule's `from` or `to` as written: a crate name or a list of them (shorthand for an inline
+/// group with just `name`), `{ group = ... }`, or an inline group.
+#[derive(Debug)]
+pub(crate) enum SelectorDef {
+    /// `{ group = "x" }` or `{ group = ["x", "y"] }`.
+    Groups(Vec<String>),
+    Inline(GroupDef),
+}
+
+/// The crates selected by a rule's `from` or `to`.
+#[derive(Debug)]
+pub(crate) enum Selector {
+    /// The crates in any of these named groups. Each is kept separate, so a violation can name
+    /// the group its target is in.
+    Groups(Vec<String>),
+    Inline(Group),
 }
 
 /// How far a rule looks from each source crate.
@@ -92,79 +100,118 @@ fn all_kinds() -> BTreeSet<PathKind> {
     BTreeSet::from([PathKind::Normal, PathKind::Build, PathKind::Dev])
 }
 
-const GROUPS: Expected = Expected {
-    item: "a group name",
-    value: "a group name or a list of them",
-    table: "`not` takes a group name or a list of them",
-};
+/// A table in a rule's `from` or `to`: either `group` alone, or an inline group's keys.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TableDef {
+    #[serde(default, deserialize_with = "group_names")]
+    group: Option<Vec<String>>,
+    #[serde(default, deserialize_with = "group::names")]
+    name: Option<Vec<String>>,
+    workspace: Option<bool>,
+    bin: Option<bool>,
+    #[serde(default, deserialize_with = "group::except")]
+    except: Option<Vec<String>>,
+}
 
-fn targets<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+fn group_names<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Vec<String>>, D::Error> {
     de::strings(
         deserializer,
         Expected {
-            table: "`to` takes a group name or a list of them; negating it, as in `{ not = ... }`, would make an allow-list, and allow-lists aren't supported yet",
-            ..GROUPS
+            item: "a group name",
+            value: "a group name or a list of them",
+            table: "`group` takes a group name or a list of them",
         },
     )
+    .map(Some)
 }
 
-impl<'de> Deserialize<'de> for Sources {
+impl<'de> Deserialize<'de> for SelectorDef {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_any(SourcesVisitor)
+        deserializer.deserialize_any(SelectorVisitor)
     }
 }
 
-struct SourcesVisitor;
+struct SelectorVisitor;
 
-impl SourcesVisitor {
-    fn plain(groups: Vec<String>) -> Sources {
-        Sources {
-            groups,
-            negated: false,
-        }
-    }
-}
-
-impl<'de> Visitor<'de> for SourcesVisitor {
-    type Value = Sources;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a group name, a list of them, or `{ not = ... }`")
-    }
-
-    fn visit_str<E: Error>(self, group: &str) -> Result<Sources, E> {
-        Ok(Self::plain(vec![group.to_owned()]))
-    }
-
-    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Sources, A::Error> {
-        let groups = de::strings(serde::de::value::SeqAccessDeserializer::new(seq), GROUPS)?;
-        Ok(Self::plain(groups))
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Sources, A::Error> {
-        const ONLY_NOT: &str = "the only table allowed here is `{ not = ... }`; combinators such as `any` and `all` aren't supported";
-        match map.next_key::<String>()?.as_deref() {
-            Some("not") => {}
-            Some(_) | None => return Err(Error::custom(ONLY_NOT)),
-        }
-        let groups = map.next_value_seed(Strings(GROUPS))?;
-        if map.next_key::<String>()?.is_some() {
-            return Err(Error::custom(ONLY_NOT));
-        }
-        Ok(Sources {
-            groups,
-            negated: true,
+impl SelectorVisitor {
+    fn crates(names: Vec<String>) -> SelectorDef {
+        SelectorDef::Inline(GroupDef {
+            name: Some(names),
+            ..GroupDef::default()
         })
     }
 }
 
+impl<'de> Visitor<'de> for SelectorVisitor {
+    type Value = SelectorDef;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a crate name, a list of them, or a table")
+    }
+
+    fn visit_str<E: Error>(self, name: &str) -> Result<SelectorDef, E> {
+        Ok(Self::crates(vec![name.to_owned()]))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<SelectorDef, A::Error> {
+        let names = de::strings(
+            SeqAccessDeserializer::new(seq),
+            Expected {
+                item: "a crate name",
+                value: "a crate name or a list of them",
+                table: "a list here takes crate names only; to refer to several named groups, write `{ group = [...] }`",
+            },
+        )?;
+        Ok(Self::crates(names))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<SelectorDef, A::Error> {
+        let TableDef {
+            group,
+            name,
+            workspace,
+            bin,
+            except,
+        } = TableDef::deserialize(MapAccessDeserializer::new(map))?;
+        match group {
+            Some(_)
+                if name.is_some() || workspace.is_some() || bin.is_some() || except.is_some() =>
+            {
+                Err(Error::custom(
+                    "a table with `group` refers to named groups, so it can't also have `name`, `workspace`, `bin` or `except`",
+                ))
+            }
+            Some(groups) => Ok(SelectorDef::Groups(groups)),
+            None => Ok(SelectorDef::Inline(GroupDef {
+                name,
+                workspace,
+                bin,
+                except,
+            })),
+        }
+    }
+}
+
 impl RuleDef {
-    pub(crate) fn from(&self) -> &Sources {
+    pub(crate) fn from(&self) -> &SelectorDef {
         &self.from
     }
 
-    pub(crate) fn to(&self) -> &[String] {
+    pub(crate) fn to(&self) -> &SelectorDef {
         &self.to
+    }
+}
+
+impl SelectorDef {
+    /// The named groups referred to.
+    pub(crate) fn groups(&self) -> &[String] {
+        match self {
+            Self::Groups(groups) => groups,
+            Self::Inline(_) => &[],
+        }
     }
 }
 
@@ -172,15 +219,17 @@ impl Rule {
     /// Validates a rule.
     ///
     /// `is_defined` says whether a group name was defined, even if its definition was invalid,
-    /// so that an invalid group doesn't also cause an unknown-group error. `seen` holds the names
-    /// of the rules before this one, and this rule's name is added to it.
+    /// so that an invalid group doesn't also cause an unknown-group error. Inline groups are
+    /// checked against the workspace's `members`. `seen` holds the names of the rules before this
+    /// one, and this rule's name is added to it.
     ///
     /// # Errors
     ///
-    /// Returns every problem found.
+    /// Returns every problem found, in the order of the rule's keys.
     pub(crate) fn new(
         def: RuleDef,
         is_defined: impl Fn(&str) -> bool,
+        members: &[&Package],
         seen: &mut BTreeSet<String>,
     ) -> Result<Self, Vec<ConfigError>> {
         let RuleDef {
@@ -191,52 +240,82 @@ impl Rule {
             kinds,
             reason,
         } = def;
-        let rule = || name.clone();
         let mut errors = Vec::new();
         if !is_valid_name(&name) {
-            errors.push(ConfigError::InvalidRuleName { rule: rule() });
+            errors.push(ConfigError::InvalidRuleName { rule: name.clone() });
         }
         if !seen.insert(name.clone()) {
-            errors.push(ConfigError::DuplicateRuleName { rule: rule() });
+            errors.push(ConfigError::DuplicateRuleName { rule: name.clone() });
         }
-        for (key, groups) in [("from", &from.groups), ("to", &to)] {
-            if groups.is_empty() {
-                errors.push(ConfigError::EmptyGroupList { rule: rule(), key });
-            }
-            for group in groups {
-                // Group names can't contain `!`, so this is someone negating the way other tools
-                // do, and deserves a pointer to `not`.
-                if let Some(negated) = group.strip_prefix('!') {
-                    errors.push(ConfigError::PrefixNegation {
-                        rule: rule(),
-                        key,
-                        group: negated.to_owned(),
-                    });
-                } else if !is_defined(group) {
-                    errors.push(ConfigError::UnknownGroup {
-                        rule: rule(),
-                        group: group.clone(),
-                    });
-                }
-            }
-        }
+        let mut selector =
+            |def, key| Selector::new(def, &name, key, &is_defined, members, &mut errors);
+        let from = selector(from, "from");
+        let to = selector(to, "to");
         if kinds.is_empty() {
-            errors.push(ConfigError::EmptyKinds { rule: rule() });
+            errors.push(ConfigError::EmptyKinds { rule: name.clone() });
         }
         if reason.trim().is_empty() {
-            errors.push(ConfigError::EmptyReason { rule: rule() });
+            errors.push(ConfigError::EmptyReason { rule: name.clone() });
         }
-        if errors.is_empty() {
-            Ok(Self {
+        match (from, to) {
+            (Some(from), Some(to)) if errors.is_empty() => Ok(Self {
                 name,
                 from,
                 to,
                 reach,
                 kinds,
                 reason,
-            })
-        } else {
-            Err(errors)
+            }),
+            _ => Err(errors),
+        }
+    }
+}
+
+impl Selector {
+    /// Validates the rule's `key`, adding each problem to `errors`. Returns `None` if it's
+    /// invalid.
+    fn new(
+        def: SelectorDef,
+        rule: &str,
+        key: &'static str,
+        is_defined: impl Fn(&str) -> bool,
+        members: &[&Package],
+        errors: &mut Vec<ConfigError>,
+    ) -> Option<Self> {
+        match def {
+            SelectorDef::Groups(groups) => {
+                if groups.is_empty() {
+                    errors.push(ConfigError::EmptyGroupList {
+                        rule: rule.to_owned(),
+                        key,
+                    });
+                }
+                for group in &groups {
+                    if !is_defined(group) {
+                        errors.push(ConfigError::UnknownGroup {
+                            rule: rule.to_owned(),
+                            group: group.clone(),
+                        });
+                    }
+                }
+                Some(Self::Groups(groups))
+            }
+            SelectorDef::Inline(def) => {
+                let id = GroupId::Inline {
+                    rule: rule.to_owned(),
+                    key,
+                };
+                match Group::new(&id, def) {
+                    Ok(group) => {
+                        errors.extend(group.member_errors(&id, key == "from", members));
+                        Some(Self::Inline(group))
+                    }
+                    Err(mut group_errors) => {
+                        errors.append(&mut group_errors);
+                        None
+                    }
+                }
+            }
         }
     }
 }
