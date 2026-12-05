@@ -196,6 +196,14 @@ pub enum ConfigWarning {
         group: String,
     },
 
+    /// A group defined in `[groups]` isn't used by any rule. It's most likely left over from a
+    /// rule that was removed, or meant for a rule that refers to another group by mistake.
+    #[error("group `{group}` isn't used by any rule")]
+    UnusedGroup {
+        /// The group's name.
+        group: String,
+    },
+
     /// The config has no rules, so it checks nothing.
     #[error("the config has no `[[forbid]]` rules, so it checks nothing")]
     NoRules,
@@ -345,6 +353,18 @@ fn warnings(
             group: name.to_owned(),
         })
         .collect();
+    warnings.extend(
+        groups
+            .iter()
+            .filter(|(name, _)| {
+                !BUILT_IN.contains(name)
+                    && !references.positive.contains(*name)
+                    && !references.negated.contains(*name)
+            })
+            .map(|(name, _)| ConfigWarning::UnusedGroup {
+                group: name.to_owned(),
+            }),
+    );
     if rules.is_empty() {
         warnings.push(ConfigWarning::NoRules);
     }

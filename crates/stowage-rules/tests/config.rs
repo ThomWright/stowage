@@ -77,15 +77,6 @@ fn valid_config_has_no_warnings() {
 #[test]
 fn config_without_rules_is_warned_about() {
     assert_eq!(warnings(""), [ConfigWarning::NoRules]);
-    assert_eq!(
-        warnings(
-            r#"
-            [groups]
-            domain = { name = "domain", workspace = true }
-            "#
-        ),
-        [ConfigWarning::NoRules]
-    );
 }
 
 // Schema errors: the config isn't TOML, or doesn't have the structure of a config. These come
@@ -516,7 +507,6 @@ fn groups_of_external_crates_may_match_nothing() {
     let toml = r#"
         [groups]
         amqp = { name = "lapin" }
-        unused = { name = "tonic" }
 
         [[forbid]]
         name = "r"
@@ -739,6 +729,60 @@ fn every_error_is_reported() {
 // Warnings.
 
 #[test]
+fn unused_groups_are_warned_about() {
+    let toml = r#"
+        [groups]
+        amqp = { name = "lapin" }
+        grpc = { name = ["tonic", "prost"] }
+        sql = { name = "sqlx-core" }
+
+        [[forbid]]
+        name = "r"
+        from = "workspace"
+        to = "sql"
+        reason = "r"
+    "#;
+    assert_eq!(
+        warnings(toml),
+        [
+            ConfigWarning::UnusedGroup { group: s("amqp") },
+            ConfigWarning::UnusedGroup { group: s("grpc") },
+        ]
+    );
+}
+
+#[test]
+fn groups_are_warned_about_before_a_config_without_rules() {
+    let toml = r#"
+        [groups]
+        domain = { name = "domain", workspace = true }
+    "#;
+    assert_eq!(
+        warnings(toml),
+        [
+            ConfigWarning::UnusedGroup { group: s("domain") },
+            ConfigWarning::NoRules,
+        ]
+    );
+}
+
+#[test]
+fn groups_used_only_negated_are_not_unused() {
+    let toml = r#"
+        [groups]
+        harnesses = { name = "*-tests", workspace = false }
+        api = { name = "api", workspace = true }
+
+        [[forbid]]
+        name = "r"
+        from = { not = "api" }
+        to = "harnesses"
+        reason = "r"
+    "#;
+    assert_eq!(warnings(toml), []);
+}
+
+#[test]
 fn negated_group_matching_nothing_is_warned_about() {
     let toml = r#"
         [groups]
@@ -839,13 +883,18 @@ fn messages_name_the_group_or_rule_and_the_problem() {
         to = "workspace"
         reason = "r"
     "#;
-    let messages: Vec<String> = [warnings(negated), warnings("")]
+    let unused = r#"
+        [groups]
+        amqp = { name = "lapin" }
+    "#;
+    let messages: Vec<String> = [warnings(negated), warnings(unused)]
         .concat()
         .iter()
         .map(ToString::to_string)
         .collect();
     insta::assert_snapshot!(messages.join("\n"), @"
     group `harnesses` matches no package, so negating it in `from` excludes nothing; was a crate renamed?
+    group `amqp` isn't used by any rule
     the config has no `[[forbid]]` rules, so it checks nothing
     ");
 }
