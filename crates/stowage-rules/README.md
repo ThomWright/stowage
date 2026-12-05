@@ -76,7 +76,7 @@ A transitive rule stops at the first forbidden crate on each path, and reports o
 
 `from` and `to` each take a crate name, a list of crate names, an inline group or named groups.
 
-A crate name can use `*` to match any run of characters and `?` to match exactly one. Case, and `-` versus `_`, are ignored, as on crates.io.
+A crate name can use `*` to match any run of characters and `?` to match exactly one. Case, and `-` versus `_`, are ignored, as on crates.io. A dependency renamed in `Cargo.toml`, such as `codec = { package = "serde" }`, is matched by its package name, `serde`, not its key, `codec`.
 
 An inline group is a table of conditions, and selects the packages which meet all of them:
 
@@ -134,7 +134,7 @@ Mistakes in `stowage.toml` fail the test before any rule is checked, such as a m
 | `build` | has a build edge, and doesn't start with a dev edge | only runs while the source is built |
 | `dev` | starts with a dev edge | is only in the source's tests, examples and benches |
 
-Every edge out of a build dependency or a proc macro is a build edge. A dependency's own dev-dependencies are never built, so they're ignored. A crate reached by paths of several kinds is reported with the most serious kind in the rule's `kinds`, in the order above.
+Every edge out of a build dependency or a proc macro is a build edge. So a proc macro is reached by a normal edge, but its dependencies aren't: `app → serde_derive → syn` is a build path, and a rule with `kinds = ["normal"]` doesn't forbid `syn` there. A dependency's own dev-dependencies are never built, so they're ignored. A crate reached by paths of several kinds is reported with the most serious kind in the rule's `kinds`, in the order above.
 
 For example, this rule allows test-only crates only as dev-dependencies:
 
@@ -154,7 +154,7 @@ Stowage checks each member as if it were built on its own:
 
 - All of the member's own features are on.
 - Its dependencies have only the features turned on by the member, directly or through other crates.
-- Dependencies for every platform are included, such as `cfg(windows)` ones.
+- Dependencies for every platform are included, such as `cfg(windows)` ones, and so are those under a `cfg` which is never true, such as `cfg(any())`.
 
 So a feature turned on by a different member isn't on. For example, if `orders-api` turns on the `sqlx` feature of `shared`, but `orders-domain` doesn't, then `shared`'s optional dependency on `sqlx-core` is checked for `orders-api` only.
 
