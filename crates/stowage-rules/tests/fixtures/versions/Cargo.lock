@@ -26,8 +26,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "codec-utils"
+version = "0.1.0"
+dependencies = [
+ "codec 2.0.0",
+]
+
+[[package]]
 name = "lib"
 version = "0.1.0"
 dependencies = [
+ "codec 2.0.0",
  "codec-compat",
+ "codec-utils",
 ]

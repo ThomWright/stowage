@@ -6,7 +6,9 @@ Two versions of the same external crate, `codec`, so reports have to tell them a
 app ──┬──► codec 1.0.0
       └──► codec-compat ──► codec 2.0.0
 
-lib ─────► codec-compat ──► codec 2.0.0
+lib ──┬──► codec 2.0.0
+      ├──► codec-compat ──► codec 2.0.0
+      └──► codec-utils ───► codec 2.0.0
 ```
 
-`app` reaches both versions: `codec 1.0.0` directly, and `codec 2.0.0` through `codec-compat`. Every other crate name appears once.
+`app` reaches both versions: `codec 1.0.0` directly, and `codec 2.0.0` through `codec-compat`. `lib` reaches `codec 2.0.0` three ways, so a report lists each of them. Every other crate name appears once.

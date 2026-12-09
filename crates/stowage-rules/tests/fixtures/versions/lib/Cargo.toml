@@ -6,3 +6,5 @@ publish = false
 
 [dependencies]
 codec-compat = { path = "../../external/codec-compat" }
+codec = { path = "../../external/codec-2" }
+codec-utils = { path = "../../external/codec-utils" }

@@ -473,7 +473,8 @@ fn violations_carry_a_shortest_path_from_the_source_to_the_target() {
 }
 
 /// `app` reaches `codec` 1.0.0 directly and 2.0.0 through `codec-compat`, and each is a
-/// violation of its own.
+/// violation of its own. `lib` reaches 2.0.0 directly, and through `codec-compat` and
+/// `codec-utils`.
 const CODEC: &str = r#"
     [[forbid]]
     name = "no-codec"
@@ -491,7 +492,7 @@ fn each_version_of_a_target_is_a_separate_violation() {
         [
             ("app".to_owned(), s(&["codec@1.0.0"])),
             ("app".to_owned(), s(&["codec-compat@0.1.0", "codec@2.0.0"])),
-            ("lib".to_owned(), s(&["codec-compat@0.1.0", "codec@2.0.0"])),
+            ("lib".to_owned(), s(&["codec@2.0.0"])),
         ]
     );
 }
@@ -554,15 +555,126 @@ fn crate_names_with_several_versions_are_shown_with_their_version() {
       app → codec@1.0.0
       reason: Encoding belongs at the edges.
 
-    error[no-codec]: app depends on codec@2.0.0
-      app → codec-compat → codec@2.0.0
-      reason: Encoding belongs at the edges.
-
-    error[no-codec]: lib depends on codec@2.0.0
-      lib → codec-compat → codec@2.0.0
+    error[no-codec]: 2 members depend on codec@2.0.0
+      e.g. lib → codec@2.0.0
+      brought in by:
+      - app via codec-compat
+      - lib, and via codec-compat, codec-utils
       reason: Encoding belongs at the edges.
 
     3 violations of 1 rule
+    "#);
+}
+
+/// Every member but `orders-ids` depends on `sqlx-core`, through `db-pool`.
+const NO_SQL: &str = r#"
+    [[forbid]]
+    name = "no-sql"
+    from = { workspace = true }
+    to = "sqlx-core"
+    reach = "transitive"
+    reason = "Storage belongs in one crate."
+"#;
+
+#[test]
+fn a_block_lists_the_members_whose_own_dependencies_bring_the_target_in() {
+    // The other three members reach `sqlx-core` only through `orders-db` or `orders-domain`.
+    // `orders-db` and `orders-domain` have equally short paths, so the first by name is shown.
+    insta::assert_snapshot!(report(NO_SQL, &ORDERS_BROKEN), @r#"
+    error[no-sql]: 5 members depend on sqlx-core
+      e.g. orders-db → db-pool → sqlx-core
+      brought in by:
+      - orders-db via db-pool
+      - orders-domain via db-pool
+      reason: Storage belongs in one crate.
+
+    5 violations of 1 rule
+    "#);
+}
+
+#[test]
+fn a_direct_rule_shares_a_block_between_members_depending_on_one_target() {
+    let toml = r#"
+        [[forbid]]
+        name = "no-db-pool"
+        from = { workspace = true }
+        to = "db-pool"
+        reason = "Storage belongs in one crate."
+    "#;
+    insta::assert_snapshot!(report(toml, &ORDERS_BROKEN), @"
+    error[no-db-pool]: 2 members depend on db-pool
+      e.g. orders-db → db-pool
+      brought in by:
+      - orders-db
+      - orders-domain
+      reason: Storage belongs in one crate.
+
+    2 violations of 1 rule
+    ");
+}
+
+#[test]
+fn a_block_for_one_member_lists_its_ways_in_if_it_has_several() {
+    let toml = NO_SQL.replace("{ workspace = true }", r#""orders-api""#);
+    insta::assert_snapshot!(report(&toml, &ORDERS_BROKEN), @r#"
+    error[no-sql]: orders-api depends on sqlx-core
+      e.g. orders-api → orders-db → db-pool → sqlx-core
+      brought in by:
+      - orders-db via db-pool
+      - orders-domain via db-pool
+      reason: Storage belongs in one crate.
+
+    1 violation of 1 rule
+    "#);
+}
+
+#[test]
+fn a_block_labels_build_dependencies() {
+    // `api` reaches `sqlx-core` through `shared`, with its `sqlx` feature on, and through
+    // `domain`'s build dependency on `dual`.
+    let toml = r#"
+        [groups]
+        sql = { name = "sqlx-core" }
+
+        [[forbid]]
+        name = "no-sql"
+        from = { workspace = true }
+        to = { group = "sql" }
+        reach = "transitive"
+        reason = "Storage belongs in one crate."
+    "#;
+    insta::assert_snapshot!(report(toml, &FEATURES), @r#"
+    error[no-sql]: 3 members depend on sqlx-core (sql)
+      e.g. shared → sqlx-core
+      brought in by:
+      - domain via dual (build)
+      - shared
+      reason: Storage belongs in one crate.
+
+    3 violations of 1 rule
+    "#);
+}
+
+#[test]
+fn a_target_in_the_workspace_is_brought_in_by_members_depending_on_it() {
+    // `orders-worker` reaches `orders-api` through its dev-dependency on `orders-tests`, so it has
+    // no way in of its own.
+    let toml = r#"
+        [[forbid]]
+        name = "no-api"
+        from = { workspace = true }
+        to = "orders-api"
+        reach = "transitive"
+        reason = "Entrypoints aren't libraries."
+    "#;
+    insta::assert_snapshot!(report(toml, &ORDERS_BROKEN), @r#"
+    error[no-api]: 2 members depend on orders-api
+      e.g. orders-tests → orders-api
+      brought in by:
+      - orders-tests
+      reason: Entrypoints aren't libraries.
+
+    2 violations of 1 rule
     "#);
 }
 

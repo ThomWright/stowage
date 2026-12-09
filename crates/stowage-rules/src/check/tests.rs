@@ -1,4 +1,5 @@
-//! Tests of the path search, over resolutions built by hand.
+//! Tests of the path search and of finding the ways in, over resolutions built by hand, and of
+//! rendering details missing from the fixture workspaces' reports.
 //!
 //! The example tests cover chosen cases, such as which of several paths is reported. The property
 //! tests check what must hold for any well-formed resolution, as described on [`scenarios`].
@@ -8,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use proptest::prelude::*;
 use proptest::sample::{select, subsequence};
 
-use super::{Path, search};
+use super::{Path, Step, WaysIn, search, steps, ways_in};
 use crate::graph::{Edge, EdgeKind, Node, PackageId, Platform, Resolution};
 use crate::rule::{PathKind, Reach};
 
@@ -80,12 +81,9 @@ fn reports_of_kinds(
     reach: Reach,
 ) -> BTreeMap<PackageId, Path> {
     let targets: BTreeSet<PackageId> = targets.iter().copied().map(id).collect();
-    search(
-        &resolution(edges.iter().copied()),
-        |package| targets.contains(&package),
-        &kinds.iter().copied().collect(),
-        reach,
-    )
+    let is_target = |package| targets.contains(&package);
+    let steps = steps(&resolution(edges.iter().copied()), is_target, reach);
+    search(&steps, is_target, &kinds.iter().copied().collect())
 }
 
 fn path(kind: PathKind, edges: &[Edge]) -> Path {
@@ -334,6 +332,206 @@ mod examples {
     }
 }
 
+/// Which crates bring each target in, as listed in a report's blocks.
+mod ways_in {
+    use super::*;
+
+    const S: usize = SOURCE;
+    const M: usize = 1;
+    const N: usize = 2;
+    const A: usize = 3;
+    const B: usize = 4;
+    const T: usize = 5;
+    const U: usize = 6;
+
+    /// The members besides the source, which is always one.
+    const MEMBERS: [usize; 2] = [M, N];
+
+    /// A way in to `target`: `member`'s dependency on `dependency`, by an edge of `kind`.
+    type Way = (PackageId, PackageId, PackageId, EdgeKind);
+
+    fn way(target: usize, member: usize, dependency: usize, kind: EdgeKind) -> Way {
+        (id(target), id(member), id(dependency), kind)
+    }
+
+    /// The ways in to `targets` for paths of `kinds`, in order.
+    fn ways_of_kinds(
+        edges: &[Edge],
+        targets: &[usize],
+        kinds: &[PathKind],
+        reach: Reach,
+    ) -> Vec<Way> {
+        let targets: BTreeSet<PackageId> = targets.iter().copied().map(id).collect();
+        let members: BTreeSet<PackageId> =
+            [SOURCE].iter().chain(&MEMBERS).copied().map(id).collect();
+        let is_target = |package| targets.contains(&package);
+        let steps = steps(&resolution(edges.iter().copied()), is_target, reach);
+        ways_in(
+            &steps,
+            is_target,
+            |package| members.contains(&package),
+            &kinds.iter().copied().collect(),
+        )
+        .into_iter()
+        .flat_map(|(target, ways)| {
+            ways.into_iter()
+                .map(move |((member, dependency), kind)| (target, member, dependency, kind))
+        })
+        .collect()
+    }
+
+    fn ways(edges: &[Edge], targets: &[usize]) -> Vec<Way> {
+        ways_of_kinds(edges, targets, &ALL_KINDS, Reach::Transitive)
+    }
+
+    #[test]
+    fn a_members_dependency_outside_the_workspace_is_a_way_in() {
+        let edges = [
+            normal(on_target(S), on_target(A)),
+            normal(on_target(A), on_target(T)),
+        ];
+        assert_eq!(ways(&edges, &[T]), [way(T, S, A, EdgeKind::Normal)]);
+    }
+
+    #[test]
+    fn a_members_dependency_on_the_target_is_a_way_in() {
+        // `M` is the target here, so it's a member depending on a member.
+        let edges = [
+            normal(on_target(S), on_target(N)),
+            normal(on_target(N), on_target(M)),
+        ];
+        assert_eq!(ways(&edges, &[M]), [way(M, N, M, EdgeKind::Normal)]);
+    }
+
+    #[test]
+    fn a_dependency_on_another_member_is_not_a_way_in() {
+        // `S` reaches `T` only through `M`, so fixing `M` fixes `S`.
+        let edges = [
+            normal(on_target(S), on_target(M)),
+            normal(on_target(M), on_target(A)),
+            normal(on_target(A), on_target(T)),
+        ];
+        assert_eq!(ways(&edges, &[T]), [way(T, M, A, EdgeKind::Normal)]);
+    }
+
+    #[test]
+    fn every_path_is_included_not_just_the_shortest() {
+        let edges = [
+            normal(on_target(S), on_target(T)),
+            normal(on_target(S), on_target(M)),
+            normal(on_target(M), on_target(A)),
+            normal(on_target(A), on_target(B)),
+            normal(on_target(B), on_target(T)),
+        ];
+        assert_eq!(
+            ways(&edges, &[T]),
+            [
+                way(T, S, T, EdgeKind::Normal),
+                way(T, M, A, EdgeKind::Normal)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_dependency_on_no_path_to_the_target_is_not_a_way_in() {
+        let edges = [
+            normal(on_target(S), on_target(A)),
+            normal(on_target(A), on_target(T)),
+            normal(on_target(S), on_target(B)),
+        ];
+        assert_eq!(ways(&edges, &[T]), [way(T, S, A, EdgeKind::Normal)]);
+    }
+
+    #[test]
+    fn each_target_has_its_own_ways_in() {
+        let edges = [
+            normal(on_target(S), on_target(A)),
+            normal(on_target(A), on_target(T)),
+            normal(on_target(S), on_target(B)),
+            normal(on_target(B), on_target(U)),
+        ];
+        assert_eq!(
+            ways(&edges, &[T, U]),
+            [
+                way(T, S, A, EdgeKind::Normal),
+                way(U, S, B, EdgeKind::Normal)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_path_stops_at_the_first_target() {
+        // `U` is reached only through `T`, so it isn't brought in at all.
+        let edges = [
+            normal(on_target(S), on_target(T)),
+            normal(on_target(T), on_target(U)),
+        ];
+        assert_eq!(ways(&edges, &[T, U]), [way(T, S, T, EdgeKind::Normal)]);
+    }
+
+    #[test]
+    fn dev_edges_after_the_first_hop_are_ignored() {
+        let edges = [
+            normal(on_target(S), on_target(M)),
+            dev(on_target(M), on_target(A)),
+            normal(on_target(A), on_target(T)),
+        ];
+        assert_eq!(ways(&edges, &[T]), []);
+    }
+
+    #[test]
+    fn a_direct_search_follows_only_the_sources_own_dependencies() {
+        let edges = [
+            normal(on_target(S), on_target(T)),
+            normal(on_target(S), on_target(A)),
+            normal(on_target(A), on_target(U)),
+        ];
+        assert_eq!(
+            ways_of_kinds(&edges, &[T, U], &ALL_KINDS, Reach::Direct),
+            [way(T, S, T, EdgeKind::Normal)]
+        );
+    }
+
+    #[test]
+    fn only_paths_of_the_given_kinds_bring_a_target_in() {
+        // Through `A` the path is normal. Through `B` it's a build path, because of the build edge
+        // after `B`, so `B` isn't a way in for a rule against normal paths.
+        let edges = [
+            normal(on_target(S), on_target(A)),
+            normal(on_target(A), on_target(T)),
+            normal(on_target(S), on_target(B)),
+            build(on_target(B), on_host(T)),
+        ];
+        assert_eq!(
+            ways_of_kinds(&edges, &[T], &[PathKind::Normal], Reach::Transitive),
+            [way(T, S, A, EdgeKind::Normal)]
+        );
+        assert_eq!(
+            ways_of_kinds(&edges, &[T], &[PathKind::Build], Reach::Transitive),
+            [way(T, S, B, EdgeKind::Normal)]
+        );
+    }
+
+    #[test]
+    fn a_way_in_has_the_most_serious_kind_of_its_edges() {
+        // `S` depends on `A` both normally and as a dev-dependency.
+        let edges = [
+            dev(on_target(S), on_target(A)),
+            normal(on_target(S), on_target(A)),
+            build(on_target(S), on_host(B)),
+            normal(on_target(A), on_target(T)),
+            normal(on_host(B), on_host(T)),
+        ];
+        assert_eq!(
+            ways(&edges, &[T]),
+            [
+                way(T, S, A, EdgeKind::Normal),
+                way(T, S, B, EdgeKind::Build)
+            ]
+        );
+    }
+}
+
 mod properties {
     use super::*;
 
@@ -346,17 +544,39 @@ mod properties {
     struct Scenario {
         edges: BTreeSet<Edge>,
         targets: BTreeSet<PackageId>,
+        /// The workspace members, which always include the source.
+        members: BTreeSet<PackageId>,
         kinds: BTreeSet<PathKind>,
         reach: Reach,
     }
 
     impl Scenario {
+        fn is_target(&self, package: PackageId) -> bool {
+            self.targets.contains(&package)
+        }
+
+        fn steps(&self) -> Vec<Step> {
+            steps(
+                &resolution(self.edges.iter().copied()),
+                |package| self.is_target(package),
+                self.reach,
+            )
+        }
+
         fn search(&self) -> BTreeMap<PackageId, Path> {
             search(
-                &resolution(self.edges.iter().copied()),
-                |package| self.targets.contains(&package),
+                &self.steps(),
+                |package| self.is_target(package),
                 &self.kinds,
-                self.reach,
+            )
+        }
+
+        fn ways_in(&self) -> BTreeMap<PackageId, WaysIn> {
+            ways_in(
+                &self.steps(),
+                |package| self.is_target(package),
+                |package| self.members.contains(&package),
+                &self.kinds,
             )
         }
     }
@@ -406,7 +626,8 @@ mod properties {
 
     /// Searches of well-formed resolutions: any edges that Cargo can produce, including cycles
     /// through the source's dev-dependencies. Any package can be a target, including the source,
-    /// and the search can use any non-empty set of kinds, with either reach.
+    /// and any can be a workspace member besides the source, which always is one. The search can
+    /// use any non-empty set of kinds, with either reach.
     fn scenarios() -> impl Strategy<Value = Scenario> {
         (2..=MAX_PACKAGES)
             .prop_flat_map(|packages| {
@@ -416,16 +637,18 @@ mod properties {
                         0..=packages * 3,
                     ),
                     subsequence((0..packages).collect::<Vec<_>>(), 0..=packages),
+                    subsequence((1..packages).collect::<Vec<_>>(), 0..packages),
                     subsequence(ALL_KINDS.to_vec(), 1..=ALL_KINDS.len()),
                     select(vec![Reach::Direct, Reach::Transitive]),
                 )
             })
-            .prop_map(|(edges, targets, kinds, reach)| Scenario {
+            .prop_map(|(edges, targets, members, kinds, reach)| Scenario {
                 edges: edges
                     .into_iter()
                     .filter_map(|(shape, from, to)| edge(shape, from, to))
                     .collect(),
                 targets: targets.into_iter().map(id).collect(),
+                members: [SOURCE].into_iter().chain(members).map(id).collect(),
                 kinds: kinds.into_iter().collect(),
                 reach,
             })
@@ -595,5 +818,225 @@ mod properties {
                 Some(path(PathKind::Normal, &[shortcut]))
             );
         }
+
+        /// Property 8: a target has ways in exactly when a path to it is reported, so a report
+        /// never lists ways in to a target it doesn't report, or reports a target with none.
+        #[test]
+        fn a_target_has_ways_in_exactly_when_it_is_reported(scenario in scenarios()) {
+            let reported: BTreeSet<PackageId> = scenario.search().into_keys().collect();
+            let ways_in = scenario.ways_in();
+            let brought_in: BTreeSet<PackageId> = ways_in.keys().copied().collect();
+            prop_assert_eq!(reported, brought_in);
+            for (target, ways) in ways_in {
+                prop_assert!(!ways.is_empty(), "{target:?} has an empty set of ways in");
+            }
+        }
+
+        /// Property 9: each edge of a reported path from a member, to a crate outside the
+        /// workspace or to the target, is one of the target's ways in. So a reported path leaves
+        /// the workspace by a listed way in.
+        #[test]
+        fn a_reported_path_leaves_the_workspace_by_a_way_in(scenario in scenarios()) {
+            let ways_in = scenario.ways_in();
+            for (target, path) in scenario.search() {
+                let ways = ways_in.get(&target);
+                for edge in &path.edges {
+                    let from_member = scenario.members.contains(&edge.from.package);
+                    let out = !scenario.members.contains(&edge.to.package)
+                        || edge.to.package == target;
+                    if from_member && out {
+                        prop_assert!(
+                            ways.is_some_and(|ways| {
+                                ways.contains_key(&(edge.from.package, edge.to.package))
+                            }),
+                            "{edge:?} on {path:?} isn't a way in to {target:?}: {ways:?}"
+                        );
+                    }
+                }
+            }
+        }
+
+        /// Property 10: removing every way in to a target leaves no forbidden path to it, as a
+        /// report promises when it lists them.
+        #[test]
+        fn removing_the_ways_in_to_a_target_stops_it_being_reported(scenario in scenarios()) {
+            for (target, ways) in scenario.ways_in() {
+                let without = Scenario {
+                    edges: scenario
+                        .edges
+                        .iter()
+                        .filter(|edge| !ways.contains_key(&(edge.from.package, edge.to.package)))
+                        .copied()
+                        .collect(),
+                    targets: scenario.targets.clone(),
+                    members: scenario.members.clone(),
+                    kinds: scenario.kinds.clone(),
+                    reach: scenario.reach,
+                };
+                prop_assert!(
+                    !without.search().contains_key(&target),
+                    "{target:?} is still reported without its ways in {ways:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Rendering details missing from the fixture workspaces' reports, over reports built by hand. The
+/// fixtures' reports are snapshotted in `tests/check.rs`.
+mod rendering {
+    use super::super::{Hop, Report, Violation, WayIn};
+    use super::*;
+
+    fn hop(name: &str) -> Hop {
+        Hop {
+            name: name.to_owned(),
+            version: "1.0.0".to_owned(),
+        }
+    }
+
+    /// A violation of rule `r` from `source` to `t` along `path`, of `kind`, with `ways_in` as
+    /// (member, dependency, kind).
+    fn violation(
+        source: &str,
+        path: &[&str],
+        kind: PathKind,
+        ways_in: &[(&str, &str, EdgeKind)],
+    ) -> Violation {
+        violation_of("t", source, path, kind, ways_in)
+    }
+
+    /// A violation as made by [`violation`], to `target`, the last crate of `path`.
+    fn violation_of(
+        target: &str,
+        source: &str,
+        path: &[&str],
+        kind: PathKind,
+        ways_in: &[(&str, &str, EdgeKind)],
+    ) -> Violation {
+        Violation {
+            rule: "r".to_owned(),
+            reason: "Because.".to_owned(),
+            source: source.to_owned(),
+            source_version: "1.0.0".to_owned(),
+            target: target.to_owned(),
+            target_version: "1.0.0".to_owned(),
+            target_group: None,
+            kind,
+            path: path.iter().map(|name| hop(name)).collect(),
+            ways_in: ways_in
+                .iter()
+                .map(|&(member, dependency, kind)| WayIn {
+                    member: hop(member),
+                    dependency: hop(dependency),
+                    kind,
+                })
+                .collect(),
+        }
+    }
+
+    fn report(violations: Vec<Violation>) -> String {
+        Report {
+            violations,
+            warnings: Vec::new(),
+            ambiguous_names: BTreeSet::new(),
+        }
+        .to_string()
+    }
+
+    #[test]
+    fn a_dependency_on_the_target_is_labelled_with_its_kind() {
+        let violations = vec![
+            violation("a", &["t"], PathKind::Dev, &[("a", "t", EdgeKind::Dev)]),
+            // `b` depends on `t` only at build time, but reaches it normally through `x`.
+            violation(
+                "b",
+                &["x", "t"],
+                PathKind::Normal,
+                &[("b", "t", EdgeKind::Build), ("b", "x", EdgeKind::Normal)],
+            ),
+        ];
+        insta::assert_snapshot!(report(violations), @r"
+        error[r]: 2 members depend on t
+          e.g. a → t (dev)
+          brought in by:
+          - a (dev)
+          - b (build), and via x
+          reason: Because.
+
+        2 violations of 1 rule
+        ");
+    }
+
+    #[test]
+    fn a_way_in_found_by_several_violations_has_its_most_serious_kind() {
+        // `m`'s dev-dependency on `x` is followed only when `m` is the source. From `s`, its normal
+        // dependency on `x` is.
+        let violations = vec![
+            violation(
+                "m",
+                &["x", "t"],
+                PathKind::Dev,
+                &[("m", "x", EdgeKind::Dev)],
+            ),
+            violation(
+                "s",
+                &["m", "x", "t"],
+                PathKind::Normal,
+                &[("m", "x", EdgeKind::Normal)],
+            ),
+        ];
+        insta::assert_snapshot!(report(violations), @r"
+        error[r]: 2 members depend on t
+          e.g. m → x → t (dev)
+          brought in by:
+          - m via x
+          reason: Because.
+
+        2 violations of 1 rule
+        ");
+    }
+
+    #[test]
+    fn blocks_are_ordered_by_their_first_member_then_target() {
+        // In the order of a report's violations: by source, then target. `a` comes first, so the
+        // block for `t2` does, though `t1` comes first by name.
+        let violations = vec![
+            violation_of(
+                "t2",
+                "a",
+                &["t2"],
+                PathKind::Normal,
+                &[("a", "t2", EdgeKind::Normal)],
+            ),
+            violation_of(
+                "t1",
+                "b",
+                &["t1"],
+                PathKind::Normal,
+                &[("b", "t1", EdgeKind::Normal)],
+            ),
+            violation_of(
+                "t2",
+                "b",
+                &["t2"],
+                PathKind::Normal,
+                &[("b", "t2", EdgeKind::Normal)],
+            ),
+        ];
+        insta::assert_snapshot!(report(violations), @"
+        error[r]: 2 members depend on t2
+          e.g. a → t2
+          brought in by:
+          - a
+          - b
+          reason: Because.
+
+        error[r]: b depends on t1
+          b → t1
+          reason: Because.
+
+        3 violations of 1 rule
+        ");
     }
 }
