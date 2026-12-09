@@ -1,16 +1,18 @@
 //! Checking a config's rules against a workspace's dependency graph.
 
+mod search;
 #[cfg(test)]
 mod tests;
 
 use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::config::ConfigWarning;
-use crate::graph::{Edge, EdgeKind, Graph, Node, Package, PackageId, Platform, Resolution};
+use crate::graph::{EdgeKind, Graph, Package, PackageId};
 use crate::group::Groups;
-use crate::rule::{PathKind, Reach, Rule, Selector};
+use crate::rule::{PathKind, Rule, Selector};
+use search::{path_kind, search, steps, ways_in};
 
 /// The result of checking a config against a workspace.
 ///
@@ -322,202 +324,6 @@ fn count(n: usize, noun: &str) -> String {
     format!("{n} {noun}{plural}")
 }
 
-/// A path of dependencies from a source crate to a target.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Path {
-    /// In order from the source crate. Never empty.
-    pub(crate) edges: Vec<Edge>,
-    /// The kind of the path's least serious edge: any build edge makes it a build path, and a dev
-    /// first edge makes it a dev path.
-    pub(crate) kind: PathKind,
-}
-
-/// A state of the search over a resolution: a node, and the kind of the path to it. The start has
-/// no path kind yet.
-type State = (Node, Option<PathKind>);
-
-/// A step of the search: from one state, along an edge, to the next.
-type Step = (State, Edge, State);
-
-/// Every step of a breadth-first search from the source crate of `resolution`, in the order found.
-///
-/// The search starts from the source crate on the target platform, and follows its own
-/// dependencies for a direct reach, or dependencies through any number of crates for a transitive
-/// one.
-///
-/// - Dev edges are followed only on the first hop.
-/// - Each path stops at the first target it reaches, so a target's own dependencies aren't
-///   searched.
-/// - The source crate is never a target, even if `is_target` says it is.
-///
-/// It searches (node, path kind) states, so that a node reached by a less serious path is still
-/// searched through by a more serious one. Each state is searched once, but every step into it is
-/// kept. States are searched in the order they're found, and each node's edges followed in order,
-/// so the first step into each state ends the shortest path to it, of the first edges.
-fn steps(
-    resolution: &Resolution,
-    is_target: impl Fn(PackageId) -> bool,
-    reach: Reach,
-) -> Vec<Step> {
-    let mut dependencies: BTreeMap<Node, Vec<Edge>> = BTreeMap::new();
-    // The edges are a sorted set, so each node's edges are in order too.
-    for edge in &resolution.edges {
-        dependencies.entry(edge.from).or_default().push(*edge);
-    }
-    let start: State = (
-        Node {
-            package: resolution.source,
-            platform: Platform::Target,
-        },
-        None,
-    );
-    let mut steps = Vec::new();
-    let mut seen = BTreeSet::from([start]);
-    let mut queue = VecDeque::from([start]);
-    while let Some(state) = queue.pop_front() {
-        let (node, kind) = state;
-        for edge in dependencies.get(&node).into_iter().flatten() {
-            let first_hop = kind.is_none();
-            if edge.kind == EdgeKind::Dev && !first_hop {
-                continue;
-            }
-            // Anything reached through the source again is also reached from the start, by a
-            // shorter path of a kind at least as serious.
-            if edge.to.package == resolution.source {
-                continue;
-            }
-            let next_kind =
-                kind.map_or(path_kind(edge.kind), |kind| kind.max(path_kind(edge.kind)));
-            let next = (edge.to, Some(next_kind));
-            steps.push((state, *edge, next));
-            if !is_target(edge.to.package) && reach == Reach::Transitive && seen.insert(next) {
-                queue.push_back(next);
-            }
-        }
-    }
-    steps
-}
-
-/// The path to report for each target reached by `steps`, as found by [`steps`].
-///
-/// Only paths whose kind is in `kinds` are reported. For each target, the path reported is the
-/// shortest of the most serious kind. Of equally short paths, the one whose sequence of edges comes
-/// first, in the order of [`Edge`], is reported.
-fn search(
-    steps: &[Step],
-    is_target: impl Fn(PackageId) -> bool,
-    kinds: &BTreeSet<PathKind>,
-) -> BTreeMap<PackageId, Path> {
-    // The first step into each state, which ends the first path to it.
-    let mut first_steps: BTreeMap<State, (State, Edge)> = BTreeMap::new();
-    let mut reported: BTreeMap<PackageId, Path> = BTreeMap::new();
-    for &(from, edge, to) in steps {
-        if first_steps.contains_key(&to) {
-            continue;
-        }
-        first_steps.insert(to, (from, edge));
-        let (node, kind) = to;
-        if let Some(kind) = kind.filter(|kind| is_target(node.package) && kinds.contains(kind)) {
-            let path = Path {
-                edges: path_to(&first_steps, to),
-                kind,
-            };
-            report(&mut reported, node.package, path);
-        }
-    }
-    reported
-}
-
-/// The edges of the first path to `state`, by following `first_steps` back to the start.
-fn path_to(first_steps: &BTreeMap<State, (State, Edge)>, state: State) -> Vec<Edge> {
-    let mut edges = Vec::new();
-    let mut state = state;
-    while let Some(&(from, edge)) = first_steps.get(&state) {
-        edges.push(edge);
-        state = from;
-    }
-    edges.reverse();
-    edges
-}
-
-/// Keeps `path` as the path reported for `target` if there's none yet, or if it's more serious
-/// than the one reported so far. [`search`] finds paths in order of length, then of their edges,
-/// so a later path of the same kind is never the one to report.
-fn report(reported: &mut BTreeMap<PackageId, Path>, target: PackageId, path: Path) {
-    match reported.entry(target) {
-        Entry::Vacant(entry) => {
-            entry.insert(path);
-        }
-        Entry::Occupied(mut entry) => {
-            if path.kind < entry.get().kind {
-                entry.insert(path);
-            }
-        }
-    }
-}
-
-/// The ways in to one target, as described on [`WayIn`]: each (member, dependency) pair, with the
-/// most serious kind of the member's edges to the dependency on forbidden paths.
-type WaysIn = BTreeMap<(PackageId, PackageId), EdgeKind>;
-
-/// The ways in to each target reached by a forbidden path, as described on [`WayIn`]. `is_member`
-/// says whether a package is a workspace member.
-///
-/// It considers every path found by [`steps`] whose kind is in `kinds`, not just the one reported
-/// for each target by [`search`].
-fn ways_in(
-    steps: &[Step],
-    is_target: impl Fn(PackageId) -> bool,
-    is_member: impl Fn(PackageId) -> bool,
-    kinds: &BTreeSet<PathKind>,
-) -> BTreeMap<PackageId, WaysIn> {
-    // The ends of forbidden paths, and the steps into each state, to work back from them.
-    let ends: BTreeSet<State> = steps
-        .iter()
-        .map(|(_, _, to)| *to)
-        .filter(|(node, kind)| {
-            is_target(node.package) && kind.is_some_and(|kind| kinds.contains(&kind))
-        })
-        .collect();
-    let mut steps_into: BTreeMap<State, Vec<State>> = BTreeMap::new();
-    for (from, _, to) in steps {
-        steps_into.entry(*to).or_default().push(*from);
-    }
-
-    let targets: BTreeSet<PackageId> = ends.iter().map(|(node, _)| node.package).collect();
-    let mut found = BTreeMap::new();
-    for target in targets {
-        // The states from which a forbidden path continues to the target.
-        let mut leading: BTreeSet<State> = ends
-            .iter()
-            .filter(|(node, _)| node.package == target)
-            .copied()
-            .collect();
-        let mut queue: VecDeque<State> = leading.iter().copied().collect();
-        while let Some(state) = queue.pop_front() {
-            for from in steps_into.get(&state).into_iter().flatten() {
-                if leading.insert(*from) {
-                    queue.push_back(*from);
-                }
-            }
-        }
-        let mut ways = WaysIn::new();
-        for (_, edge, to) in steps {
-            let (from, dependency) = (edge.from.package, edge.to.package);
-            let way_in = is_member(from) && (!is_member(dependency) || dependency == target);
-            // The search never steps on from a target, so a step into another target can't lead
-            // to this one.
-            if way_in && leading.contains(to) {
-                ways.entry((from, dependency))
-                    .and_modify(|kind: &mut EdgeKind| *kind = (*kind).min(edge.kind))
-                    .or_insert(edge.kind);
-            }
-        }
-        found.insert(target, ways);
-    }
-    found
-}
-
 /// Checks every rule, as described on [`crate::Config::check`].
 pub(crate) fn check(
     groups: &Groups,
@@ -630,14 +436,5 @@ fn target_group<'a>(groups: &Groups, selector: &'a Selector, package: &Package) 
             .find(|name| groups.get(name).is_some_and(|group| group.matches(package)))
             .map(String::as_str),
         Selector::Inline(_) => None,
-    }
-}
-
-/// The kind of a path made of just one edge of `kind`.
-fn path_kind(kind: EdgeKind) -> PathKind {
-    match kind {
-        EdgeKind::Normal => PathKind::Normal,
-        EdgeKind::Build => PathKind::Build,
-        EdgeKind::Dev => PathKind::Dev,
     }
 }
