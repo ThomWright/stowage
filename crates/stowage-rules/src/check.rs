@@ -36,8 +36,7 @@ use search::{path_kind, search, steps, ways_in};
 /// ```
 ///
 /// A block with one violation names its source in the header instead. If it also has only one
-/// way in, its path already shows that way in, so it's shown without the list, as before blocks
-/// were grouped.
+/// way in, its path already shows that way in, so the list is left out.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
     violations: Vec<Violation>,
@@ -128,7 +127,8 @@ impl Violation {
         self.kind
     }
 
-    /// The hops along a shortest path from the source to the target, in order. The first is one
+    /// The hops along a shortest path of the violation's [`kind`](Self::kind) from the source to
+    /// the target, in order. The first is one
     /// of the source's own dependencies, and the last reaches the target, so a direct
     /// dependency's path is one hop.
     pub fn path(&self) -> &[Hop] {

@@ -39,8 +39,8 @@ use guppy::platform::PlatformSpec;
 /// `cargo tree -p <member> --all-features -e normal,build,dev --target all` shows, except that
 /// a dependency on a crate with no lib target is left out, as Cargo ignores it when building.
 ///
-/// Features are resolved as Cargo's version 2 resolver does, which is the default from edition
-/// 2021. A workspace that still uses version 1 can see differences.
+/// Features are resolved as Cargo's resolver 2 does, so a workspace on resolver 1, such as a
+/// virtual workspace without `resolver = "2"`, may see differences.
 #[derive(Debug)]
 pub struct Graph {
     /// The directory holding the workspace's root `Cargo.toml`.
@@ -226,8 +226,8 @@ impl From<BuildPlatform> for Platform {
     }
 }
 
-/// Resolves each of `members`, in order. If any fail to resolve, returns the error of the
-/// earliest of them in `members`.
+/// Resolves each of `members` in parallel, and returns their resolutions in the order of
+/// `members`. If any fail to resolve, returns the error of the earliest of them in `members`.
 fn resolve_all(
     graph: &PackageGraph,
     members: &[PackageMetadata<'_>],

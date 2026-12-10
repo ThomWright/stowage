@@ -4,7 +4,7 @@ Small Cargo workspaces, loaded by tests with real `cargo metadata`. Each directo
 
 - `external/` holds crates that stand in for crates.io crates. Fixtures depend on them by path. They sit outside every fixture workspace, so they load as external packages, not workspace members.
 - The crates are empty. Only their manifests matter.
-- Each workspace's `Cargo.lock` is committed, and tests load fixtures with `--locked --offline`, so a stale lockfile fails the test instead of being quietly rewritten. After changing a fixture's manifests, regenerate its lockfile with `cargo generate-lockfile --offline` in its directory.
+- Each workspace's `Cargo.lock` is committed. Unit tests load fixtures with `--locked --offline`, so a stale lockfile fails them. Integration tests load them through `Graph::load_from`, which rewrites a stale lockfile, so CI fails if the tests leave a lockfile changed. After changing a fixture's manifests, regenerate its lockfile with `cargo generate-lockfile --offline` in its directory.
 - The Stowage workspace excludes this directory, so Cargo never treats fixture crates as Stowage's own members.
 
 A workspace's `stowage.toml`, where it has one, is the config that `assert_workspace()` finds at its root:

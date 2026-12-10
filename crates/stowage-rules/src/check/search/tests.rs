@@ -191,7 +191,8 @@ mod examples {
     }
 
     /// The kind of a path is the kind of its least serious edge, and edges between host packages
-    /// are build edges, as described on [`Path`].
+    /// are build edges, as described on [`Path`] and
+    /// [`EdgeKind::Build`](crate::graph::EdgeKind::Build).
     #[test]
     fn each_path_has_the_kind_of_its_least_serious_edge() {
         let cases = [
