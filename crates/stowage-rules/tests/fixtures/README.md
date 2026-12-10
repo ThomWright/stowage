@@ -9,7 +9,7 @@ Small Cargo workspaces, loaded by tests with real `cargo metadata`. Each directo
 
 A workspace's `stowage.toml`, where it has one, is the config that `assert_workspace()` finds at its root:
 
-- `orders`: the worked example, five rules for a service with a domain, adapters, entrypoints and a test harness, which it follows.
+- `orders`: five rules for a service with a domain, adapters, entrypoints and a test harness, and a workspace which follows them.
 - `orders-broken`: the same, which it breaks once for each rule.
 - `kinds`: no rules, so checking it passes with a warning.
 - `bin-only`: invalid, with three errors.

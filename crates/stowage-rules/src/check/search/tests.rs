@@ -581,8 +581,8 @@ mod properties {
         }
     }
 
-    /// The edges that Cargo can produce in a resolution, as described on
-    /// [`crate::graph::Graph`].
+    /// The edges possible in a resolution from Cargo, as described on
+    /// [`EdgeKind`](crate::graph::EdgeKind) and [`Platform`](crate::graph::Platform).
     #[derive(Debug, Clone, Copy)]
     enum Shape {
         /// A normal dependency.
@@ -624,7 +624,7 @@ mod properties {
         well_formed.then_some(edge)
     }
 
-    /// Searches of well-formed resolutions: any edges that Cargo can produce, including cycles
+    /// Searches of well-formed resolutions: any edges possible in a resolution, including cycles
     /// through the source's dev-dependencies. Any package can be a target, including the source,
     /// and any can be a workspace member besides the source, which always is one. The search can
     /// use any non-empty set of kinds, with either reach.
@@ -671,7 +671,7 @@ mod properties {
         }
     }
 
-    /// The targets that the search's reach gets to from the source, without passing through
+    /// The targets within the search's reach of the source, without passing through
     /// another target or following a dev edge after the first hop, whatever the kind of path.
     fn reachable_targets(scenario: &Scenario) -> BTreeSet<PackageId> {
         let start = on_target(SOURCE);
@@ -784,7 +784,7 @@ mod properties {
             }
         }
 
-        /// Property 6: every target the search's reach gets to is reported when searching
+        /// Property 6: every target within the search's reach is reported when searching
         /// for every kind, and no other target is reported for any kinds.
         #[test]
         fn every_reachable_target_is_reported(scenario in scenarios()) {

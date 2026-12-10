@@ -1,4 +1,4 @@
-# Stowage's own rules, checked by crates/stowage-rules/tests/stowage.rs.
+# Stowage's own rules.
 
 [[forbid]]
 name = "test-only-crates-stay-in-tests"

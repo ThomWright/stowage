@@ -12,7 +12,8 @@ pub(crate) struct Expected {
     pub(crate) item: &'static str,
     /// The whole value, such as "a glob string or a list of them".
     pub(crate) value: &'static str,
-    /// The error for a table, which is reserved for matchers or combinators not supported yet.
+    /// The error for a table. Tables are reserved for matchers or combinators, so none is
+    /// accepted.
     pub(crate) table: &'static str,
 }
 

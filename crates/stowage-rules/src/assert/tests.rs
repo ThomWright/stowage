@@ -43,7 +43,7 @@ fn a_broken_rule_fails_the_check_with_the_report() {
     assert_eq!(
         report.violations().len(),
         5,
-        "orders-broken should break each of the worked example's five rules once"
+        "orders-broken should break each of the five `orders` rules once"
     );
     assert_eq!(failure.to_string(), report.to_string());
 }

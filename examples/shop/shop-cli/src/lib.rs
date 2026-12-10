@@ -1,7 +1,7 @@
 //! Prints the total of an order stored as JSON.
 //!
-//! The binary runs [`run`] on standard input and output. It's a library too, so that tests can
-//! run it without a subprocess.
+//! The binary runs [`run`] on standard input and output. It's a library too, so it can be tested
+//! without a subprocess.
 
 use std::io::{self, Read, Write};
 

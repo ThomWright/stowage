@@ -345,7 +345,7 @@ fn rule_schema_errors_point_at_the_problem() {
 
 #[test]
 fn group_reference_schema_errors_point_at_the_problem() {
-    // `not` is gone: `except` leaves crates out of a group.
+    // A table has no `not` key: `except` leaves crates out of a group.
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"

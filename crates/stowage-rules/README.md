@@ -124,7 +124,7 @@ to = { group = "serialisation" }
 reason = "A serialised form is a contract owned by another crate."
 ```
 
-Mistakes in `stowage.toml` fail the test before any rule is checked, such as a misspelt key, an unknown group, a name in `from` which matches no workspace member, or an `except` which leaves out no member. A named group which no rule uses is a warning, which doesn't fail the test.
+Mistakes in `stowage.toml` fail the test before any rule is checked, such as a misspelt key, an unknown group, a name in `from` which matches no workspace member, or an `except` which leaves out no member. A named group not used by any rule is a warning, which doesn't fail the test.
 
 ## Which dependencies are checked
 

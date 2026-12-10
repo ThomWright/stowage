@@ -34,8 +34,8 @@ use guppy::platform::PlatformSpec;
 ///
 /// A member's resolution is what Cargo would build for that member on its own, with all of its
 /// own features on, including its dev-dependencies, on every platform. Its dependencies get only
-/// the features requested by the member, directly or transitively, so a feature turned on by
-/// another member doesn't count. This is what
+/// the features requested by the member, directly or transitively, so a feature turned on only
+/// by another member is off. This is what
 /// `cargo tree -p <member> --all-features -e normal,build,dev --target all` shows, except that
 /// a dependency on a crate with no lib target is left out, as Cargo ignores it when building.
 ///
@@ -95,7 +95,7 @@ pub(crate) struct Node {
     pub(crate) platform: Platform,
 }
 
-/// How a dependency edge counts towards the kind of a path that uses it.
+/// The kind of a dependency edge: how the package depending on it uses the dependency.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum EdgeKind {
     /// The dependency is linked into the package that depends on it.
@@ -159,7 +159,7 @@ impl Graph {
 
     fn from_package_graph(graph: &PackageGraph) -> Result<Self, guppy::Error> {
         let mut metadata: Vec<PackageMetadata<'_>> = graph.packages().collect();
-        // Sorted so that package order, and so report order, doesn't depend on guppy's internals.
+        // Sorted so that package order doesn't depend on guppy's internals.
         metadata.sort_by(|a, b| (a.name(), a.version()).cmp(&(b.name(), b.version())));
         let ids: HashMap<&guppy::PackageId, PackageId> = metadata
             .iter()
@@ -339,7 +339,7 @@ fn features<'g>(
     features
 }
 
-/// The kind of a link that `CargoSet` follows on the target. It is dev only when it comes from
+/// The kind of a link followed by `CargoSet` from a package on the target platform. It is dev only when it comes from
 /// the source member, because a dependency's dev-dependencies are never built.
 fn normal_or_dev(link: &PackageLink<'_>) -> EdgeKind {
     if link.normal().is_present() {

@@ -1,6 +1,6 @@
 # orders-broken
 
-The `orders` workspace with one deliberate violation of each rule in the worked example (see [`orders`](../orders/README.md)). Everything else is the same as `orders`.
+The `orders` workspace with one deliberate violation of each of the five `orders` rules (see [`orders`](../orders/README.md)). Everything else is the same as `orders`.
 
 | Rule | Violation |
 | --- | --- |

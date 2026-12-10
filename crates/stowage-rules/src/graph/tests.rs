@@ -66,8 +66,8 @@ fn set(items: &[&str]) -> BTreeSet<String> {
 fn source_gets_all_its_own_features_and_only_requested_features_of_dependencies() {
     let graph = fixture("features");
 
-    // `api` turns on `shared/sqlx`, but that doesn't count for `domain`. `domain`'s own optional
-    // `serde` dependency counts because all of the source's own features are on.
+    // `api` turns on `shared/sqlx`, but that feature is off for `domain`. `domain`'s own optional
+    // `serde` dependency is included, because all of the source's own features are on.
     assert_eq!(
         features(&graph, "domain"),
         set(&[
@@ -118,7 +118,7 @@ fn each_dependency_kind_resolves_to_the_expected_edges() {
     let graph = fixture("kinds");
 
     // `helper`'s own dev-dependency is never built for `app`, so it's absent. Edges out of the
-    // proc macro run on the host, so they count as build edges.
+    // proc macro run on the host, so they're build edges.
     assert_eq!(
         edges(&graph, "app"),
         set(&[

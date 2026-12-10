@@ -256,9 +256,12 @@ impl NamePattern {
             .collect()
     }
 
-    /// Rejects characters that can't appear in a crate name, so that syntax such as `[abc]` or
-    /// `{a,b}` fails loudly instead of silently matching nothing. It also means adding that syntax
-    /// later can't change what an existing pattern matches.
+    /// Parses a name pattern, rejecting an empty pattern, a `!` prefix, and characters which
+    /// can't appear in a crate name.
+    ///
+    /// Rejecting those characters means syntax such as `[abc]` or `{a,b}` fails loudly instead of
+    /// silently matching nothing, and adding that syntax later can't change what an existing
+    /// pattern matches.
     fn parse(id: &GroupId, pattern: &str) -> Result<Self, ConfigError> {
         let group = || id.clone();
         if pattern.is_empty() {

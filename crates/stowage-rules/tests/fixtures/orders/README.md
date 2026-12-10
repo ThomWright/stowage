@@ -1,6 +1,6 @@
 # orders
 
-A workspace which follows the worked example: five rules for a service with a domain, adapters, entrypoints and a test harness.
+A workspace which follows the five rules in its `stowage.toml`, for a service with a domain, adapters, entrypoints and a test harness.
 
 ```text
 orders-tests ──► orders-api ──┬──► orders-domain

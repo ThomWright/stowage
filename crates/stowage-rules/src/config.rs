@@ -251,7 +251,8 @@ impl Config {
             .iter()
             .filter(|package| package.workspace_member)
             .collect();
-        // Invalid groups still count as defined, so rules using them don't get a second error.
+        // Invalid groups are still treated as defined, so rules using them don't get a second
+        // error.
         let defined: BTreeSet<String> = groups.keys().cloned().collect();
         let references = References::of(&forbid);
         let (groups, mut errors) = Groups::new(groups);
@@ -340,7 +341,7 @@ fn warnings(groups: &Groups, rules: &[Rule], references: &References) -> Vec<Con
 }
 
 impl ConfigError {
-    /// The name of the group defined in `[groups]` that the error is about, if it's about one.
+    /// The name of the `[groups]` group containing the error, if any.
     /// Errors in a rule have none, even if they're about a group in the rule.
     fn group(&self) -> Option<&str> {
         match self {

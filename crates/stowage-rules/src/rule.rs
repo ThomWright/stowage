@@ -1,4 +1,4 @@
-//! Forbid rules: dependencies that crates in one set of groups may not have on crates in another.
+//! Forbid rules: which crates may not depend on which.
 
 #[cfg(test)]
 mod tests;
@@ -62,8 +62,8 @@ pub(crate) enum SelectorDef {
 /// The crates selected by a rule's `from` or `to`.
 #[derive(Debug)]
 pub(crate) enum Selector {
-    /// The crates in any of these named groups. Each is kept separate, so a violation can name
-    /// the group its target is in.
+    /// The crates in any of these named groups. Each is kept separate, so the group containing a
+    /// target can be named.
     Groups(Vec<String>),
     Inline(Group),
 }
@@ -75,7 +75,7 @@ pub(crate) enum Reach {
     /// Only the source crate's own dependencies.
     #[default]
     Direct,
-    /// Anything the source crate depends on, through any number of crates.
+    /// The source crate's dependencies, and theirs, through any number of crates.
     Transitive,
 }
 

@@ -1,5 +1,5 @@
-//! Checking rules against fixture workspaces, and rendering the report. `orders` follows the
-//! worked example's rules and `orders-broken` breaks each of them; `features` covers which of a
+//! Checking rules against fixture workspaces, and rendering the report. `orders` follows its
+//! own rules and `orders-broken` breaks each of them; `features` covers which of a
 //! source crate's features and build dependencies are checked; `versions` has two versions of one
 //! crate. Each fixture's README has a diagram.
 
@@ -19,7 +19,7 @@ static ORDERS_BROKEN: LazyLock<Graph> = LazyLock::new(|| common::fixture("orders
 static FEATURES: LazyLock<Graph> = LazyLock::new(|| common::fixture("features"));
 static VERSIONS: LazyLock<Graph> = LazyLock::new(|| common::fixture("versions"));
 
-/// The worked example: five rules for a service with a domain, adapters, entrypoints and a test
+/// The `orders` rules: five rules for a service with a domain, adapters, entrypoints and a test
 /// harness. `orders` follows them and `orders-broken` breaks each one.
 const WORKED_EXAMPLE: &str = include_str!("fixtures/orders/stowage.toml");
 
@@ -423,8 +423,8 @@ fn a_transitive_rule_only_checks_paths_from_its_sources() {
 
 #[test]
 fn a_transitive_path_through_a_build_dependency_is_a_build_path() {
-    // `domain` reaches `sqlx-core` only through `dual`'s `sqlx` feature, which its build
-    // dependency on `dual` turns on, so only on the host.
+    // `domain` reaches `sqlx-core` only through `dual`'s `sqlx` feature, turned on by its build
+    // dependency on `dual`, so only on the host.
     let rule = |kinds: &str| {
         format!(
             r#"
@@ -680,7 +680,7 @@ fn a_target_in_the_workspace_is_brought_in_by_members_depending_on_it() {
 
 #[test]
 fn warnings_come_before_violations_one_per_line() {
-    // `fakes` and `harnesses` aren't used by any rule, which is warned about for each.
+    // `fakes` and `harnesses` aren't used by any rule, so the report warns about each.
     let toml = r#"
         [groups]
         fakes = { name = "*-fake" }

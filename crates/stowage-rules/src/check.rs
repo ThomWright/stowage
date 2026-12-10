@@ -41,7 +41,7 @@ use search::{path_kind, search, steps, ways_in};
 pub struct Report {
     violations: Vec<Violation>,
     warnings: Vec<ConfigWarning>,
-    /// Crate names that more than one package in the graph has, so the report shows their
+    /// Crate names shared by more than one package in the graph, so the report shows their
     /// versions to tell them apart.
     ambiguous_names: BTreeSet<String>,
 }
@@ -113,8 +113,8 @@ impl Violation {
         &self.target
     }
 
-    /// The named group the target is in, if the rule's `to` refers to named groups: the first
-    /// of them that the target is in. `None` if the rule names the target's crate directly or by
+    /// The named group containing the target, if the rule's `to` refers to named groups: the
+    /// first of them containing the target. `None` if the rule names the target's crate directly or by
     /// an inline group.
     pub fn target_group(&self) -> Option<&str> {
         self.target_group.as_deref()
@@ -406,7 +406,7 @@ fn hop(graph: &Graph, package: PackageId) -> Hop {
     }
 }
 
-/// The crate names that more than one package in `graph` has.
+/// The crate names shared by more than one package in `graph`.
 fn ambiguous_names(graph: &Graph) -> BTreeSet<String> {
     let mut seen = BTreeSet::new();
     graph
@@ -427,7 +427,7 @@ fn selects(groups: &Groups, selector: &Selector, package: &Package) -> bool {
     }
 }
 
-/// The first of the named groups in `selector` that `package` is in, if it refers to named
+/// The first of the named groups in `selector` containing `package`, if it refers to named
 /// groups.
 fn target_group<'a>(groups: &Groups, selector: &'a Selector, package: &Package) -> Option<&'a str> {
     match selector {
