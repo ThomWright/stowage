@@ -21,7 +21,7 @@ static VERSIONS: LazyLock<Graph> = LazyLock::new(|| common::fixture("versions"))
 
 /// The `orders` rules: five rules for a service with a domain, adapters, entrypoints and a test
 /// harness. `orders` follows them and `orders-broken` breaks each one.
-const WORKED_EXAMPLE: &str = include_str!("fixtures/orders/stowage.toml");
+const ORDERS_RULES: &str = include_str!("fixtures/orders/stowage.toml");
 
 /// A violation as (rule, source, target, target group, path kind).
 type Found = (String, String, String, Option<String>, PathKind);
@@ -93,17 +93,17 @@ fn found_in(rule: &str, source: &str, target: &str, group: &str, kind: PathKind)
 }
 
 #[test]
-fn worked_example_passes_on_a_workspace_that_follows_it() {
+fn orders_rules_pass_on_a_workspace_that_follows_them() {
     // Includes `orders-tests → orders-api`, which the `except` in the `from` of
     // `only-test-harnesses-depend-on-entrypoints` allows.
-    assert_eq!(violations(WORKED_EXAMPLE, &ORDERS), []);
+    assert_eq!(violations(ORDERS_RULES, &ORDERS), []);
 }
 
 /// Violations are ordered by rule (as written), then source, then target.
 #[test]
-fn worked_example_catches_each_violation() {
+fn orders_rules_catch_each_violation() {
     assert_eq!(
-        violations(WORKED_EXAMPLE, &ORDERS_BROKEN),
+        violations(ORDERS_RULES, &ORDERS_BROKEN),
         [
             found(
                 "domain-is-the-bottom-layer",
@@ -358,7 +358,7 @@ fn the_report_includes_the_configs_warnings() {
 
 #[test]
 fn violations_carry_the_rules_reason() {
-    let config = Config::parse(WORKED_EXAMPLE, &ORDERS_BROKEN).expect("config is valid");
+    let config = Config::parse(ORDERS_RULES, &ORDERS_BROKEN).expect("config is valid");
     let report = config.check(&ORDERS_BROKEN);
     let reasons: Vec<(&str, &str)> = report
         .violations()
@@ -447,7 +447,7 @@ fn a_transitive_path_through_a_build_dependency_is_a_build_path() {
 
 #[test]
 fn violations_carry_a_shortest_path_from_the_source_to_the_target() {
-    let config = Config::parse(WORKED_EXAMPLE, &ORDERS_BROKEN).expect("config is valid");
+    let config = Config::parse(ORDERS_RULES, &ORDERS_BROKEN).expect("config is valid");
     let report = config.check(&ORDERS_BROKEN);
     let paths: Vec<(&str, Vec<&str>)> = report
         .violations()
@@ -501,7 +501,7 @@ fn each_version_of_a_target_is_a_separate_violation() {
 
 #[test]
 fn the_report_shows_each_violation_with_its_path_and_reason() {
-    insta::assert_snapshot!(report(WORKED_EXAMPLE, &ORDERS_BROKEN), @r#"
+    insta::assert_snapshot!(report(ORDERS_RULES, &ORDERS_BROKEN), @r#"
     error[domain-is-the-bottom-layer]: orders-domain depends on orders-ids
       orders-domain → orders-ids
       reason: Every other crate builds on the domain.
@@ -709,7 +709,7 @@ fn warnings_come_before_violations_one_per_line() {
 fn a_report_without_violations_shows_only_its_warnings() {
     insta::assert_snapshot!(report("", &ORDERS), @"warning: the config has no `[[forbid]]` rules, so it checks nothing");
     assert_eq!(
-        report(WORKED_EXAMPLE, &ORDERS),
+        report(ORDERS_RULES, &ORDERS),
         "",
         "a report with no violations or warnings should be empty"
     );

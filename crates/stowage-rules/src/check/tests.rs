@@ -117,7 +117,7 @@ fn a_way_in_found_by_several_violations_has_its_most_serious_kind() {
 }
 
 #[test]
-fn blocks_are_ordered_by_their_first_member_then_target() {
+fn blocks_are_ordered_by_their_first_source_then_target() {
     // In the order of a report's violations: by source, then target. `a` comes first, so the
     // block for `t2` does, though `t1` comes first by name.
     let violations = vec![
