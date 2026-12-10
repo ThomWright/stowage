@@ -6,7 +6,7 @@ from = { workspace = true }
 to = ["insta", "proptest"]
 reach = "transitive"
 kinds = ["normal", "build"]
-reason = "Test-only crates are dev-dependencies, so users never build them."
+reason = "Test-only crates are dev-dependencies."
 
 [[forbid]]
 name = "no-async-runtime"
@@ -14,4 +14,4 @@ from = { workspace = true }
 to = ["tokio", "async-std"]
 reach = "transitive"
 kinds = ["normal", "build"]
-reason = "Checking a dependency graph needs no async runtime, and users shouldn't build one for it."
+reason = "Checking a dependency graph needs no async runtime."
