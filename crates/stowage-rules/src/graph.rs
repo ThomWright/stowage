@@ -24,13 +24,16 @@ pub(crate) mod fixtures;
 #[cfg(test)]
 use std::collections::BTreeMap;
 use std::collections::{BTreeSet, HashMap};
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::thread;
 
 use guppy::MetadataCommand;
-use guppy::graph::cargo::{BuildPlatform, CargoOptions, CargoResolverVersion, CargoSet};
-use guppy::graph::feature::StandardFeatures;
 #[cfg(test)]
 use guppy::graph::DependencyDirection;
+use guppy::graph::cargo::{BuildPlatform, CargoOptions, CargoResolverVersion, CargoSet};
+use guppy::graph::feature::StandardFeatures;
 use guppy::graph::{BuildTargetId, PackageGraph, PackageLink, PackageMetadata};
 use guppy::platform::PlatformSpec;
 
@@ -182,11 +185,8 @@ impl Graph {
             .set_host_platform(PlatformSpec::Any)
             .set_target_platform(PlatformSpec::Any);
 
-        let resolutions = graph
-            .workspace()
-            .iter()
-            .map(|member| resolve(graph, &member, &ids, &options))
-            .collect::<Result<_, _>>()?;
+        let members: Vec<PackageMetadata<'_>> = graph.workspace().iter().collect();
+        let resolutions = resolve_all(graph, &members, &ids, &options)?;
 
         Ok(Self {
             workspace_root: graph.workspace().root().as_std_path().to_owned(),
@@ -233,6 +233,48 @@ impl From<BuildPlatform> for Platform {
             BuildPlatform::Host => Self::Host,
         }
     }
+}
+
+/// Resolves each of `members`, in order. If any fail to resolve, returns the error of the
+/// earliest of them in `members`.
+fn resolve_all(
+    graph: &PackageGraph,
+    members: &[PackageMetadata<'_>],
+    ids: &HashMap<&guppy::PackageId, PackageId>,
+    options: &CargoOptions<'_>,
+) -> Result<Vec<Resolution>, guppy::Error> {
+    // Each member's resolution is independent of the others, so they're shared out between
+    // threads, one for each available core.
+    let threads = thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    // Members' dependency trees vary a lot in size, so rather than a fixed share each, every
+    // thread takes the next member as it finishes one.
+    let next = AtomicUsize::new(0);
+    let worker = || {
+        let mut resolved = Vec::new();
+        loop {
+            let index = next.fetch_add(1, Ordering::Relaxed);
+            let Some(member) = members.get(index) else {
+                return resolved;
+            };
+            resolved.push((index, resolve(graph, member, ids, options)));
+        }
+    };
+    let mut resolved = thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads).map(|_| scope.spawn(worker)).collect();
+        handles
+            .into_iter()
+            .flat_map(|handle| {
+                handle
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+            })
+            .collect::<Vec<_>>()
+    });
+    resolved.sort_unstable_by_key(|(index, _)| *index);
+    resolved
+        .into_iter()
+        .map(|(_, resolution)| resolution)
+        .collect()
 }
 
 fn resolve(
