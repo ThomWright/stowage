@@ -72,7 +72,10 @@ fn toml_blocks(markdown: &str) -> Vec<String> {
 
 /// Whether `block` is part of a `Cargo.toml` rather than a Stowage config.
 fn is_manifest(block: &str) -> bool {
-    block.trim_start().starts_with("[dev-dependencies]")
+    let block = block.trim_start();
+    ["[dev-dependencies]", "[profile."]
+        .iter()
+        .any(|table| block.starts_with(table))
 }
 
 #[test]

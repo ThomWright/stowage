@@ -161,3 +161,34 @@ Stowage checks each member as if it were built on its own:
 So a feature turned on by a different member isn't on. For example, if `orders-api` turns on the `sqlx` feature of `shared`, but `orders-domain` doesn't, then `shared`'s optional dependency on `sqlx-core` is checked for `orders-api` only.
 
 That's what `cargo tree -p <member> --all-features -e normal,build,dev --target all` shows, except for dependencies on crates without a lib target, which Cargo ignores. Features are resolved as Cargo's resolver 2 does, so a workspace on resolver 1, such as a virtual workspace without `resolver = "2"`, may see differences.
+
+## Large workspaces
+
+Stowage works out what each member builds, so loading a workspace takes longer the more members it has. Tests build in the dev profile, which doesn't optimise, and loading is several times slower there than in release. For example, on a laptop with 2 cores, a workspace with 566 members loads in 10 seconds.
+
+To speed it up, optimise Stowage and the crates it spends most of its time in, in the workspace's root `Cargo.toml`:
+
+```toml
+[profile.dev.package.stowage-rules]
+opt-level = 3
+[profile.dev.package.guppy]
+opt-level = 3
+[profile.dev.package.petgraph]
+opt-level = 3
+[profile.dev.package.fixedbitset]
+opt-level = 3
+[profile.dev.package.indexmap]
+opt-level = 3
+[profile.dev.package.hashbrown]
+opt-level = 3
+[profile.dev.package.ahash]
+opt-level = 3
+```
+
+That brings the 566 members down to 3 seconds, close to a release build. The costs:
+
+- **Slower clean builds** – about 5 to 10 seconds more on the same laptop, to optimise these crates. Rebuilds after changing your own code don't pay it.
+- **Harder debugging inside these crates** – a debugger shows optimised code, with variables optimised out. Your own crates aren't affected.
+- **Applies to every use of these crates** – wherever they're used in the workspace, not just in Stowage's test.
+
+`[profile.dev.package."*"]` optimises every dependency instead. It's only slightly faster, but makes clean builds much slower, since it applies to all of the workspace's dependencies.
