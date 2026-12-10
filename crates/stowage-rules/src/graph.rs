@@ -21,15 +21,17 @@ mod tests;
 #[cfg(test)]
 pub(crate) mod fixtures;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+#[cfg(test)]
+use std::collections::BTreeMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use guppy::MetadataCommand;
 use guppy::graph::cargo::{BuildPlatform, CargoOptions, CargoResolverVersion, CargoSet};
 use guppy::graph::feature::StandardFeatures;
-use guppy::graph::{
-    BuildTargetId, DependencyDirection, PackageGraph, PackageLink, PackageMetadata,
-};
+#[cfg(test)]
+use guppy::graph::DependencyDirection;
+use guppy::graph::{BuildTargetId, PackageGraph, PackageLink, PackageMetadata};
 use guppy::platform::PlatformSpec;
 
 /// The dependency graph of a Cargo workspace, resolved separately for each workspace member.
@@ -122,7 +124,10 @@ pub(crate) struct Edge {
 #[derive(Debug)]
 pub(crate) struct Resolution {
     pub(crate) source: PackageId,
-    /// Every node in the resolution, with the named features enabled on it.
+    /// Every node in the resolution, with the named features enabled on it. Not built outside
+    /// tests, because copying every feature name of every node, for every member, is a large
+    /// part of loading a big workspace.
+    #[cfg(test)]
     pub(crate) features: BTreeMap<Node, BTreeSet<String>>,
     pub(crate) edges: BTreeSet<Edge>,
 }
@@ -244,16 +249,6 @@ fn resolve(
         platform,
     };
 
-    let mut features = BTreeMap::new();
-    for (platform, feature_set) in cargo_set.all_features() {
-        for list in feature_set.packages_with_features(DependencyDirection::Forward) {
-            features.insert(
-                node(list.package(), platform.into()),
-                list.named_features().map(str::to_owned).collect(),
-            );
-        }
-    }
-
     let mut edges = BTreeSet::new();
     let mut add = |link: &PackageLink<'_>, from: Platform, to: Platform, kind: EdgeKind| {
         edges.insert(Edge {
@@ -287,9 +282,28 @@ fn resolve(
 
     Ok(Resolution {
         source: ids[member.id()],
-        features,
+        #[cfg(test)]
+        features: features(&cargo_set, node),
         edges,
     })
+}
+
+/// The named features enabled on each node of `cargo_set`.
+#[cfg(test)]
+fn features<'g>(
+    cargo_set: &CargoSet<'g>,
+    node: impl Fn(&PackageMetadata<'g>, Platform) -> Node,
+) -> BTreeMap<Node, BTreeSet<String>> {
+    let mut features = BTreeMap::new();
+    for (platform, feature_set) in cargo_set.all_features() {
+        for list in feature_set.packages_with_features(DependencyDirection::Forward) {
+            features.insert(
+                node(list.package(), platform.into()),
+                list.named_features().map(str::to_owned).collect(),
+            );
+        }
+    }
+    features
 }
 
 /// The kind of a link that `CargoSet` follows on the target. It is dev only when it comes from
