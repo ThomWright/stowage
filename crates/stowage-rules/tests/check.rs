@@ -541,7 +541,7 @@ fn build_paths_are_labelled() {
     "#;
     insta::assert_snapshot!(report(toml, &FEATURES), @r#"
     error[domain-avoids-sql]: domain depends on sqlx-core (sql)
-      domain → dual → sqlx-core (build)
+      domain → dual (build) → sqlx-core
       reason: The domain is tested without a database.
 
     1 violation of 1 rule

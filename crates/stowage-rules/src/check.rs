@@ -58,6 +58,9 @@ pub struct Violation {
     target_group: Option<String>,
     kind: PathKind,
     path: Vec<Hop>,
+    /// The index in `path` of the first hop by an edge of the path's kind, which is where the path
+    /// becomes that kind. `None` for a normal path.
+    kind_hop: Option<usize>,
     ways_in: Vec<WayIn>,
 }
 
@@ -224,10 +227,12 @@ impl Report {
         let show_ways = block.len() > 1 || several_ways;
         f.write_str(if show_ways { "\n  e.g. " } else { "\n  " })?;
         f.write_str(&self.crate_name(&example.source, &example.source_version))?;
-        for hop in &example.path {
+        for (index, hop) in example.path.iter().enumerate() {
             write!(f, " → {}", self.crate_name(&hop.name, &hop.version))?;
+            if example.kind_hop == Some(index) {
+                f.write_str(kind_label(example.kind))?;
+            }
         }
-        f.write_str(kind_label(example.kind))?;
         if show_ways {
             f.write_str("\n  brought in by:")?;
             for (member, dependencies) in ways_in {
@@ -287,7 +292,7 @@ impl Report {
     }
 }
 
-/// The label after a path of `kind`, such as " (dev)". A normal path has none.
+/// The label of a path of `kind`, such as " (dev)". A normal path has none.
 fn kind_label(kind: PathKind) -> &'static str {
     match kind {
         PathKind::Normal => "",
@@ -381,6 +386,13 @@ fn violations(groups: &Groups, rule: &Rule, graph: &Graph) -> Vec<Violation> {
                     .iter()
                     .map(|edge| hop(graph, edge.to.package))
                     .collect(),
+                kind_hop: match path.kind {
+                    PathKind::Normal => None,
+                    kind @ (PathKind::Build | PathKind::Dev) => path
+                        .edges
+                        .iter()
+                        .position(|edge| path_kind(edge.kind) == kind),
+                },
                 ways_in: ways_in
                     .remove(&target)
                     .unwrap_or_default()

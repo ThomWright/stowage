@@ -35,6 +35,13 @@ fn violation_of(
 ) -> Violation {
     Violation {
         rule: "r".to_owned(),
+        // A dev path's dev edge is always its first. A build path's is taken to be its last,
+        // unless a test sets another.
+        kind_hop: match kind {
+            PathKind::Normal => None,
+            PathKind::Build => Some(path.len() - 1),
+            PathKind::Dev => Some(0),
+        },
         reason: "Because.".to_owned(),
         source: source.to_owned(),
         source_version: "1.0.0".to_owned(),
@@ -107,7 +114,7 @@ fn a_way_in_found_by_several_violations_has_its_most_serious_kind() {
     ];
     insta::assert_snapshot!(report(violations), @r"
     error[r]: 2 members depend on t
-      e.g. m → x → t (dev)
+      e.g. m → x (dev) → t
       brought in by:
       - m via x
       reason: Because.
@@ -156,5 +163,26 @@ fn blocks_are_ordered_by_their_first_source_then_target() {
       reason: Because.
 
     3 violations of 1 rule
+    ");
+}
+
+#[test]
+fn a_paths_kind_is_labelled_on_its_first_hop_of_that_kind() {
+    // `x` is a build dependency of `a`, so every edge after it is a build edge too.
+    let violation = Violation {
+        kind_hop: Some(0),
+        ..violation(
+            "a",
+            &["x", "y", "t"],
+            PathKind::Build,
+            &[("a", "x", EdgeKind::Build)],
+        )
+    };
+    insta::assert_snapshot!(report(vec![violation]), @r"
+    error[r]: a depends on t
+      a → x (build) → y → t
+      reason: Because.
+
+    1 violation of 1 rule
     ");
 }
