@@ -146,7 +146,6 @@ struct Description<'a> {
     version: &'a str,
     workspace_member: bool,
     has_bin: bool,
-    proc_macro: bool,
 }
 
 fn describe<'a>(graph: &'a Graph, name: &str) -> Description<'a> {
@@ -159,7 +158,6 @@ fn describe<'a>(graph: &'a Graph, name: &str) -> Description<'a> {
         version: p.version.as_str(),
         workspace_member: p.workspace_member,
         has_bin: p.has_bin,
-        proc_macro: p.proc_macro,
     }
 }
 
@@ -174,7 +172,6 @@ fn packages_describe_membership_and_targets() {
             version: "0.1.0",
             workspace_member: true,
             has_bin: false,
-            proc_macro: false,
         }
     );
     assert_eq!(
@@ -183,7 +180,6 @@ fn packages_describe_membership_and_targets() {
             version: "0.1.0",
             workspace_member: false,
             has_bin: false,
-            proc_macro: true,
         }
     );
     assert_eq!(
@@ -192,7 +188,6 @@ fn packages_describe_membership_and_targets() {
             version: "0.1.0",
             workspace_member: true,
             has_bin: true,
-            proc_macro: false,
         }
     );
 }

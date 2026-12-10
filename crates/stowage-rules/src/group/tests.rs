@@ -19,7 +19,6 @@ fn member(name: &str) -> Package {
         version: "0.1.0".to_owned(),
         workspace_member: true,
         has_bin: false,
-        proc_macro: false,
     }
 }
 

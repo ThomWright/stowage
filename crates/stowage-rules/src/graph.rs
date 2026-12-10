@@ -7,13 +7,6 @@
     clippy::disallowed_types,
     reason = "this module is the boundary that keeps guppy out of the rest of the crate"
 )]
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "nothing outside the tests reads the graph until the rule checker exists"
-    )
-)]
 
 #[cfg(test)]
 mod tests;
@@ -78,7 +71,6 @@ pub(crate) struct Package {
     pub(crate) workspace_member: bool,
     /// Has at least one bin target.
     pub(crate) has_bin: bool,
-    pub(crate) proc_macro: bool,
 }
 
 /// Where a package in a resolution is built to run.
@@ -221,7 +213,6 @@ impl Package {
             has_bin: metadata
                 .build_targets()
                 .any(|target| matches!(target.id(), BuildTargetId::Binary(_))),
-            proc_macro: metadata.is_proc_macro(),
         }
     }
 }
