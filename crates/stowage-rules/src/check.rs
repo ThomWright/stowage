@@ -162,7 +162,7 @@ impl fmt::Display for Report {
             }
             separator = "\n\n";
         }
-        for block in self.blocks() {
+        for block in blocks(&self.violations) {
             f.write_str(separator)?;
             self.fmt_block(&block, f)?;
             separator = "\n\n";
@@ -180,37 +180,50 @@ impl fmt::Display for Report {
     }
 }
 
-impl Report {
-    /// The violations grouped into blocks, as described on [`Report`]. Blocks are ordered by rule,
-    /// then by their first source, then by target, and each block's violations by source.
-    fn blocks(&self) -> Vec<Vec<&Violation>> {
-        // The violations are ordered by rule, then source, then target, so the blocks are in order
-        // of their first violation.
-        let mut blocks: Vec<Vec<&Violation>> = Vec::new();
-        let mut indexes = BTreeMap::new();
-        for violation in &self.violations {
-            let key = (
-                violation.rule.as_str(),
-                violation.target.as_str(),
-                violation.target_version.as_str(),
-            );
-            match indexes.entry(key) {
-                Entry::Vacant(entry) => {
-                    entry.insert(blocks.len());
-                    blocks.push(vec![violation]);
-                }
-                Entry::Occupied(entry) => blocks[*entry.get()].push(violation),
+/// `violations` grouped into blocks, as described on [`Report`], each a list of indexes into
+/// `violations`. Blocks are ordered by rule, then by their first source, then by target, and each
+/// block's violations by source.
+fn blocks(violations: &[Violation]) -> Vec<Vec<usize>> {
+    // The violations are ordered by rule, then source, then target, so the blocks are in order of
+    // their first violation.
+    let mut blocks: Vec<Vec<usize>> = Vec::new();
+    let mut indexes = BTreeMap::new();
+    for (index, violation) in violations.iter().enumerate() {
+        let key = (
+            violation.rule.as_str(),
+            violation.target.as_str(),
+            violation.target_version.as_str(),
+        );
+        match indexes.entry(key) {
+            Entry::Vacant(entry) => {
+                entry.insert(blocks.len());
+                blocks.push(vec![index]);
             }
+            Entry::Occupied(entry) => blocks[*entry.get()].push(index),
         }
-        blocks
     }
+    blocks
+}
 
-    /// Writes a block of violations, which is never empty.
-    fn fmt_block(&self, block: &[&Violation], f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Of equally short paths, the first is from the first source by name.
-        let Some(example) = block.iter().min_by_key(|violation| violation.path.len()) else {
+/// The index of the violation whose path is shown as the example of `block`, a block of
+/// `violations` as made by [`blocks`]: the first of those with the shortest path, which is from the
+/// first source by name. `None` if `block` is empty.
+fn example(violations: &[Violation], block: &[usize]) -> Option<usize> {
+    block
+        .iter()
+        .copied()
+        .min_by_key(|&index| violations[index].path.len())
+}
+
+impl Report {
+    /// Writes a block of violations, as made by [`blocks`], which is never empty.
+    fn fmt_block(&self, block: &[usize], f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Some(example) = example(&self.violations, block) else {
             return Ok(());
         };
+        let example = &self.violations[example];
+        let block: Vec<&Violation> = block.iter().map(|&index| &self.violations[index]).collect();
+        let block = block.as_slice();
         let target = self.crate_name(&example.target, &example.target_version);
         write!(f, "error[{}]: ", example.rule)?;
         if let [violation] = block {
