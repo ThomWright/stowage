@@ -22,13 +22,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use guppy::MetadataCommand;
 use guppy::graph::cargo::{BuildPlatform, CargoOptions, CargoResolverVersion, CargoSet};
 use guppy::graph::feature::{FeatureEdge, FeatureId, FeatureLabel, FeatureSet, StandardFeatures};
 use guppy::graph::{
     BuildTargetId, DependencyDirection, DependencyReq, PackageGraph, PackageLink, PackageMetadata,
 };
 use guppy::platform::PlatformSpec;
+use guppy::{DependencyKind, MetadataCommand};
 
 /// The dependency graph of a Cargo workspace, resolved separately for each workspace member.
 ///
@@ -527,23 +527,14 @@ fn turned_on_by<'g>(
         }
         let proc_macro = to.package().is_proc_macro();
         let (from, to) = (from.feature_id(), to.feature_id());
-        let normal = !link.normal().is_never();
-        let build = !link.build().is_never();
-        // A dependency's dev-dependencies are never built.
-        let dev = !link.dev().is_never() && from.package_id() == member;
-        if normal || dev {
-            let platform = if proc_macro {
-                Platform::Host
-            } else {
-                Platform::Target
-            };
-            links.push(((from, Platform::Target), (to, platform)));
-        }
-        if build {
-            links.push(((from, Platform::Target), (to, Platform::Host)));
-        }
-        if normal || build || dev {
-            links.push(((from, Platform::Host), (to, Platform::Host)));
+        for declared in DECLARED_KINDS {
+            // A dependency's dev-dependencies are never built.
+            let built = declared != DependencyKind::Development || from.package_id() == member;
+            if built && !link.status_for_kind(declared).is_never() {
+                for &(from_platform, to_platform, _) in declared_edges(declared, proc_macro) {
+                    links.push(((from, from_platform), (to, to_platform)));
+                }
+            }
         }
     }
 
@@ -560,24 +551,55 @@ fn turned_on_by<'g>(
     turned_on_by
 }
 
-/// Whether the dependency of `link` is optional in every declaration for the kind of `edge`, on
-/// every platform. A package on the host builds both its normal and build-dependencies there, and
-/// a build edge into a proc macro can come from a normal declaration.
+/// Whether the dependency of `link` is optional in every declaration giving `edge`, on every
+/// platform. A declaration gives `edge` if it gives an edge between the same platforms, and dev
+/// only if `edge` is: a package on the host has a single edge for its normal and
+/// build-dependencies on a package.
 fn is_optional(link: &PackageLink<'_>, edge: Edge) -> bool {
-    let requirements: &[DependencyReq<'_>] = match (edge.from.platform, edge.kind) {
-        (_, EdgeKind::Dev) => &[link.dev()],
-        (Platform::Host, _) => &[link.normal(), link.build()],
-        (Platform::Target, EdgeKind::Normal) => &[link.normal()],
-        (Platform::Target, EdgeKind::Build) if link.to().is_proc_macro() => {
-            &[link.normal(), link.build()]
-        }
-        (Platform::Target, EdgeKind::Build) => &[link.build()],
+    let proc_macro = link.to().is_proc_macro();
+    let gives_edge = |declared| {
+        declared_edges(declared, proc_macro)
+            .iter()
+            .any(|&(from, to, kind)| {
+                (from, to) == (edge.from.platform, edge.to.platform)
+                    && (kind == EdgeKind::Dev) == (edge.kind == EdgeKind::Dev)
+            })
     };
-    let mut present = requirements
-        .iter()
-        .filter(|req| req.is_present())
+    let mut present = DECLARED_KINDS
+        .into_iter()
+        .filter(|&declared| gives_edge(declared))
+        .map(|declared| link.req_for_kind(declared))
+        .filter(DependencyReq::is_present)
         .peekable();
     present.peek().is_some() && present.all(|req| req.status().required_status().is_never())
+}
+
+/// Every kind a dependency can be declared with.
+const DECLARED_KINDS: [DependencyKind; 3] = [
+    DependencyKind::Normal,
+    DependencyKind::Build,
+    DependencyKind::Development,
+];
+
+/// The edges given by a declaration of a dependency on a package, from a package on each platform
+/// to the dependency, with their kinds. A proc macro is always on the host, and only runs while
+/// the package depending on it is built.
+///
+/// These are the edges a declaration can give. Which of them are in a member's resolution depends
+/// on what's built: for example, a dependency's dev-dependencies are never built.
+fn declared_edges(
+    declared: DependencyKind,
+    proc_macro: bool,
+) -> &'static [(Platform, Platform, EdgeKind)] {
+    use EdgeKind::{Build, Dev, Normal};
+    use Platform::{Host, Target};
+    match (declared, proc_macro) {
+        (DependencyKind::Normal, false) => &[(Target, Target, Normal), (Host, Host, Normal)],
+        (DependencyKind::Normal, true) => &[(Target, Host, Build), (Host, Host, Normal)],
+        (DependencyKind::Build, _) => &[(Target, Host, Build), (Host, Host, Build)],
+        (DependencyKind::Development, false) => &[(Target, Target, Dev), (Host, Host, Dev)],
+        (DependencyKind::Development, true) => &[(Target, Host, Dev), (Host, Host, Dev)],
+    }
 }
 
 /// The named features enabled on each node of `cargo_set`.
