@@ -178,20 +178,12 @@ Here `orders-domain` uses `db-pool`'s default features, `db-pool`'s `default` fe
 
 Loading a workspace takes longer the more members it has. Tests build in the dev profile, which doesn't optimise, and loading is several times slower there than in release. For example, measured on a laptop with 2 cores, a workspace with 566 members loaded in 10 seconds.
 
-To speed it up, optimise Stowage and the crates it spends most of its time in, in the workspace's root `Cargo.toml`:
+To speed it up, optimise Stowage, the [guppy](https://crates.io/crates/guppy) graph library it uses to resolve each member, and guppy's hash function, in the workspace's root `Cargo.toml`:
 
 ```toml
 [profile.dev.package.stowage-rules]
 opt-level = 3
 [profile.dev.package.guppy]
-opt-level = 3
-[profile.dev.package.petgraph]
-opt-level = 3
-[profile.dev.package.fixedbitset]
-opt-level = 3
-[profile.dev.package.indexmap]
-opt-level = 3
-[profile.dev.package.hashbrown]
 opt-level = 3
 [profile.dev.package.ahash]
 opt-level = 3
