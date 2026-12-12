@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::config::ConfigWarning;
-use crate::graph::{EdgeKind, Graph, Package, PackageId};
+use crate::graph::{Edge, EdgeKind, FeatureChain, Graph, MemberFeatures, Package, PackageId};
 use crate::group::Groups;
 use crate::rule::{PathKind, Rule, Selector};
 use search::{path_kind, search, steps, ways_in};
@@ -32,6 +32,18 @@ use search::{path_kind, search, steps, ways_in};
 ///   brought in by:
 ///   - orders-db via db-pool
 ///   - orders-domain via db-pool
+///   reason: Storage belongs in one crate.
+/// ```
+///
+/// Where the example path has a hop to an optional dependency, the block shows the features turning
+/// it on, from the source. Each crate on the chain is followed by its features on the chain, in
+/// order, and each arrow means "turns on":
+///
+/// ```text
+/// error[no-sql]: orders-domain depends on sqlx-core
+///   orders-domain → db-pool → sqlx-core
+///   sqlx-core is optional in db-pool, turned on by:
+///     orders-domain → db-pool[default → postgres] → sqlx-core
 ///   reason: Storage belongs in one crate.
 /// ```
 ///
@@ -61,7 +73,20 @@ pub struct Violation {
     /// The index in `path` of the first hop by an edge of the path's kind, which is where the path
     /// becomes that kind. `None` for a normal path.
     kind_hop: Option<usize>,
+    /// The hops of `path` to optional dependencies, with the features turning each on. Only found
+    /// for a violation shown as its block's example, and empty for the others.
+    optional_hops: Vec<OptionalHop>,
     ways_in: Vec<WayIn>,
+}
+
+/// A hop on the path of a [`Violation`] to an optional dependency, with the features turning it on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct OptionalHop {
+    /// The index of the hop in the path.
+    index: usize,
+    /// Each crate on the chain of features turning the dependency on, from the source, with its
+    /// features on the chain, as described on [`FeatureChain`].
+    chain: Vec<(Hop, Vec<String>)>,
 }
 
 /// A way a [`Violation`]'s target is brought in: an edge on a forbidden path from the source to the
@@ -246,6 +271,9 @@ impl Report {
                 f.write_str(kind_label(example.kind))?;
             }
         }
+        for optional in &example.optional_hops {
+            self.fmt_optional_hop(example, optional, f)?;
+        }
         if show_ways {
             f.write_str("\n  brought in by:")?;
             for (member, dependencies) in ways_in {
@@ -291,6 +319,46 @@ impl Report {
                 edge_kind_label(*kind)
             )?;
             separator = ", ";
+        }
+        Ok(())
+    }
+
+    /// Writes the features turning on an optional hop of `example`'s path.
+    fn fmt_optional_hop(
+        &self,
+        example: &Violation,
+        optional: &OptionalHop,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        let (from_name, from_version) = match optional.index.checked_sub(1) {
+            Some(previous) => (
+                &example.path[previous].name,
+                &example.path[previous].version,
+            ),
+            None => (&example.source, &example.source_version),
+        };
+        let hop = &example.path[optional.index];
+        let dependency = self.crate_name(&hop.name, &hop.version);
+        write!(
+            f,
+            "\n  {dependency} is optional in {}, turned on by:\n    ",
+            self.crate_name(from_name, from_version)
+        )?;
+        for (crate_, features) in &optional.chain {
+            f.write_str(&self.crate_name(&crate_.name, &crate_.version))?;
+            if !features.is_empty() {
+                write!(f, "[{}]", features.join(" → "))?;
+            }
+            f.write_str(" → ")?;
+        }
+        f.write_str(&dependency)?;
+        // The chain starts at the source, so features of its first crate are the source's own.
+        if optional
+            .chain
+            .first()
+            .is_some_and(|(_, features)| !features.is_empty())
+        {
+            f.write_str(" (all of a member's own features are checked)")?;
         }
         Ok(())
     }
@@ -349,10 +417,11 @@ pub(crate) fn check(
     warnings: &[ConfigWarning],
     graph: &Graph,
 ) -> Report {
-    let violations = rules
+    let (mut violations, paths): (Vec<Violation>, Vec<(PackageId, Vec<Edge>)>) = rules
         .iter()
         .flat_map(|rule| violations(groups, rule, graph))
-        .collect();
+        .unzip();
+    add_optional_hops(&mut violations, &paths, graph);
     Report {
         violations,
         warnings: warnings.to_vec(),
@@ -360,8 +429,51 @@ pub(crate) fn check(
     }
 }
 
-/// The violations of a rule, from each of its source members, ordered by source, then target.
-fn violations(groups: &Groups, rule: &Rule, graph: &Graph) -> Vec<Violation> {
+/// Adds the optional hops of each violation shown as a block's example. `paths` has the source
+/// package and the edges of the path of each violation.
+///
+/// Only examples get them, because finding them means resolving the source's features again,
+/// which for every source of a big workspace takes seconds.
+fn add_optional_hops(
+    violations: &mut [Violation],
+    paths: &[(PackageId, Vec<Edge>)],
+    graph: &Graph,
+) {
+    let mut features: BTreeMap<PackageId, Option<MemberFeatures<'_>>> = BTreeMap::new();
+    for block in blocks(violations) {
+        let Some(index) = example(violations, &block) else {
+            continue;
+        };
+        let (source, edges) = &paths[index];
+        if !edges.iter().any(|edge| graph.is_optional(*edge)) {
+            continue;
+        }
+        let Some(features) = features
+            .entry(*source)
+            .or_insert_with(|| graph.member_features(*source))
+        else {
+            continue;
+        };
+        violations[index].optional_hops = edges
+            .iter()
+            .enumerate()
+            .filter_map(|(index, edge)| {
+                Some(OptionalHop {
+                    index,
+                    chain: chain_hops(graph, features.chain(*edge)?),
+                })
+            })
+            .collect();
+    }
+}
+
+/// The violations of a rule, from each of its source members, ordered by source, then target. Each
+/// is with its source package and the edges of its path.
+fn violations(
+    groups: &Groups,
+    rule: &Rule,
+    graph: &Graph,
+) -> Vec<(Violation, (PackageId, Vec<Edge>))> {
     let mut resolutions: Vec<_> = graph
         .resolutions()
         .iter()
@@ -385,7 +497,7 @@ fn violations(groups: &Groups, rule: &Rule, graph: &Graph) -> Vec<Violation> {
         );
         for (target, path) in paths {
             let target_package = graph.package(target);
-            violations.push(Violation {
+            let violation = Violation {
                 rule: rule.name.clone(),
                 reason: rule.reason.clone(),
                 source: source.name.clone(),
@@ -406,6 +518,7 @@ fn violations(groups: &Groups, rule: &Rule, graph: &Graph) -> Vec<Violation> {
                         .iter()
                         .position(|edge| path_kind(edge.kind) == kind),
                 },
+                optional_hops: Vec::new(),
                 ways_in: ways_in
                     .remove(&target)
                     .unwrap_or_default()
@@ -416,7 +529,8 @@ fn violations(groups: &Groups, rule: &Rule, graph: &Graph) -> Vec<Violation> {
                         kind,
                     })
                     .collect(),
-            });
+            };
+            violations.push((violation, (resolution.source, path.edges)));
         }
     }
     violations
@@ -429,6 +543,15 @@ fn hop(graph: &Graph, package: PackageId) -> Hop {
         name: package.name.clone(),
         version: package.version.clone(),
     }
+}
+
+/// The crates and features of `chain`.
+fn chain_hops(graph: &Graph, chain: FeatureChain) -> Vec<(Hop, Vec<String>)> {
+    chain
+        .packages
+        .into_iter()
+        .map(|(package, features)| (hop(graph, package), features))
+        .collect()
 }
 
 /// The crate names shared by more than one package in `graph`.

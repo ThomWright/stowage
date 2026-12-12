@@ -50,6 +50,7 @@ fn violation_of(
         target_group: None,
         kind,
         path: path.iter().map(|name| hop(name)).collect(),
+        optional_hops: Vec::new(),
         ways_in: ways_in
             .iter()
             .map(|&(member, dependency, kind)| WayIn {

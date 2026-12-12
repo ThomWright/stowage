@@ -1,0 +1,11 @@
+[package]
+name = "common"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+common-extra = { path = "../common-extra", optional = true }
+
+[features]
+extra = ["dep:common-extra"]

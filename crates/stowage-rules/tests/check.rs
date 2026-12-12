@@ -1,7 +1,8 @@
 //! Checking rules against fixture workspaces, and rendering the report. `orders` follows its
-//! own rules and `orders-broken` breaks each of them; `features` covers which of a
-//! source crate's features and build dependencies are checked; `versions` has two versions of one
-//! crate. Each fixture's README has a diagram.
+//! own rules and `orders-broken` breaks each of them; `features` covers which of a source crate's
+//! features and build dependencies are checked; `feature-chains` has optional dependencies turned
+//! on by chains of features; `versions` has two versions of one crate. Each fixture's README has a
+//! diagram.
 
 #![expect(
     clippy::expect_used,
@@ -18,6 +19,7 @@ static ORDERS: LazyLock<Graph> = LazyLock::new(|| common::fixture("orders"));
 static ORDERS_BROKEN: LazyLock<Graph> = LazyLock::new(|| common::fixture("orders-broken"));
 static FEATURES: LazyLock<Graph> = LazyLock::new(|| common::fixture("features"));
 static VERSIONS: LazyLock<Graph> = LazyLock::new(|| common::fixture("versions"));
+static FEATURE_CHAINS: LazyLock<Graph> = LazyLock::new(|| common::fixture("feature-chains"));
 
 /// The `orders` rules: five rules for a service with a domain, adapters, entrypoints and a test
 /// harness. `orders` follows them and `orders-broken` breaks each one.
@@ -501,7 +503,7 @@ fn each_version_of_a_target_is_a_separate_violation() {
 
 #[test]
 fn the_report_shows_each_violation_with_its_path_and_reason() {
-    insta::assert_snapshot!(report(ORDERS_RULES, &ORDERS_BROKEN), @r#"
+    insta::assert_snapshot!(report(ORDERS_RULES, &ORDERS_BROKEN), @"
     error[domain-is-the-bottom-layer]: orders-domain depends on orders-ids
       orders-domain → orders-ids
       reason: Every other crate builds on the domain.
@@ -520,10 +522,12 @@ fn the_report_shows_each_violation_with_its_path_and_reason() {
 
     error[domain-does-not-serialise]: orders-domain depends on serde (serialisation)
       orders-domain → serde
+      serde is optional in orders-domain, turned on by:
+        orders-domain[serde] → serde (all of a member's own features are checked)
       reason: A serialised form is a contract owned by another crate.
 
     5 violations of 5 rules
-    "#);
+    ");
 }
 
 #[test]
@@ -539,13 +543,66 @@ fn build_paths_are_labelled() {
         reach = "transitive"
         reason = "The domain is tested without a database."
     "#;
-    insta::assert_snapshot!(report(toml, &FEATURES), @r#"
+    insta::assert_snapshot!(report(toml, &FEATURES), @"
     error[domain-avoids-sql]: domain depends on sqlx-core (sql)
       domain → dual (build) → sqlx-core
+      sqlx-core is optional in dual, turned on by:
+        domain → dual[sqlx] → sqlx-core
       reason: The domain is tested without a database.
 
     1 violation of 1 rule
-    "#);
+    ");
+}
+
+#[test]
+fn optional_hops_show_the_features_turning_them_on() {
+    let toml = r#"
+        [[forbid]]
+        name = "r"
+        from = "app"
+        to = ["simd-impl", "tls-impl", "common-extra", "json-fast", "zstd-asm"]
+        reach = "transitive"
+        reason = "Because."
+    "#;
+    insta::assert_snapshot!(report(toml, &FEATURE_CHAINS), @"
+    error[r]: app depends on common-extra
+      e.g. app → log-shim → common → common-extra
+      common-extra is optional in common, turned on by:
+        app → metrics → common[extra] → common-extra
+      brought in by:
+      - app via log-shim, metrics
+      reason: Because.
+
+    error[r]: app depends on json-fast
+      app → renamer → json-impl → json-fast
+      json-impl is optional in renamer, turned on by:
+        app → renamer[default → json] → json-impl
+      json-fast is optional in json-impl, turned on by:
+        app → renamer[default → json] → json-impl[fast] → json-fast
+      reason: Because.
+
+    error[r]: app depends on simd-impl
+      app → chain → simd-impl
+      simd-impl is optional in chain, turned on by:
+        app → chain[default → fast → simd] → simd-impl
+      reason: Because.
+
+    error[r]: app depends on tls-impl
+      app → outer → inner → tls-impl
+      tls-impl is optional in inner, turned on by:
+        app → outer[tls] → inner[tls] → tls-impl
+      reason: Because.
+
+    error[r]: app depends on zstd-asm
+      app → compress → zstd → zstd-asm
+      zstd is optional in compress, turned on by:
+        app → compress[zstd] → zstd
+      zstd-asm is optional in zstd, turned on by:
+        app → compress[default → fast] → zstd[fast] → zstd-asm
+      reason: Because.
+
+    5 violations of 1 rule
+    ");
 }
 
 #[test]
@@ -643,16 +700,18 @@ fn a_block_labels_build_dependencies() {
         reach = "transitive"
         reason = "Storage belongs in one crate."
     "#;
-    insta::assert_snapshot!(report(toml, &FEATURES), @r#"
+    insta::assert_snapshot!(report(toml, &FEATURES), @"
     error[no-sql]: 3 members depend on sqlx-core (sql)
       e.g. shared → sqlx-core
+      sqlx-core is optional in shared, turned on by:
+        shared[sqlx] → sqlx-core (all of a member's own features are checked)
       brought in by:
       - domain via dual (build)
       - shared
       reason: Storage belongs in one crate.
 
     3 violations of 1 rule
-    "#);
+    ");
 }
 
 #[test]

@@ -1,0 +1,13 @@
+[package]
+name = "chain"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+simd-impl = { path = "../simd-impl", optional = true }
+
+[features]
+default = ["fast"]
+fast = ["simd"]
+simd = ["dep:simd-impl"]

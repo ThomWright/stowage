@@ -1,0 +1,11 @@
+[package]
+name = "inner"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+tls-impl = { path = "../tls-impl", optional = true }
+
+[features]
+tls = ["dep:tls-impl"]

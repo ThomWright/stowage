@@ -16,18 +16,18 @@ pub(crate) mod fixtures;
 
 #[cfg(test)]
 use std::collections::BTreeMap;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use guppy::MetadataCommand;
-#[cfg(test)]
-use guppy::graph::DependencyDirection;
 use guppy::graph::cargo::{BuildPlatform, CargoOptions, CargoResolverVersion, CargoSet};
-use guppy::graph::feature::StandardFeatures;
-use guppy::graph::{BuildTargetId, PackageGraph, PackageLink, PackageMetadata};
+use guppy::graph::feature::{FeatureEdge, FeatureId, FeatureLabel, FeatureSet, StandardFeatures};
+use guppy::graph::{
+    BuildTargetId, DependencyDirection, DependencyReq, PackageGraph, PackageLink, PackageMetadata,
+};
 use guppy::platform::PlatformSpec;
 
 /// The dependency graph of a Cargo workspace, resolved separately for each workspace member.
@@ -49,6 +49,12 @@ pub struct Graph {
     packages: Vec<Package>,
     /// One for each workspace member.
     resolutions: Vec<Resolution>,
+    /// guppy's graph, for resolving a member's features again when they're needed.
+    guppy: PackageGraph,
+    /// The guppy ID of each package, in the order of `packages`.
+    guppy_ids: Vec<guppy::PackageId>,
+    /// The package with each guppy ID.
+    ids: HashMap<guppy::PackageId, PackageId>,
 }
 
 /// Identifies a package within one [`Graph`].
@@ -127,6 +133,35 @@ pub(crate) struct Resolution {
     pub(crate) edges: BTreeSet<Edge>,
 }
 
+/// The features turning on an optional dependency in a member's resolution: a chain of features,
+/// each turned on by the one before it, from the member to the optional dependency.
+///
+/// The chain starts at one of the member's own features, all of which are on, or at the member
+/// itself, by a dependency declaration with features or default features.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FeatureChain {
+    /// Each package on the chain in order, starting with the member and ending with the package
+    /// depending on the optional dependency, with its named features on the chain, in order. A
+    /// package on the chain only because it depends on the next has none.
+    ///
+    /// Features turning on an optional dependency, such as `dep:serde`, are left out: each is
+    /// followed by the dependency it turns on, as the next package or as the optional dependency.
+    pub(crate) packages: Vec<(PackageId, Vec<String>)>,
+}
+
+/// A feature of a package built for a platform.
+type FeatureNode<'g> = (FeatureId<'g>, Platform);
+
+/// The features in one member's resolution, to find the chains of features turning on its optional
+/// dependencies.
+pub(crate) struct MemberFeatures<'g> {
+    graph: &'g Graph,
+    member: &'g guppy::PackageId,
+    /// Each feature with the features which turn it on, in order. Links from a feature to its own
+    /// package are left out, since they don't turn on anything.
+    turned_on_by: HashMap<FeatureNode<'g>, Vec<FeatureNode<'g>>>,
+}
+
 /// The workspace's dependency graph couldn't be loaded, for example because `cargo metadata`
 /// failed.
 #[derive(Debug, thiserror::Error)]
@@ -154,27 +189,34 @@ impl Graph {
 
     fn from_command(mut command: MetadataCommand) -> Result<Self, LoadError> {
         let graph = PackageGraph::from_command(&mut command).map_err(LoadError)?;
-        Self::from_package_graph(&graph).map_err(LoadError)
+        Self::from_package_graph(graph).map_err(LoadError)
     }
 
-    fn from_package_graph(graph: &PackageGraph) -> Result<Self, guppy::Error> {
+    fn from_package_graph(graph: PackageGraph) -> Result<Self, guppy::Error> {
         let mut metadata: Vec<PackageMetadata<'_>> = graph.packages().collect();
         // Sorted so that package order doesn't depend on guppy's internals.
         metadata.sort_by(|a, b| (a.name(), a.version()).cmp(&(b.name(), b.version())));
-        let ids: HashMap<&guppy::PackageId, PackageId> = metadata
+        let guppy_ids: Vec<guppy::PackageId> = metadata
+            .iter()
+            .map(|package| package.id().clone())
+            .collect();
+        let ids: HashMap<guppy::PackageId, PackageId> = guppy_ids
             .iter()
             .enumerate()
-            .map(|(index, package)| (package.id(), PackageId(index)))
+            .map(|(index, id)| (id.clone(), PackageId(index)))
             .collect();
         let packages = metadata.iter().map(Package::new).collect();
 
         let members: Vec<PackageMetadata<'_>> = graph.workspace().iter().collect();
-        let resolutions = resolve_all(graph, &members, &ids, &cargo_options())?;
+        let resolutions = resolve_all(&graph, &members, &ids, &cargo_options())?;
 
         Ok(Self {
             workspace_root: graph.workspace().root().as_std_path().to_owned(),
             packages,
             resolutions,
+            guppy: graph,
+            guppy_ids,
+            ids,
         })
     }
 
@@ -192,6 +234,117 @@ impl Graph {
 
     pub(crate) fn resolutions(&self) -> &[Resolution] {
         &self.resolutions
+    }
+
+    /// Whether the dependency of `edge` is optional: whether every declaration of it for the kind
+    /// of `edge` is optional, on every platform.
+    pub(crate) fn is_optional(&self, edge: Edge) -> bool {
+        self.optional_link(edge).is_some()
+    }
+
+    /// The link of `edge`, if its dependency is optional, as described on
+    /// [`is_optional`](Self::is_optional).
+    fn optional_link(&self, edge: Edge) -> Option<PackageLink<'_>> {
+        let from = &self.guppy_ids[edge.from.package.0];
+        let to = &self.guppy_ids[edge.to.package.0];
+        self.guppy
+            .metadata(from)
+            .ok()?
+            .direct_links()
+            .find(|link| link.to().id() == to && is_optional(link, edge))
+    }
+
+    /// The features in the resolution of `member`, which must be a workspace member. `None` if
+    /// they can't be resolved, which doesn't happen, as the member was resolved with the same
+    /// options when the graph was loaded.
+    ///
+    /// Features are resolved again for each call, rather than kept from loading, because keeping
+    /// every member's features makes loading a big workspace much slower.
+    pub(crate) fn member_features(&self, member: PackageId) -> Option<MemberFeatures<'_>> {
+        let member = &self.guppy_ids[member.0];
+        let metadata = self.guppy.metadata(member).ok()?;
+        let cargo_set = CargoSet::new(
+            metadata.to_feature_set(StandardFeatures::All),
+            self.guppy.feature_graph().resolve_none(),
+            &cargo_options(),
+        )
+        .ok()?;
+        Some(MemberFeatures {
+            graph: self,
+            member,
+            turned_on_by: turned_on_by(
+                member,
+                cargo_set.target_features(),
+                cargo_set.host_features(),
+            ),
+        })
+    }
+}
+
+impl MemberFeatures<'_> {
+    /// The shortest chain of features turning on the dependency of `edge`, if it's
+    /// [optional](Graph::is_optional). `None` if it isn't optional, or no chain turns it on, which
+    /// doesn't happen in a resolution.
+    pub(crate) fn chain(&self, edge: Edge) -> Option<FeatureChain> {
+        let link = self.graph.optional_link(edge)?;
+        let start = (
+            FeatureId::new(
+                link.from().id(),
+                FeatureLabel::OptionalDependency(link.dep_name()),
+            ),
+            edge.from.platform,
+        );
+
+        // A breadth-first search back from the feature turning the dependency on, to the member.
+        let mut next: HashMap<FeatureNode<'_>, FeatureNode<'_>> = HashMap::new();
+        let mut queue = VecDeque::from([start]);
+        while let Some(node) = queue.pop_front() {
+            if self.is_member_root(node) {
+                return Some(self.feature_chain(node, &next));
+            }
+            for &earlier in self.turned_on_by.get(&node).into_iter().flatten() {
+                if earlier != start && !next.contains_key(&earlier) {
+                    next.insert(earlier, node);
+                    queue.push_back(earlier);
+                }
+            }
+        }
+        None
+    }
+
+    /// Whether a chain can start at `node`: the member itself, or one of its own named features.
+    /// Not one of its `dep:` features, as a named feature turns each of those on, and says more.
+    fn is_member_root(&self, (feature, platform): FeatureNode<'_>) -> bool {
+        feature.package_id() == self.member
+            && platform == Platform::Target
+            && !feature.is_optional_dependency()
+    }
+
+    /// The chain from `root` to the start of a search, by following `next`.
+    fn feature_chain(
+        &self,
+        root: FeatureNode<'_>,
+        next: &HashMap<FeatureNode<'_>, FeatureNode<'_>>,
+    ) -> FeatureChain {
+        let mut features = vec![root.0];
+        let mut node = root;
+        while let Some(&later) = next.get(&node) {
+            features.push(later.0);
+            node = later;
+        }
+        let mut packages: Vec<(PackageId, Vec<String>)> = Vec::new();
+        for feature in features {
+            let package = self.graph.ids[feature.package_id()];
+            if packages.last().is_none_or(|(last, _)| *last != package) {
+                packages.push((package, Vec::new()));
+            }
+            if let (FeatureLabel::Named(name), Some((_, names))) =
+                (feature.label(), packages.last_mut())
+            {
+                names.push(name.to_owned());
+            }
+        }
+        FeatureChain { packages }
     }
 }
 
@@ -235,7 +388,7 @@ fn cargo_options() -> CargoOptions<'static> {
 fn resolve_all(
     graph: &PackageGraph,
     members: &[PackageMetadata<'_>],
-    ids: &HashMap<&guppy::PackageId, PackageId>,
+    ids: &HashMap<guppy::PackageId, PackageId>,
     options: &CargoOptions<'_>,
 ) -> Result<Vec<Resolution>, guppy::Error> {
     // Each member's resolution is independent of the others, so they're shared out between
@@ -275,7 +428,7 @@ fn resolve_all(
 fn resolve(
     graph: &PackageGraph,
     member: &PackageMetadata<'_>,
-    ids: &HashMap<&guppy::PackageId, PackageId>,
+    ids: &HashMap<guppy::PackageId, PackageId>,
     options: &CargoOptions<'_>,
 ) -> Result<Resolution, guppy::Error> {
     let initials = member.to_feature_set(StandardFeatures::All);
@@ -323,6 +476,100 @@ fn resolve(
         features: features(&cargo_set, node),
         edges,
     })
+}
+
+/// Each feature in a member's resolution with the features which turn it on, in order, from the
+/// features on the target and on the host.
+///
+/// A feature on the target turns on one on the host only through a build-dependency, or a
+/// dependency on a proc macro.
+fn turned_on_by<'g>(
+    member: &guppy::PackageId,
+    target: &FeatureSet<'g>,
+    host: &FeatureSet<'g>,
+) -> HashMap<FeatureNode<'g>, Vec<FeatureNode<'g>>> {
+    let all = target.union(host);
+    let contains = |(feature, platform): FeatureNode<'g>| {
+        let set = match platform {
+            Platform::Target => target,
+            Platform::Host => host,
+        };
+        // Every feature of a link in `all` is known to guppy, so `contains` succeeds.
+        matches!(set.contains(feature), Ok(true))
+    };
+    // Each feature turning on another, on every platform it could, before keeping only those in
+    // the resolution.
+    let mut links: Vec<(FeatureNode<'g>, FeatureNode<'g>)> = Vec::new();
+    let within_package = |links: &mut Vec<_>, from, to| {
+        for platform in [Platform::Target, Platform::Host] {
+            links.push(((from, platform), (to, platform)));
+        }
+    };
+
+    // Only `links` has links between named features of one package, as in `default = ["std"]`.
+    // It's hidden from guppy's docs, so guppy is pinned to one version.
+    for (from, to, edge) in all.links(DependencyDirection::Forward) {
+        if matches!(edge, FeatureEdge::NamedFeature) {
+            within_package(&mut links, from, to);
+        }
+    }
+    for link in all.conditional_links(DependencyDirection::Forward) {
+        let (from, to) = (link.from(), link.to());
+        if from.package_id() == to.package_id() {
+            // A feature turning on an optional dependency, as in `json = ["dep:serde_json"]`.
+            within_package(&mut links, from.feature_id(), to.feature_id());
+            continue;
+        }
+        let proc_macro = to.package().is_proc_macro();
+        let (from, to) = (from.feature_id(), to.feature_id());
+        let normal = !link.normal().is_never();
+        let build = !link.build().is_never();
+        // A dependency's dev-dependencies are never built.
+        let dev = !link.dev().is_never() && from.package_id() == member;
+        if normal || dev {
+            let platform = if proc_macro {
+                Platform::Host
+            } else {
+                Platform::Target
+            };
+            links.push(((from, Platform::Target), (to, platform)));
+        }
+        if build {
+            links.push(((from, Platform::Target), (to, Platform::Host)));
+        }
+        if normal || build {
+            links.push(((from, Platform::Host), (to, Platform::Host)));
+        }
+    }
+
+    let mut turned_on_by: HashMap<FeatureNode<'g>, Vec<FeatureNode<'g>>> = HashMap::new();
+    for (from, to) in links {
+        if contains(from) && contains(to) {
+            turned_on_by.entry(to).or_default().push(from);
+        }
+    }
+    for earlier in turned_on_by.values_mut() {
+        earlier.sort_unstable();
+        earlier.dedup();
+    }
+    turned_on_by
+}
+
+/// Whether the dependency of `link` is optional in every declaration for the kind of `edge`, on
+/// every platform. Every edge between two host packages is a build edge, but the dependencies of a
+/// package on the host are its normal and build-dependencies.
+fn is_optional(link: &PackageLink<'_>, edge: Edge) -> bool {
+    let requirements: &[DependencyReq<'_>] = match (edge.from.platform, edge.kind) {
+        (Platform::Host, _) => &[link.normal(), link.build()],
+        (Platform::Target, EdgeKind::Normal) => &[link.normal()],
+        (Platform::Target, EdgeKind::Build) => &[link.build()],
+        (Platform::Target, EdgeKind::Dev) => &[link.dev()],
+    };
+    let mut present = requirements
+        .iter()
+        .filter(|req| req.is_present())
+        .peekable();
+    present.peek().is_some() && present.all(|req| req.status().required_status().is_never())
 }
 
 /// The named features enabled on each node of `cargo_set`.

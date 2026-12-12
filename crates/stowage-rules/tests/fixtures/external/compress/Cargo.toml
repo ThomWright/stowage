@@ -1,0 +1,13 @@
+[package]
+name = "compress"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+zstd = { path = "../zstd", optional = true }
+
+[features]
+default = ["fast"]
+fast = ["zstd?/fast"]
+zstd = ["dep:zstd"]

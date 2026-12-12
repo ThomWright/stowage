@@ -1,0 +1,11 @@
+[package]
+name = "json-impl"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+json-fast = { path = "../json-fast", optional = true }
+
+[features]
+fast = ["dep:json-fast"]

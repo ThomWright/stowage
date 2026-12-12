@@ -1,0 +1,13 @@
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+chain = { path = "../../external/chain" }
+outer = { path = "../../external/outer", features = ["tls"] }
+log-shim = { path = "../../external/log-shim" }
+metrics = { path = "../../external/metrics" }
+renamer = { path = "../../external/renamer" }
+compress = { path = "../../external/compress", features = ["zstd"] }

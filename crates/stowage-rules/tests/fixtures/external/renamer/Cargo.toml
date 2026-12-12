@@ -1,0 +1,12 @@
+[package]
+name = "renamer"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+fast-json = { package = "json-impl", path = "../json-impl", optional = true, features = ["fast"] }
+
+[features]
+default = ["json"]
+json = ["dep:fast-json"]
