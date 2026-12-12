@@ -167,12 +167,12 @@ When a path has a hop to an optional dependency, the report shows the features t
 ```text
 error[domain-is-independent-of-sql]: orders-domain depends on sqlx-core
   orders-domain → db-pool → sqlx-core
-  sqlx-core is optional in db-pool, turned on by:
+  db-pool's optional dependency on sqlx-core is turned on by:
     orders-domain → db-pool[default → postgres] → sqlx-core
   reason: Keeping storage out of the domain means its logic can be tested without a database.
 ```
 
-Here `orders-domain` uses `db-pool`'s default features, `db-pool`'s `default` feature turns on its `postgres` feature, and `postgres` turns on the optional dependency on `sqlx-core`.
+Here `orders-domain` uses `db-pool`'s default features, `db-pool`'s `default` feature turns on its `postgres` feature, and `postgres` turns on the optional dependency on `sqlx-core`. A chain starting at one of the member's own features ends with "(all of a member's own features are on)", as described above.
 
 ## Large workspaces
 

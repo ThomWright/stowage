@@ -42,10 +42,13 @@ use search::{path_kind, search, steps, ways_in};
 /// ```text
 /// error[no-sql]: orders-domain depends on sqlx-core
 ///   orders-domain → db-pool → sqlx-core
-///   sqlx-core is optional in db-pool, turned on by:
+///   db-pool's optional dependency on sqlx-core is turned on by:
 ///     orders-domain → db-pool[default → postgres] → sqlx-core
 ///   reason: Storage belongs in one crate.
 /// ```
+///
+/// A chain starting at one of the source's own features ends with "(all of a member's own features
+/// are on)", since every feature of the source is.
 ///
 /// A block with one violation names its source in the header instead. If it also has only one
 /// way in, its path already shows that way in, so the list is left out.
@@ -341,7 +344,7 @@ impl Report {
         let dependency = self.crate_name(&hop.name, &hop.version);
         write!(
             f,
-            "\n  {dependency} is optional in {}, turned on by:\n    ",
+            "\n  {}'s optional dependency on {dependency} is turned on by:\n    ",
             self.crate_name(from_name, from_version)
         )?;
         for (crate_, features) in &optional.chain {
@@ -358,7 +361,7 @@ impl Report {
             .first()
             .is_some_and(|(_, features)| !features.is_empty())
         {
-            f.write_str(" (all of a member's own features are checked)")?;
+            f.write_str(" (all of a member's own features are on)")?;
         }
         Ok(())
     }

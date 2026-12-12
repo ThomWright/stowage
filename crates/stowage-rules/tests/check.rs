@@ -480,7 +480,7 @@ fn chains_of_features_follow_the_kind_of_the_path() {
     insta::assert_snapshot!(report(toml, &FEATURE_CHAINS), @"
     error[normal]: app depends on common-extra
       e.g. app → log-shim → common → common-extra
-      common-extra is optional in common, turned on by:
+      common's optional dependency on common-extra is turned on by:
         app → metrics → common[extra] → common-extra
       brought in by:
       - app via log-shim, metrics
@@ -488,19 +488,19 @@ fn chains_of_features_follow_the_kind_of_the_path() {
 
     error[normal]: app depends on two-ways-impl
       app → two-ways → two-ways-impl
-      two-ways-impl is optional in two-ways, turned on by:
+      two-ways's optional dependency on two-ways-impl is turned on by:
         app → two-ways[a] → two-ways-impl
       reason: Because.
 
     error[build]: app depends on two-ways-impl
       app → two-ways (build) → two-ways-impl
-      two-ways-impl is optional in two-ways, turned on by:
+      two-ways's optional dependency on two-ways-impl is turned on by:
         app → two-ways[b] → two-ways-impl
       reason: Because.
 
     error[dev]: app depends on mock-impl
       app → testkit (dev) → mock-impl
-      mock-impl is optional in testkit, turned on by:
+      testkit's optional dependency on mock-impl is turned on by:
         app → testkit[mock] → mock-impl
       reason: Because.
 
@@ -586,7 +586,7 @@ fn a_proc_macro_members_optional_hops_show_the_features_turning_them_on() {
     insta::assert_snapshot!(report(toml, &KINDS), @"
     error[r]: macros depends on tls-impl
       macros → outer → inner → tls-impl
-      tls-impl is optional in inner, turned on by:
+      inner's optional dependency on tls-impl is turned on by:
         macros → outer[tls] → inner[tls] → tls-impl
       reason: Because.
 
@@ -669,8 +669,8 @@ fn the_report_shows_each_violation_with_its_path_and_reason() {
 
     error[domain-does-not-serialise]: orders-domain depends on serde (serialisation)
       orders-domain → serde
-      serde is optional in orders-domain, turned on by:
-        orders-domain[serde] → serde (all of a member's own features are checked)
+      orders-domain's optional dependency on serde is turned on by:
+        orders-domain[serde] → serde (all of a member's own features are on)
       reason: A serialised form is a contract owned by another crate.
 
     5 violations of 5 rules
@@ -693,7 +693,7 @@ fn build_paths_are_labelled() {
     insta::assert_snapshot!(report(toml, &FEATURES), @"
     error[domain-avoids-sql]: domain depends on sqlx-core (sql)
       domain → dual (build) → sqlx-core
-      sqlx-core is optional in dual, turned on by:
+      dual's optional dependency on sqlx-core is turned on by:
         domain → dual[sqlx] → sqlx-core
       reason: The domain is tested without a database.
 
@@ -714,7 +714,7 @@ fn optional_hops_show_the_features_turning_them_on() {
     insta::assert_snapshot!(report(toml, &FEATURE_CHAINS), @"
     error[r]: app depends on common-extra
       e.g. app → log-shim → common → common-extra
-      common-extra is optional in common, turned on by:
+      common's optional dependency on common-extra is turned on by:
         app → metrics → common[extra] → common-extra
       brought in by:
       - app via log-shim, metrics
@@ -722,29 +722,29 @@ fn optional_hops_show_the_features_turning_them_on() {
 
     error[r]: app depends on json-fast
       app → renamer → json-impl → json-fast
-      json-impl is optional in renamer, turned on by:
+      renamer's optional dependency on json-impl is turned on by:
         app → renamer[default → json] → json-impl
-      json-fast is optional in json-impl, turned on by:
+      json-impl's optional dependency on json-fast is turned on by:
         app → renamer[default → json] → json-impl[fast] → json-fast
       reason: Because.
 
     error[r]: app depends on simd-impl
       app → chain → simd-impl
-      simd-impl is optional in chain, turned on by:
+      chain's optional dependency on simd-impl is turned on by:
         app → chain[default → fast → simd] → simd-impl
       reason: Because.
 
     error[r]: app depends on tls-impl
       app → outer → inner → tls-impl
-      tls-impl is optional in inner, turned on by:
+      inner's optional dependency on tls-impl is turned on by:
         app → outer[tls] → inner[tls] → tls-impl
       reason: Because.
 
     error[r]: app depends on zstd-asm
       app → compress → zstd → zstd-asm
-      zstd is optional in compress, turned on by:
+      compress's optional dependency on zstd is turned on by:
         app → compress[zstd] → zstd
-      zstd-asm is optional in zstd, turned on by:
+      zstd's optional dependency on zstd-asm is turned on by:
         app → compress[default → fast] → zstd[fast] → zstd-asm
       reason: Because.
 
@@ -850,8 +850,8 @@ fn a_block_labels_build_dependencies() {
     insta::assert_snapshot!(report(toml, &FEATURES), @"
     error[no-sql]: 3 members depend on sqlx-core (sql)
       e.g. shared → sqlx-core
-      sqlx-core is optional in shared, turned on by:
-        shared[sqlx] → sqlx-core (all of a member's own features are checked)
+      shared's optional dependency on sqlx-core is turned on by:
+        shared[sqlx] → sqlx-core (all of a member's own features are on)
       brought in by:
       - domain via dual (build)
       - shared
