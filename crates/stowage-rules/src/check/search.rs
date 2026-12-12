@@ -7,7 +7,7 @@ mod tests;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use crate::graph::{Edge, EdgeKind, Node, PackageId, Platform, Resolution};
+use crate::graph::{Edge, EdgeKind, Node, PackageId, Resolution};
 use crate::rule::{PathKind, Reach};
 
 /// A path of dependencies from a source crate to a target.
@@ -29,7 +29,7 @@ type Step = (State, Edge, State);
 
 /// Every step of a breadth-first search from the source crate of `resolution`, in the order found.
 ///
-/// The search starts from the source crate on the target platform, and follows its own
+/// The search starts from the source crate on the platform it's built for, and follows its own
 /// dependencies for a direct reach, or dependencies through any number of crates for a transitive
 /// one.
 ///
@@ -55,7 +55,7 @@ pub(super) fn steps(
     let start: State = (
         Node {
             package: resolution.source,
-            platform: Platform::Target,
+            platform: resolution.platform,
         },
         None,
     );

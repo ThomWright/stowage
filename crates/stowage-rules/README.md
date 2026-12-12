@@ -136,7 +136,7 @@ Mistakes in `stowage.toml` fail the test before any rule is checked, such as a m
 | `build` | has a build edge, and doesn't start with a dev edge | only runs while the source is built |
 | `dev` | starts with a dev edge | is only in the source's tests, examples and benches |
 
-Every edge out of a build dependency or a proc macro is a build edge. So a proc macro is reached by a normal edge, but its dependencies aren't: `app → serde_derive → syn` is a build path, and a rule with `kinds = ["normal"]` doesn't forbid `syn` there. A dependency's own dev-dependencies are never built, so they're ignored. A crate reached by paths of several kinds is reported with the most serious kind in the rule's `kinds`, in the order above.
+A proc macro only runs while the source is built, so the edge into it is a build edge, as for a build dependency: `app → serde_derive → syn` is a build path, and a rule with `kinds = ["normal"]` doesn't forbid `serde_derive` or `syn` there. From a proc macro in the workspace, its own dependencies keep the kinds they're declared with. A dependency's own dev-dependencies are never built, so they're ignored. A crate reached by paths of several kinds is reported with the most serious kind in the rule's `kinds`, in the order above.
 
 For example, this rule allows test-only crates only as dev-dependencies:
 

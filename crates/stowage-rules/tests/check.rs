@@ -20,6 +20,7 @@ static ORDERS_BROKEN: LazyLock<Graph> = LazyLock::new(|| common::fixture("orders
 static FEATURES: LazyLock<Graph> = LazyLock::new(|| common::fixture("features"));
 static VERSIONS: LazyLock<Graph> = LazyLock::new(|| common::fixture("versions"));
 static FEATURE_CHAINS: LazyLock<Graph> = LazyLock::new(|| common::fixture("feature-chains"));
+static KINDS: LazyLock<Graph> = LazyLock::new(|| common::fixture("kinds"));
 
 /// The `orders` rules: five rules for a service with a domain, adapters, entrypoints and a test
 /// harness. `orders` follows them and `orders-broken` breaks each one.
@@ -445,6 +446,72 @@ fn a_transitive_path_through_a_build_dependency_is_a_build_path() {
         [found("r", "domain", "sqlx-core", PathKind::Build)]
     );
     assert_eq!(violations(&rule(r#"["normal"]"#), &FEATURES), []);
+}
+
+#[test]
+fn a_proc_macro_is_reached_by_a_build_edge() {
+    // A proc macro only runs while `app` is built, so `app → pm` is a build path.
+    let rule = |kinds: &str| {
+        format!(
+            r#"
+            [[forbid]]
+            name = "r"
+            from = "app"
+            to = "pm"
+            kinds = {kinds}
+            reason = "r"
+            "#
+        )
+    };
+    assert_eq!(
+        violations(&rule(r#"["build"]"#), &KINDS),
+        [found("r", "app", "pm", PathKind::Build)]
+    );
+    assert_eq!(violations(&rule(r#"["normal"]"#), &KINDS), []);
+}
+
+#[test]
+fn a_proc_macro_members_dependencies_have_their_declared_kinds() {
+    // `macros` is built for the host, but its own dependencies are still normal, build and dev
+    // dependencies of it.
+    let toml = r#"
+        [[forbid]]
+        name = "r"
+        from = "macros"
+        to = ["bdep", "devdep", "helper", "pmdep"]
+        reach = "transitive"
+        reason = "r"
+    "#;
+    assert_eq!(
+        violations(toml, &KINDS),
+        [
+            found("r", "macros", "bdep", PathKind::Build),
+            found("r", "macros", "devdep", PathKind::Dev),
+            found("r", "macros", "helper", PathKind::Normal),
+            found("r", "macros", "pmdep", PathKind::Normal),
+        ]
+    );
+}
+
+#[test]
+fn a_proc_macro_members_optional_hops_show_the_features_turning_them_on() {
+    let toml = r#"
+        [[forbid]]
+        name = "r"
+        from = "macros"
+        to = "tls-impl"
+        reach = "transitive"
+        reason = "Because."
+    "#;
+    insta::assert_snapshot!(report(toml, &KINDS), @"
+    error[r]: macros depends on tls-impl
+      macros → outer → inner → tls-impl
+      tls-impl is optional in inner, turned on by:
+        macros → outer[tls] → inner[tls] → tls-impl
+      reason: Because.
+
+    1 violation of 1 rule
+    ");
 }
 
 #[test]

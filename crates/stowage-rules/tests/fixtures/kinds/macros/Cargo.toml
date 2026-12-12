@@ -1,0 +1,19 @@
+[package]
+name = "macros"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+proc-macro = true
+
+[dependencies]
+helper = { path = "../../external/helper" }
+outer = { path = "../../external/outer", features = ["tls"] }
+pm = { path = "../../external/pm" }
+
+[build-dependencies]
+bdep = { path = "../../external/bdep" }
+
+[dev-dependencies]
+devdep = { path = "../../external/devdep" }

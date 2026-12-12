@@ -26,6 +26,31 @@ name = "helper"
 version = "0.1.0"
 
 [[package]]
+name = "inner"
+version = "0.1.0"
+dependencies = [
+ "tls-impl",
+]
+
+[[package]]
+name = "macros"
+version = "0.1.0"
+dependencies = [
+ "bdep",
+ "devdep",
+ "helper",
+ "outer",
+ "pm",
+]
+
+[[package]]
+name = "outer"
+version = "0.1.0"
+dependencies = [
+ "inner",
+]
+
+[[package]]
 name = "pm"
 version = "0.1.0"
 dependencies = [
@@ -34,6 +59,10 @@ dependencies = [
 
 [[package]]
 name = "pmdep"
+version = "0.1.0"
+
+[[package]]
+name = "tls-impl"
 version = "0.1.0"
 
 [[package]]

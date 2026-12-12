@@ -106,8 +106,8 @@ pub(crate) struct Node {
 pub(crate) enum EdgeKind {
     /// The dependency is linked into the package that depends on it.
     Normal,
-    /// The dependency runs at build time. Every edge between two host packages is a build
-    /// edge, whatever the manifest calls it, because everything on the host runs at build time.
+    /// The dependency runs at build time: it's a build-dependency, or a proc macro depended on by
+    /// a package on the target.
     Build,
     /// The dependency is used only by the source member's tests, examples and benches.
     Dev,
@@ -125,6 +125,8 @@ pub(crate) struct Edge {
 #[derive(Debug)]
 pub(crate) struct Resolution {
     pub(crate) source: PackageId,
+    /// The platform the source member is built for.
+    pub(crate) platform: Platform,
     /// Every node in the resolution, with the named features enabled on it. Not built outside
     /// tests, because copying every feature name of every node, for every member, is a large
     /// part of loading a big workspace.
@@ -157,6 +159,8 @@ type FeatureNode<'g> = (FeatureId<'g>, Platform);
 pub(crate) struct MemberFeatures<'g> {
     graph: &'g Graph,
     member: &'g guppy::PackageId,
+    /// The platform the member is built for.
+    platform: Platform,
     /// Each feature with the features which turn it on, in order. Links from a feature to its own
     /// package are left out, since they don't turn on anything.
     turned_on_by: HashMap<FeatureNode<'g>, Vec<FeatureNode<'g>>>,
@@ -272,6 +276,7 @@ impl Graph {
         Some(MemberFeatures {
             graph: self,
             member,
+            platform: member_platform(&metadata),
             turned_on_by: turned_on_by(
                 member,
                 cargo_set.target_features(),
@@ -316,7 +321,7 @@ impl MemberFeatures<'_> {
     /// Not one of its `dep:` features, as a named feature turns each of those on, and says more.
     fn is_member_root(&self, (feature, platform): FeatureNode<'_>) -> bool {
         feature.package_id() == self.member
-            && platform == Platform::Target
+            && platform == self.platform
             && !feature.is_optional_dependency()
     }
 
@@ -456,22 +461,22 @@ fn resolve(
         );
     }
     for link in cargo_set.proc_macro_links() {
-        add(
-            &link,
-            Platform::Target,
-            Platform::Host,
-            normal_or_dev(&link),
-        );
+        let kind = match normal_or_dev(&link) {
+            EdgeKind::Dev => EdgeKind::Dev,
+            EdgeKind::Normal | EdgeKind::Build => EdgeKind::Build,
+        };
+        add(&link, Platform::Target, Platform::Host, kind);
     }
     for link in cargo_set.build_dep_links() {
         add(&link, Platform::Target, Platform::Host, EdgeKind::Build);
     }
     for link in cargo_set.host_links() {
-        add(&link, Platform::Host, Platform::Host, EdgeKind::Build);
+        add(&link, Platform::Host, Platform::Host, declared_kind(&link));
     }
 
     Ok(Resolution {
         source: ids[member.id()],
+        platform: member_platform(member),
         #[cfg(test)]
         features: features(&cargo_set, node),
         edges,
@@ -537,7 +542,7 @@ fn turned_on_by<'g>(
         if build {
             links.push(((from, Platform::Target), (to, Platform::Host)));
         }
-        if normal || build {
+        if normal || build || dev {
             links.push(((from, Platform::Host), (to, Platform::Host)));
         }
     }
@@ -556,14 +561,17 @@ fn turned_on_by<'g>(
 }
 
 /// Whether the dependency of `link` is optional in every declaration for the kind of `edge`, on
-/// every platform. Every edge between two host packages is a build edge, but the dependencies of a
-/// package on the host are its normal and build-dependencies.
+/// every platform. A package on the host builds both its normal and build-dependencies there, and
+/// a build edge into a proc macro can come from a normal declaration.
 fn is_optional(link: &PackageLink<'_>, edge: Edge) -> bool {
     let requirements: &[DependencyReq<'_>] = match (edge.from.platform, edge.kind) {
+        (_, EdgeKind::Dev) => &[link.dev()],
         (Platform::Host, _) => &[link.normal(), link.build()],
         (Platform::Target, EdgeKind::Normal) => &[link.normal()],
+        (Platform::Target, EdgeKind::Build) if link.to().is_proc_macro() => {
+            &[link.normal(), link.build()]
+        }
         (Platform::Target, EdgeKind::Build) => &[link.build()],
-        (Platform::Target, EdgeKind::Dev) => &[link.dev()],
     };
     let mut present = requirements
         .iter()
@@ -588,6 +596,29 @@ fn features<'g>(
         }
     }
     features
+}
+
+/// The platform a workspace member is built for: the host for a proc macro, as by Cargo, and the
+/// target for anything else.
+fn member_platform(member: &PackageMetadata<'_>) -> Platform {
+    if member.is_proc_macro() {
+        Platform::Host
+    } else {
+        Platform::Target
+    }
+}
+
+/// The kind of a link followed by `CargoSet` from a package on the host platform, as it's
+/// declared. It is dev only when it comes from the source member, because a dependency's
+/// dev-dependencies are never built.
+fn declared_kind(link: &PackageLink<'_>) -> EdgeKind {
+    if link.normal().is_present() {
+        EdgeKind::Normal
+    } else if link.build().is_present() {
+        EdgeKind::Build
+    } else {
+        EdgeKind::Dev
+    }
 }
 
 /// The kind of a link followed by `CargoSet` from a package on the target platform. It is dev only when it comes from

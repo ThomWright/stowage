@@ -108,7 +108,7 @@ fn host_and_target_are_resolved_separately() {
             "domain@target -> dual@target (normal)",
             "domain@target -> serde@target (normal)",
             "domain@target -> shared@target (normal)",
-            "dual@host -> sqlx-core@host (build)",
+            "dual@host -> sqlx-core@host (normal)",
         ])
     );
 }
@@ -117,17 +117,37 @@ fn host_and_target_are_resolved_separately() {
 fn each_dependency_kind_resolves_to_the_expected_edges() {
     let graph = fixture("kinds");
 
-    // `helper`'s own dev-dependency is never built for `app`, so it's absent. Edges out of the
-    // proc macro run on the host, so they're build edges.
+    // `helper`'s own dev-dependency is never built for `app`, so it's absent. The proc macro only
+    // runs while `app` is built, so the edge into it is a build edge.
     assert_eq!(
         edges(&graph, "app"),
         set(&[
             "app@target -> bdep@host (build)",
             "app@target -> devdep@target (dev)",
             "app@target -> helper@target (normal)",
-            "app@target -> pm@host (normal)",
+            "app@target -> pm@host (build)",
             "app@target -> winonly@target (normal)",
-            "pm@host -> pmdep@host (build)",
+            "pm@host -> pmdep@host (normal)",
+        ])
+    );
+}
+
+#[test]
+fn a_proc_macro_member_is_built_for_the_host_with_its_declared_kinds() {
+    let graph = fixture("kinds");
+
+    // From `macros` itself, its dependencies keep the kinds they're declared with.
+    assert_eq!(
+        edges(&graph, "macros"),
+        set(&[
+            "inner@host -> tls-impl@host (normal)",
+            "macros@host -> bdep@host (build)",
+            "macros@host -> devdep@host (dev)",
+            "macros@host -> helper@host (normal)",
+            "macros@host -> outer@host (normal)",
+            "macros@host -> pm@host (normal)",
+            "outer@host -> inner@host (normal)",
+            "pm@host -> pmdep@host (normal)",
         ])
     );
 }

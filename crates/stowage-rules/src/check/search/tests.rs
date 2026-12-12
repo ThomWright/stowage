@@ -62,6 +62,7 @@ fn dev(from: Node, to: Node) -> Edge {
 fn resolution(edges: impl IntoIterator<Item = Edge>) -> Resolution {
     Resolution {
         source: id(SOURCE),
+        platform: Platform::Target,
         // The search doesn't read features.
         features: BTreeMap::new(),
         edges: edges.into_iter().collect(),
@@ -190,8 +191,8 @@ mod examples {
         );
     }
 
-    /// The kind of a path is the kind of its least serious edge, and edges between host packages
-    /// are build edges, as described on [`Path`] and
+    /// The kind of a path is the kind of its least serious edge, as described on [`Path`], and
+    /// edges into a proc macro are build edges, as described on
     /// [`EdgeKind::Build`](crate::graph::EdgeKind::Build).
     #[test]
     fn each_path_has_the_kind_of_its_least_serious_edge() {
@@ -205,15 +206,15 @@ mod examples {
                 PathKind::Normal,
             ),
             (
-                "a normal edge into a proc macro",
-                vec![normal(on_target(S), on_host(T))],
-                PathKind::Normal,
+                "an edge into a proc macro",
+                vec![build(on_target(S), on_host(T))],
+                PathKind::Build,
             ),
             (
-                "out of a proc macro",
+                "normal edges after a proc macro",
                 vec![
-                    normal(on_target(S), on_host(A)),
-                    build(on_host(A), on_host(T)),
+                    build(on_target(S), on_host(A)),
+                    normal(on_host(A), on_host(T)),
                 ],
                 PathKind::Build,
             ),
@@ -589,23 +590,23 @@ mod properties {
         Normal,
         /// A dev-dependency, which only the source crate has.
         Dev,
-        /// A build dependency, which runs on the host.
+        /// A build dependency, or a normal dependency on a proc macro, which runs on the host.
         Build,
-        /// A normal dependency on a proc macro, which runs on the host.
-        NormalProcMacro,
         /// A dev-dependency on a proc macro, which only the source crate has.
         DevProcMacro,
-        /// Any dependency of a package on the host, which is a build edge.
-        OnHost,
+        /// A normal dependency of a package on the host.
+        NormalOnHost,
+        /// A build dependency of a package on the host.
+        BuildOnHost,
     }
 
     const SHAPES: [Shape; 6] = [
         Shape::Normal,
         Shape::Dev,
         Shape::Build,
-        Shape::NormalProcMacro,
         Shape::DevProcMacro,
-        Shape::OnHost,
+        Shape::NormalOnHost,
+        Shape::BuildOnHost,
     ];
 
     /// An edge of `shape` from package `from` to package `to`, or `None` if Cargo can't produce
@@ -616,9 +617,9 @@ mod properties {
             Shape::Normal => normal(on_target(from), on_target(to)),
             Shape::Dev => dev(on_target(SOURCE), on_target(to)),
             Shape::Build => build(on_target(from), on_host(to)),
-            Shape::NormalProcMacro => normal(on_target(from), on_host(to)),
             Shape::DevProcMacro => dev(on_target(SOURCE), on_host(to)),
-            Shape::OnHost => build(on_host(from), on_host(to)),
+            Shape::NormalOnHost => normal(on_host(from), on_host(to)),
+            Shape::BuildOnHost => build(on_host(from), on_host(to)),
         };
         let well_formed = edge.from != edge.to && edge.to != on_host(SOURCE);
         well_formed.then_some(edge)
