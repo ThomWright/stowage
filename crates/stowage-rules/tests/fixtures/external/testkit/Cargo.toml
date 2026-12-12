@@ -1,0 +1,11 @@
+[package]
+name = "testkit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+mock-impl = { path = "../mock-impl", optional = true }
+
+[features]
+mock = ["dep:mock-impl"]

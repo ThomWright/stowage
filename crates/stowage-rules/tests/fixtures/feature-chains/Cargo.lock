@@ -10,8 +10,11 @@ dependencies = [
  "compress",
  "log-shim",
  "metrics",
+ "mixed",
  "outer",
  "renamer",
+ "testkit",
+ "two-ways",
 ]
 
 [[package]]
@@ -72,6 +75,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "mixed"
+version = "0.1.0"
+dependencies = [
+ "mixed-impl",
+]
+
+[[package]]
+name = "mixed-impl"
+version = "0.1.0"
+
+[[package]]
+name = "mock-impl"
+version = "0.1.0"
+
+[[package]]
 name = "outer"
 version = "0.1.0"
 dependencies = [
@@ -90,7 +108,25 @@ name = "simd-impl"
 version = "0.1.0"
 
 [[package]]
+name = "testkit"
+version = "0.1.0"
+dependencies = [
+ "mock-impl",
+]
+
+[[package]]
 name = "tls-impl"
+version = "0.1.0"
+
+[[package]]
+name = "two-ways"
+version = "0.1.0"
+dependencies = [
+ "two-ways-impl",
+]
+
+[[package]]
+name = "two-ways-impl"
 version = "0.1.0"
 
 [[package]]

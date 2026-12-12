@@ -1,0 +1,12 @@
+[package]
+name = "two-ways"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+two-ways-impl = { path = "../two-ways-impl", optional = true }
+
+[features]
+a = ["dep:two-ways-impl"]
+b = ["dep:two-ways-impl"]

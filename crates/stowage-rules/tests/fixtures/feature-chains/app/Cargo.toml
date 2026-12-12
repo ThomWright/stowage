@@ -11,3 +11,11 @@ log-shim = { path = "../../external/log-shim" }
 metrics = { path = "../../external/metrics" }
 renamer = { path = "../../external/renamer" }
 compress = { path = "../../external/compress", features = ["zstd"] }
+two-ways = { path = "../../external/two-ways", features = ["a"] }
+mixed = { path = "../../external/mixed" }
+
+[build-dependencies]
+two-ways = { path = "../../external/two-ways", features = ["b"] }
+
+[dev-dependencies]
+testkit = { path = "../../external/testkit", features = ["mock"] }

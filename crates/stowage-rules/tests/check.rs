@@ -449,6 +449,86 @@ fn a_transitive_path_through_a_build_dependency_is_a_build_path() {
 }
 
 #[test]
+fn chains_of_features_follow_the_kind_of_the_path() {
+    // `app` turns on `two-ways`'s `a` as a normal dependency, and its `b` as a build dependency.
+    // A dependency's dev-dependencies are never built, so `log-shim`'s don't turn on
+    // `common`'s `extra`.
+    let toml = r#"
+        [[forbid]]
+        name = "normal"
+        from = "app"
+        to = ["two-ways-impl", "common-extra"]
+        reach = "transitive"
+        kinds = ["normal"]
+        reason = "Because."
+
+        [[forbid]]
+        name = "build"
+        from = "app"
+        to = "two-ways-impl"
+        reach = "transitive"
+        kinds = ["build"]
+        reason = "Because."
+
+        [[forbid]]
+        name = "dev"
+        from = "app"
+        to = "mock-impl"
+        reach = "transitive"
+        reason = "Because."
+    "#;
+    insta::assert_snapshot!(report(toml, &FEATURE_CHAINS), @"
+    error[normal]: app depends on common-extra
+      e.g. app → log-shim → common → common-extra
+      common-extra is optional in common, turned on by:
+        app → metrics → common[extra] → common-extra
+      brought in by:
+      - app via log-shim, metrics
+      reason: Because.
+
+    error[normal]: app depends on two-ways-impl
+      app → two-ways → two-ways-impl
+      two-ways-impl is optional in two-ways, turned on by:
+        app → two-ways[a] → two-ways-impl
+      reason: Because.
+
+    error[build]: app depends on two-ways-impl
+      app → two-ways (build) → two-ways-impl
+      two-ways-impl is optional in two-ways, turned on by:
+        app → two-ways[b] → two-ways-impl
+      reason: Because.
+
+    error[dev]: app depends on mock-impl
+      app → testkit (dev) → mock-impl
+      mock-impl is optional in testkit, turned on by:
+        app → testkit[mock] → mock-impl
+      reason: Because.
+
+    4 violations of 3 rules
+    ");
+}
+
+#[test]
+fn a_dependency_required_by_any_declaration_isnt_optional() {
+    // `mixed` declares `mixed-impl` as optional, and as required on Unix.
+    let toml = r#"
+        [[forbid]]
+        name = "r"
+        from = "app"
+        to = "mixed-impl"
+        reach = "transitive"
+        reason = "Because."
+    "#;
+    insta::assert_snapshot!(report(toml, &FEATURE_CHAINS), @"
+    error[r]: app depends on mixed-impl
+      app → mixed → mixed-impl
+      reason: Because.
+
+    1 violation of 1 rule
+    ");
+}
+
+#[test]
 fn a_proc_macro_is_reached_by_a_build_edge() {
     // A proc macro only runs while `app` is built, so `app → pm` is a build path.
     let rule = |kinds: &str| {

@@ -248,11 +248,21 @@ fn cargo_tree(fixture_name: &str, member: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// Compares against `cargo tree` for every member of every fixture that has no dependencies on
-/// bin-only crates (which `cargo tree` lists but Cargo ignores).
+/// Every fixture with no dependencies on bin-only crates, which `cargo tree` lists but Cargo
+/// ignores.
+const FIXTURES: [&str; 6] = [
+    "feature-chains",
+    "features",
+    "kinds",
+    "orders",
+    "orders-broken",
+    "versions",
+];
+
+/// Compares against `cargo tree` for every member of every fixture in [`FIXTURES`].
 #[test]
 fn resolution_matches_cargo_tree() {
-    for fixture_name in ["features", "kinds", "orders", "orders-broken", "versions"] {
+    for fixture_name in FIXTURES {
         let graph = fixture(fixture_name);
         for resolution in graph.resolutions() {
             let member = &graph.package(resolution.source).name;
@@ -273,6 +283,28 @@ fn resolution_matches_cargo_tree() {
                 cargo_tree(fixture_name, member),
                 "{fixture_name}: {member}"
             );
+        }
+    }
+}
+
+#[test]
+fn every_optional_dependency_is_turned_on_by_a_chain_of_features() {
+    for fixture_name in FIXTURES {
+        let graph = fixture(fixture_name);
+        for resolution in graph.resolutions() {
+            let features = graph
+                .member_features(resolution.source)
+                .expect("features resolve");
+            for &edge in &resolution.edges {
+                if graph.is_optional(edge) {
+                    assert!(
+                        features.chain(edge).is_some(),
+                        "{fixture_name}: {} → {}",
+                        graph.package(edge.from.package).name,
+                        graph.package(edge.to.package).name,
+                    );
+                }
+            }
         }
     }
 }
