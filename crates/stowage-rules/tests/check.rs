@@ -670,7 +670,7 @@ fn the_report_shows_each_violation_with_its_path_and_reason() {
     error[domain-does-not-serialise]: orders-domain depends on serde (serialisation)
       orders-domain → serde
       orders-domain's optional dependency on serde is turned on by:
-        orders-domain[serde] → serde (all of a member's own features are on)
+        orders-domain[serde] → serde (orders-domain is checked with all of its features on)
       reason: A serialised form is a contract owned by another crate.
 
     5 violations of 5 rules
@@ -851,7 +851,7 @@ fn a_block_labels_build_dependencies() {
     error[no-sql]: 3 members depend on sqlx-core (sql)
       e.g. shared → sqlx-core
       shared's optional dependency on sqlx-core is turned on by:
-        shared[sqlx] → sqlx-core (all of a member's own features are on)
+        shared[sqlx] → sqlx-core (shared is checked with all of its features on)
       brought in by:
       - domain via dual (build)
       - shared

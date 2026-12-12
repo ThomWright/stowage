@@ -47,8 +47,8 @@ use search::{path_kind, search, steps, ways_in};
 ///   reason: Storage belongs in one crate.
 /// ```
 ///
-/// A chain starting at one of the source's own features ends with "(all of a member's own features
-/// are on)", since every feature of the source is.
+/// A chain starting at one of the source's own features ends by saying that the source is checked
+/// with all of its features on.
 ///
 /// A block with one violation names its source in the header instead. If it also has only one
 /// way in, its path already shows that way in, so the list is left out.
@@ -356,12 +356,11 @@ impl Report {
         }
         f.write_str(&dependency)?;
         // The chain starts at the source, so features of its first crate are the source's own.
-        if optional
-            .chain
-            .first()
-            .is_some_and(|(_, features)| !features.is_empty())
+        if let Some((source, features)) = optional.chain.first()
+            && !features.is_empty()
         {
-            f.write_str(" (all of a member's own features are on)")?;
+            let source = self.crate_name(&source.name, &source.version);
+            write!(f, " ({source} is checked with all of its features on)")?;
         }
         Ok(())
     }

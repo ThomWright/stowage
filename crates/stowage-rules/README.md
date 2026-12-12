@@ -172,7 +172,7 @@ error[domain-is-independent-of-sql]: orders-domain depends on sqlx-core
   reason: Keeping storage out of the domain means its logic can be tested without a database.
 ```
 
-Here `orders-domain` uses `db-pool`'s default features, `db-pool`'s `default` feature turns on its `postgres` feature, and `postgres` turns on the optional dependency on `sqlx-core`. A chain starting at one of the member's own features ends with "(all of a member's own features are on)", as described above.
+Here `orders-domain` uses `db-pool`'s default features, `db-pool`'s `default` feature turns on its `postgres` feature, and `postgres` turns on the optional dependency on `sqlx-core`. A chain starting at one of the member's own features says so, as in `orders-domain[serde] → serde (orders-domain is checked with all of its features on)`.
 
 ## Large workspaces
 
