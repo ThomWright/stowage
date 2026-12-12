@@ -168,17 +168,8 @@ impl Graph {
             .collect();
         let packages = metadata.iter().map(Package::new).collect();
 
-        let mut options = CargoOptions::new();
-        options
-            .set_resolver(CargoResolverVersion::V2)
-            .set_include_dev(true)
-            // `Any` is the union of all platforms. `Always`, their intersection, would drop every
-            // `cfg(...)` dependency.
-            .set_host_platform(PlatformSpec::Any)
-            .set_target_platform(PlatformSpec::Any);
-
         let members: Vec<PackageMetadata<'_>> = graph.workspace().iter().collect();
-        let resolutions = resolve_all(graph, &members, &ids, &options)?;
+        let resolutions = resolve_all(graph, &members, &ids, &cargo_options())?;
 
         Ok(Self {
             workspace_root: graph.workspace().root().as_std_path().to_owned(),
@@ -224,6 +215,19 @@ impl From<BuildPlatform> for Platform {
             BuildPlatform::Host => Self::Host,
         }
     }
+}
+
+/// The options for resolving a member as described on [`Graph`].
+fn cargo_options() -> CargoOptions<'static> {
+    let mut options = CargoOptions::new();
+    options
+        .set_resolver(CargoResolverVersion::V2)
+        .set_include_dev(true)
+        // `Any` is the union of all platforms. `Always`, their intersection, would drop every
+        // `cfg(...)` dependency.
+        .set_host_platform(PlatformSpec::Any)
+        .set_target_platform(PlatformSpec::Any);
+    options
 }
 
 /// Resolves each of `members` in parallel, and returns their resolutions in the order of
