@@ -176,7 +176,7 @@ Here `orders-domain` uses `db-pool`'s default features, `db-pool`'s `default` fe
 
 ## Large workspaces
 
-Stowage works out what each member builds, so loading a workspace takes longer the more members it has. Tests build in the dev profile, which doesn't optimise, and loading is several times slower there than in release. For example, on a laptop with 2 cores, a workspace with 566 members loads in 10 seconds.
+Loading a workspace takes longer the more members it has. Tests build in the dev profile, which doesn't optimise, and loading is several times slower there than in release. For example, measured on a laptop with 2 cores, a workspace with 566 members loaded in 10 seconds.
 
 To speed it up, optimise Stowage and the crates it spends most of its time in, in the workspace's root `Cargo.toml`:
 
