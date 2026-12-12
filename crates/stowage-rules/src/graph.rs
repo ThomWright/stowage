@@ -139,7 +139,8 @@ pub(crate) struct Resolution {
 /// each turned on by the one before it, from the member to the optional dependency.
 ///
 /// The chain starts at one of the member's own features, all of which are on, or at the member
-/// itself, by a dependency declaration with features or default features.
+/// itself, where one of its dependency declarations turns on features of the dependency, including
+/// its default features.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FeatureChain {
     /// Each package on the chain in order, starting with the member and ending with the package
@@ -161,8 +162,7 @@ pub(crate) struct MemberFeatures<'g> {
     member: &'g guppy::PackageId,
     /// The platform the member is built for.
     platform: Platform,
-    /// Each feature with the features which turn it on, in order. Links from a feature to its own
-    /// package are left out, since they don't turn on anything.
+    /// Each feature with the features which turn it on, as described on [`turned_on_by`].
     turned_on_by: HashMap<FeatureNode<'g>, Vec<FeatureNode<'g>>>,
 }
 
@@ -240,8 +240,7 @@ impl Graph {
         &self.resolutions
     }
 
-    /// Whether the dependency of `edge` is optional: whether every declaration of it for the kind
-    /// of `edge` is optional, on every platform.
+    /// Whether the dependency of `edge` is optional, as described on [`is_optional`].
     pub(crate) fn is_optional(&self, edge: Edge) -> bool {
         self.optional_link(edge).is_some()
     }
@@ -288,8 +287,9 @@ impl Graph {
 
 impl MemberFeatures<'_> {
     /// The shortest chain of features turning on the dependency of `edge`, if it's
-    /// [optional](Graph::is_optional). `None` if it isn't optional, or no chain turns it on, which
-    /// doesn't happen in a resolution.
+    /// [optional](Graph::is_optional). `edge` must be in the member's resolution. `None` if it
+    /// isn't optional, or no chain turns it on, which doesn't happen for an edge in the member's
+    /// resolution.
     pub(crate) fn chain(&self, edge: Edge) -> Option<FeatureChain> {
         let link = self.graph.optional_link(edge)?;
         let start = (
@@ -483,8 +483,10 @@ fn resolve(
     })
 }
 
-/// Each feature in a member's resolution with the features which turn it on, in order, from the
-/// features on the target and on the host.
+/// Each feature in a member's resolution with the features which turn it on, from the features on
+/// the target and on the host. Each list is sorted, so a search picks the same chain of equally
+/// short ones every time. A link from a package to its own base feature is left out, as it turns
+/// nothing on.
 ///
 /// A feature on the target turns on one on the host only through a build-dependency, or a
 /// dependency on a proc macro.

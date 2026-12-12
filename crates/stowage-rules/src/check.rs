@@ -82,7 +82,7 @@ pub struct Violation {
 /// A hop on the path of a [`Violation`] to an optional dependency, with the features turning it on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct OptionalHop {
-    /// The index of the hop in the path.
+    /// The index in the violation's `path` of the hop to the optional dependency.
     index: usize,
     /// Each crate on the chain of features turning the dependency on, from the source, with its
     /// features on the chain, as described on [`FeatureChain`].
@@ -429,8 +429,8 @@ pub(crate) fn check(
     }
 }
 
-/// Adds the optional hops of each violation shown as a block's example. `paths` has the source
-/// package and the edges of the path of each violation.
+/// Adds the optional hops of each violation shown as a block's example. `paths[i]` is the source
+/// package and the edges of the path of `violations[i]`.
 ///
 /// Only examples get them, because finding them means resolving the source's features again,
 /// which for every source of a big workspace takes seconds.
@@ -468,7 +468,7 @@ fn add_optional_hops(
 }
 
 /// The violations of a rule, from each of its source members, ordered by source, then target. Each
-/// is with its source package and the edges of its path.
+/// comes with its source package and the edges of its path.
 fn violations(
     groups: &Groups,
     rule: &Rule,

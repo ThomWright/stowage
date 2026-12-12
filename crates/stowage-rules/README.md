@@ -162,7 +162,7 @@ So a feature turned on by a different member isn't on. For example, if `orders-a
 
 That's what `cargo tree -p <member> --all-features -e normal,build,dev --target all` shows, except for dependencies on crates without a lib target, which Cargo ignores. Features are resolved as Cargo's resolver 2 does, so a workspace on resolver 1, such as a virtual workspace without `resolver = "2"`, may see differences.
 
-When a path takes an optional dependency, the report shows the features turning it on, starting from the member. Each crate's features are in brackets, and each arrow means "turns on":
+When a path has a hop to an optional dependency, the report shows the features turning it on, starting from the member. Each crate's features are in brackets, and each arrow means "turns on":
 
 ```text
 error[domain-is-independent-of-sql]: orders-domain depends on sqlx-core
