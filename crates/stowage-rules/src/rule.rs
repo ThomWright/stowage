@@ -13,7 +13,7 @@ use serde::{Deserialize, Deserializer};
 use crate::config::{ConfigError, GroupId};
 use crate::de::{self, Expected};
 use crate::graph::Package;
-use crate::group::{self, Group, GroupDef, is_valid_name};
+use crate::group::{self, Group, GroupDef, Groups, is_valid_name};
 
 /// A rule as written in a `[[forbid]]` table.
 ///
@@ -316,6 +316,28 @@ impl Selector {
                     }
                 }
             }
+        }
+    }
+
+    /// Whether `package` is one of the crates selected.
+    pub(crate) fn selects(&self, groups: &Groups, package: &Package) -> bool {
+        match self {
+            Self::Groups(names) => names
+                .iter()
+                .any(|name| groups.get(name).is_some_and(|group| group.matches(package))),
+            Self::Inline(group) => group.matches(package),
+        }
+    }
+
+    /// The first of the named groups containing `package`, if the selector refers to named
+    /// groups.
+    pub(crate) fn target_group(&self, groups: &Groups, package: &Package) -> Option<&str> {
+        match self {
+            Self::Groups(names) => names
+                .iter()
+                .find(|name| groups.get(name).is_some_and(|group| group.matches(package)))
+                .map(String::as_str),
+            Self::Inline(_) => None,
         }
     }
 }

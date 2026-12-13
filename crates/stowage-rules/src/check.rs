@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::config::ConfigWarning;
-use crate::graph::{Edge, EdgeKind, FeatureChain, Graph, MemberFeatures, Package, PackageId};
+use crate::graph::{Edge, EdgeKind, FeatureChain, Graph, MemberFeatures, PackageId};
 use crate::group::Groups;
-use crate::rule::{PathKind, Rule, Selector};
+use crate::rule::{PathKind, Rule};
 use search::{path_kind, search, steps, ways_in};
 
 /// The result of checking a config against a workspace.
@@ -481,14 +481,14 @@ fn violations(
         .iter()
         // There's a resolution for each workspace member, and only for them, so only members are
         // ever sources.
-        .filter(|resolution| selects(groups, &rule.from, graph.package(resolution.source)))
+        .filter(|resolution| rule.from.selects(groups, graph.package(resolution.source)))
         .collect();
     // Package IDs are ordered by name, then version.
     resolutions.sort_by_key(|resolution| resolution.source);
     let mut violations = Vec::new();
     for resolution in resolutions {
         let source = graph.package(resolution.source);
-        let is_target = |package| selects(groups, &rule.to, graph.package(package));
+        let is_target = |package| rule.to.selects(groups, graph.package(package));
         let steps = steps(resolution, is_target, rule.reach);
         let paths = search(&steps, is_target, &rule.kinds);
         let mut ways_in = ways_in(
@@ -506,7 +506,10 @@ fn violations(
                 source_version: source.version.clone(),
                 target: target_package.name.clone(),
                 target_version: target_package.version.clone(),
-                target_group: target_group(groups, &rule.to, target_package).map(str::to_owned),
+                target_group: rule
+                    .to
+                    .target_group(groups, target_package)
+                    .map(str::to_owned),
                 kind: path.kind,
                 path: path
                     .edges
@@ -565,26 +568,4 @@ fn ambiguous_names(graph: &Graph) -> BTreeSet<String> {
         .filter(|package| !seen.insert(package.name.as_str()))
         .map(|package| package.name.clone())
         .collect()
-}
-
-/// Whether `package` is one of the crates selected by `selector`.
-fn selects(groups: &Groups, selector: &Selector, package: &Package) -> bool {
-    match selector {
-        Selector::Groups(names) => names
-            .iter()
-            .any(|name| groups.get(name).is_some_and(|group| group.matches(package))),
-        Selector::Inline(group) => group.matches(package),
-    }
-}
-
-/// The first of the named groups in `selector` containing `package`, if it refers to named
-/// groups.
-fn target_group<'a>(groups: &Groups, selector: &'a Selector, package: &Package) -> Option<&'a str> {
-    match selector {
-        Selector::Groups(names) => names
-            .iter()
-            .find(|name| groups.get(name).is_some_and(|group| group.matches(package)))
-            .map(String::as_str),
-        Selector::Inline(_) => None,
-    }
 }
