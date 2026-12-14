@@ -1,22 +1,22 @@
 //! Checking a config's rules against a workspace's dependency graph.
 
+mod report;
 mod search;
 #[cfg(test)]
 mod tests;
 
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 
 use crate::config::ConfigWarning;
 use crate::graph::{Edge, EdgeKind, FeatureChain, Graph, MemberFeatures, PackageId};
 use crate::group::Groups;
 use crate::rule::{PathKind, Rule};
+use report::{blocks, example};
 use search::{path_kind, search_rule};
 
 /// The result of checking a config against a workspace.
 ///
-/// Its [`Display`](fmt::Display) form is the report for people to read: the config's warnings,
+/// Its [`Display`](std::fmt::Display) form is the report for people to read: the config's warnings,
 /// then a block for each target of each rule, then a block for each unused exception, then a
 /// count of the violations and unused exceptions. A report with neither shows only its warnings,
 /// and one with no warnings either is empty.
@@ -224,254 +224,6 @@ impl Hop {
     pub fn version(&self) -> &str {
         &self.version
     }
-}
-
-impl fmt::Display for Report {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Blocks are separated by a blank line, with no newline after the last.
-        let mut separator = "";
-        if !self.warnings.is_empty() {
-            for warning in &self.warnings {
-                write!(f, "{separator}warning: {warning}")?;
-                separator = "\n";
-            }
-            separator = "\n\n";
-        }
-        for block in blocks(&self.violations) {
-            f.write_str(separator)?;
-            self.fmt_block(&block, f)?;
-            separator = "\n\n";
-        }
-        for unused in &self.unused_exceptions {
-            write!(
-                f,
-                "{separator}error[{}]: unused exception for {} → {}\n  \
-                 the `allow` entry matches no violation; remove it",
-                unused.rule, unused.source, unused.target,
-            )?;
-            separator = "\n\n";
-        }
-        let mut counts = Vec::new();
-        if !self.violations.is_empty() {
-            let rules: BTreeSet<&str> = self.violations.iter().map(Violation::rule).collect();
-            counts.push(format!(
-                "{} of {}",
-                count(self.violations.len(), "violation"),
-                count(rules.len(), "rule"),
-            ));
-        }
-        if !self.unused_exceptions.is_empty() {
-            counts.push(count(self.unused_exceptions.len(), "unused exception"));
-        }
-        if !counts.is_empty() {
-            write!(f, "{separator}{}", counts.join(", "))?;
-        }
-        Ok(())
-    }
-}
-
-/// `violations` grouped into blocks, as described on [`Report`], each a list of indexes into
-/// `violations`. Blocks are ordered by rule, then by their first source, then by target, and each
-/// block's violations by source.
-fn blocks(violations: &[Violation]) -> Vec<Vec<usize>> {
-    // The violations are ordered by rule, then source, then target, so the blocks are in order of
-    // their first violation.
-    let mut blocks: Vec<Vec<usize>> = Vec::new();
-    let mut indexes = BTreeMap::new();
-    for (index, violation) in violations.iter().enumerate() {
-        let key = (
-            violation.rule.as_str(),
-            violation.target.as_str(),
-            violation.target_version.as_str(),
-        );
-        match indexes.entry(key) {
-            Entry::Vacant(entry) => {
-                entry.insert(blocks.len());
-                blocks.push(vec![index]);
-            }
-            Entry::Occupied(entry) => blocks[*entry.get()].push(index),
-        }
-    }
-    blocks
-}
-
-/// The index of the violation whose path is shown as the example of `block`, a block of
-/// `violations` as made by [`blocks`]: the first of those with the shortest path, which is from the
-/// first source by name. `None` if `block` is empty.
-fn example(violations: &[Violation], block: &[usize]) -> Option<usize> {
-    block
-        .iter()
-        .copied()
-        .min_by_key(|&index| violations[index].path.len())
-}
-
-impl Report {
-    /// Writes a block of violations, as made by [`blocks`], which is never empty.
-    fn fmt_block(&self, block: &[usize], f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Some(example) = example(&self.violations, block) else {
-            return Ok(());
-        };
-        let example = &self.violations[example];
-        let block: Vec<&Violation> = block.iter().map(|&index| &self.violations[index]).collect();
-        let block = block.as_slice();
-        let target = self.crate_name(&example.target, &example.target_version);
-        write!(f, "error[{}]: ", example.rule)?;
-        if let [violation] = block {
-            let source = self.crate_name(&violation.source, &violation.source_version);
-            write!(f, "{source} depends on {target}")?;
-        } else {
-            write!(f, "{} depend on {target}", count(block.len(), "member"))?;
-        }
-        if let Some(group) = &example.target_group {
-            write!(f, " ({group})")?;
-        }
-        let ways_in = ways_in_by_member(block);
-        let several_ways = ways_in.values().map(BTreeMap::len).sum::<usize>() > 1;
-        let show_ways = block.len() > 1 || several_ways;
-        f.write_str(if show_ways { "\n  e.g. " } else { "\n  " })?;
-        f.write_str(&self.crate_name(&example.source, &example.source_version))?;
-        for (index, hop) in example.path.iter().enumerate() {
-            write!(f, " → {}", self.crate_name(&hop.name, &hop.version))?;
-            if example.kind_hop == Some(index) {
-                f.write_str(kind_label(example.kind))?;
-            }
-        }
-        for optional in &example.optional_hops {
-            self.fmt_optional_hop(example, optional, f)?;
-        }
-        if show_ways {
-            f.write_str("\n  brought in by:")?;
-            for (member, dependencies) in ways_in {
-                self.fmt_ways_in(example, member, &dependencies, f)?;
-            }
-        }
-        write!(f, "\n  reason: {}", example.reason)
-    }
-
-    /// Writes one line of a block's ways in: `member`, which depends on each of `dependencies` by
-    /// an edge of the given kind. If one of them is the block's target, the line starts with just
-    /// the member, as in `- lib, and via codec-compat`.
-    fn fmt_ways_in(
-        &self,
-        example: &Violation,
-        member: &Hop,
-        dependencies: &BTreeMap<&Hop, EdgeKind>,
-        f: &mut fmt::Formatter<'_>,
-    ) -> fmt::Result {
-        let is_target =
-            |hop: &Hop| hop.name == example.target && hop.version == example.target_version;
-        write!(
-            f,
-            "\n  - {}",
-            self.crate_name(&member.name, &member.version)
-        )?;
-        let mut via = dependencies
-            .iter()
-            .filter(|(hop, _)| !is_target(hop))
-            .peekable();
-        if let Some((_, kind)) = dependencies.iter().find(|(hop, _)| is_target(hop)) {
-            f.write_str(edge_kind_label(*kind))?;
-            if via.peek().is_some() {
-                f.write_str(", and")?;
-            }
-        }
-        let mut separator = " via ";
-        for (hop, kind) in via {
-            write!(
-                f,
-                "{separator}{}{}",
-                self.crate_name(&hop.name, &hop.version),
-                edge_kind_label(*kind)
-            )?;
-            separator = ", ";
-        }
-        Ok(())
-    }
-
-    /// Writes the features turning on an optional hop of `example`'s path.
-    fn fmt_optional_hop(
-        &self,
-        example: &Violation,
-        optional: &OptionalHop,
-        f: &mut fmt::Formatter<'_>,
-    ) -> fmt::Result {
-        let (from_name, from_version) = match optional.index.checked_sub(1) {
-            Some(previous) => (
-                &example.path[previous].name,
-                &example.path[previous].version,
-            ),
-            None => (&example.source, &example.source_version),
-        };
-        let hop = &example.path[optional.index];
-        let dependency = self.crate_name(&hop.name, &hop.version);
-        write!(
-            f,
-            "\n  {}'s optional dependency on {dependency} is turned on by:\n    ",
-            self.crate_name(from_name, from_version)
-        )?;
-        for (crate_, features) in &optional.chain {
-            f.write_str(&self.crate_name(&crate_.name, &crate_.version))?;
-            if !features.is_empty() {
-                write!(f, "[{}]", features.join(" → "))?;
-            }
-            f.write_str(" → ")?;
-        }
-        f.write_str(&dependency)?;
-        // The chain starts at the source, so features of its first crate are the source's own.
-        if let Some((source, features)) = optional.chain.first()
-            && !features.is_empty()
-        {
-            let source = self.crate_name(&source.name, &source.version);
-            write!(f, " ({source} is checked with all of its features on)")?;
-        }
-        Ok(())
-    }
-
-    /// A crate's name, with its version if the graph has more than one version of it.
-    fn crate_name(&self, name: &str, version: &str) -> String {
-        if self.ambiguous_names.contains(name) {
-            format!("{name}@{version}")
-        } else {
-            name.to_owned()
-        }
-    }
-}
-
-/// The label of a path of `kind`, such as " (dev)". A normal path has none.
-fn kind_label(kind: PathKind) -> &'static str {
-    match kind {
-        PathKind::Normal => "",
-        PathKind::Build => " (build)",
-        PathKind::Dev => " (dev)",
-    }
-}
-
-/// The label after a way in by an edge of `kind`, such as " (build)". A normal edge has none.
-fn edge_kind_label(kind: EdgeKind) -> &'static str {
-    kind_label(path_kind(kind))
-}
-
-/// The ways in of a block's violations, by member, then dependency. Where a member has several
-/// edges to a dependency, the kind is the most serious of them.
-fn ways_in_by_member<'a>(
-    block: &[&'a Violation],
-) -> BTreeMap<&'a Hop, BTreeMap<&'a Hop, EdgeKind>> {
-    let mut by_member: BTreeMap<&Hop, BTreeMap<&Hop, EdgeKind>> = BTreeMap::new();
-    for way in block.iter().flat_map(|violation| &violation.ways_in) {
-        by_member
-            .entry(&way.member)
-            .or_default()
-            .entry(&way.dependency)
-            .and_modify(|kind| *kind = (*kind).min(way.kind))
-            .or_insert(way.kind);
-    }
-    by_member
-}
-
-/// `n` of `noun`, such as "1 rule" or "2 rules".
-fn count(n: usize, noun: &str) -> String {
-    let plural = if n == 1 { "" } else { "s" };
-    format!("{n} {noun}{plural}")
 }
 
 /// Checks every rule, as described on [`crate::Config::check`].
