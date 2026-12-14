@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use serde::Deserialize;
 
-use crate::config::ConfigError;
+use crate::diagnostic::ConfigError;
 use crate::graph::Package;
 use crate::group::{Groups, is_valid_name};
 

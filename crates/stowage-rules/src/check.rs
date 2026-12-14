@@ -7,7 +7,7 @@ mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::config::ConfigWarning;
+use crate::diagnostic::ConfigWarning;
 use crate::graph::{Edge, EdgeKind, FeatureChain, Graph, MemberFeatures, PackageId};
 use crate::group::Groups;
 use crate::rule::{PathKind, Rule};

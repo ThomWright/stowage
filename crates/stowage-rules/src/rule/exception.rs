@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use super::Rule;
 use super::def::AllowDef;
-use crate::config::ConfigError;
+use crate::diagnostic::ConfigError;
 use crate::graph::Package;
 use crate::group::{Groups, normalise};
 

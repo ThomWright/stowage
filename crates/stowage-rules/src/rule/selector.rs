@@ -1,7 +1,7 @@
 //! The crates selected by a rule's `from` or `to`.
 
 use super::SelectorDef;
-use crate::config::{ConfigError, GroupId};
+use crate::diagnostic::{ConfigError, GroupId};
 use crate::graph::Package;
 use crate::group::{Group, Groups};
 

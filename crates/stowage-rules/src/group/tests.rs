@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use super::{GroupDef, Groups};
-use crate::config::{ConfigError, GroupId};
+use crate::diagnostic::{ConfigError, GroupId};
 use crate::graph::Package;
 
 fn parse(toml: &str) -> Groups {

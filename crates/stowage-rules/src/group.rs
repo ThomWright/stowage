@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer};
 use wildmatch::WildMatch;
 
-use crate::config::{ConfigError, GroupId};
 use crate::de::{self, Expected};
+use crate::diagnostic::{ConfigError, GroupId};
 use crate::graph::Package;
 
 /// A group as written, such as `{ name = "*-tests", workspace = true }`: a definition in the
