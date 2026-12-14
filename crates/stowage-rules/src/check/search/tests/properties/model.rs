@@ -55,7 +55,25 @@ impl RuleScenario {
                 violations.entry(end(&path)).or_default().push(path);
             }
         }
-        Model { violations }
+        // A way in is an edge on a violating path to the target, from a workspace member to the
+        // target or to a crate outside the workspace, with the most serious kind of such edges.
+        let is_member = |package| self.scenario.members.contains(&package);
+        let mut ways_in: BTreeMap<PackageId, WaysIn> = BTreeMap::new();
+        for (&target, paths) in &violations {
+            let ways = ways_in.entry(target).or_default();
+            for edge in paths.iter().flatten() {
+                let (from, to) = (edge.from.package, edge.to.package);
+                if is_member(from) && (!is_member(to) || to == target) {
+                    ways.entry((from, to))
+                        .and_modify(|kind| *kind = (*kind).min(edge.kind))
+                        .or_insert(edge.kind);
+                }
+            }
+        }
+        Model {
+            violations,
+            ways_in,
+        }
     }
 
     /// The indexes of the exceptions used: those for a target which is a violation without the
@@ -71,9 +89,11 @@ impl RuleScenario {
     }
 }
 
-/// The violations found by the model: every violating path to each target.
+/// The violations found by the model: every violating path to each target, and the ways in to
+/// each target.
 struct Model {
     violations: BTreeMap<PackageId, Vec<Vec<Edge>>>,
+    ways_in: BTreeMap<PackageId, WaysIn>,
 }
 
 /// How serious a path's kind is, most serious first, then its length: the order a report
@@ -192,6 +212,13 @@ proptest! {
             let best = paths.iter().map(|path| rank(path)).min();
             prop_assert_eq!(Some(rank(&path.edges)), best);
         }
+    }
+
+    /// The search finds exactly the ways in to each target given by the model, so a report
+    /// never lists a member which doesn't bring the target in, or leaves one out.
+    #[test]
+    fn the_ways_in_match_the_model(rule in rule_scenarios()) {
+        prop_assert_eq!(rule.search().ways_in, rule.model(&rule.excepted).ways_in);
     }
 
     /// The search finds exactly the exceptions used, according to the model.
