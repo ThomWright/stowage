@@ -71,7 +71,7 @@ Each `[[forbid]]` table forbids crates in `from` from depending on crates in `to
 | `reason` | Why, shown in the report. | Required |
 | `allow` | [Exceptions](#exceptions): dependencies which aren't violations. | None |
 
-The report shows a block for each rule and forbidden crate. A block with several members, or several ways in, shows an example path and lists the members whose own dependencies bring the crate in: removing those dependencies fixes every violation in the block.
+The report groups violations by rule and forbidden crate. For each, it shows an example path, and lists the members whose own dependencies bring the crate in: removing those dependencies fixes every violation in the group.
 
 Mistakes in `stowage.toml`, such as a misspelt key or an unknown group, fail the test before any rule is checked.
 

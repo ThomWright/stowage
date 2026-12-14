@@ -9,7 +9,7 @@ api ──────────► domain ───────────�
  │               │ └──(build)──────────► dual[sqlx] ──► sqlx-core
  └──────────────────────────────────► shared[sqlx]
 
-┄┄[f]┄┄►  optional, enabled by the depending crate's feature f
+┄┄[f]┄┄►  optional, turned on by the depending crate's feature f
 ```
 
 It covers three things:

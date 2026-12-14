@@ -4,11 +4,11 @@ The `orders` workspace with one deliberate violation of each of the five `orders
 
 | Rule | Violation |
 | --- | --- |
-| Domain is the bottom layer | `orders-domain ──► orders-ids` |
-| Only test harnesses depend on entrypoints | `orders-api ──► orders-worker` |
-| Nothing depends on test harnesses | `orders-worker ──(dev)──► orders-tests` |
-| Domain is independent of infrastructure (transitive) | `orders-domain ──► db-pool ──► sqlx-core` |
-| Domain does not serialise | `orders-domain ┄┄[serde]┄┄► serde` |
+| `domain-is-the-bottom-layer` | `orders-domain ──► orders-ids` |
+| `only-test-harnesses-depend-on-entrypoints` | `orders-api ──► orders-worker` |
+| `nothing-depends-on-test-harnesses` | `orders-worker ──(dev)──► orders-tests` |
+| `domain-is-independent-of-infrastructure` | `orders-domain ──► db-pool ──► sqlx-core` |
+| `domain-does-not-serialise` | `orders-domain ┄┄[serde]┄┄► serde` |
 
 The `serde` dependency is optional, behind `orders-domain`'s own `serde` feature, which nothing turns on. It's still checked, because Stowage turns on all of `orders-domain`'s own features when checking it.
 
