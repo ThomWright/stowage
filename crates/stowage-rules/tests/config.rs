@@ -1395,13 +1395,13 @@ fn messages_name_the_group_or_rule_and_the_problem() {
         &GRAPH,
     )
     .expect_err("config is invalid");
-    insta::assert_snapshot!(invalid.to_string(), @r#"
+    insta::assert_snapshot!(invalid.to_string(), @"
     group `d`: name pattern `x y` contains ` `; patterns may only contain letters, digits, `-`, `_`, `*` and `?`
     group `e`: name pattern is empty
     group `f`: the list of crate names is empty, so it would match nothing
     group `g` has no `name`, `workspace` or `bin`, so it would match every package; for every workspace member, write `{ workspace = true }`
     group name `g h` may only contain letters, digits, `-` and `_`
-    group `h`: `except` is an empty list; remove it to leave nothing out
+    group `h`: `except` is an empty list, so it leaves nothing out; remove it
     group `leave-out`: `except` pattern `sahred` leaves out no workspace member in the group; is it misspelt?
     group `negated`: name pattern `!api` starts with `!`, but a `!` prefix doesn't negate; to leave crates out of a group, use `except`
     group `renamed` matches no workspace member; was a crate renamed?
@@ -1416,7 +1416,7 @@ fn messages_name_the_group_or_rule_and_the_problem() {
     `from` of rule `inline` matches no workspace member; was a crate renamed?
     `to` of rule `inline`: name pattern `sqlx core` contains ` `; patterns may only contain letters, digits, `-`, `_`, `*` and `?`
     `to` of rule `inline`: name pattern `!serde` starts with `!`, but a `!` prefix doesn't negate; to leave crates out of a group, use `except`
-    "#);
+    ");
 
     let unused = r#"
         [groups]

@@ -69,7 +69,7 @@ pub enum ConfigError {
     },
 
     /// A group's `except` is an empty list, so it leaves nothing out.
-    #[error("{group}: `except` is an empty list; remove it to leave nothing out")]
+    #[error("{group}: `except` is an empty list, so it leaves nothing out; remove it")]
     EmptyExceptList {
         /// The group.
         group: GroupId,
