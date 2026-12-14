@@ -99,7 +99,6 @@ type Step = (State, Edge, State);
 /// one.
 ///
 /// - Dev edges are followed only on the first hop.
-/// - Paths go on through targets, so a target hidden behind another is still found.
 /// - A path back to the source crate ends there, so the source can be a target of its own rule.
 ///
 /// It searches (node, path kind) states, so that a node reached by a less serious path is still
@@ -251,8 +250,8 @@ fn ways_in(
         for (_, edge, to) in steps {
             let (from, dependency) = (edge.from.package, edge.to.package);
             let way_in = is_member(from) && (!is_member(dependency) || dependency == target);
-            // The search never steps on from a target, so a step into another target can't lead
-            // to this one.
+            // `leading` holds only states on a forbidden path to this target, so a step into
+            // one of them brings this target in, even through another target.
             if way_in && leading.contains(to) {
                 ways.entry((from, dependency))
                     .and_modify(|kind: &mut EdgeKind| *kind = (*kind).min(edge.kind))

@@ -1,8 +1,5 @@
-//! Checking rules against fixture workspaces, and rendering the report. `orders` follows its
-//! own rules and `orders-broken` breaks each of them; `features` covers which of a source crate's
-//! features and build dependencies are checked; `feature-chains` has optional dependencies turned
-//! on by chains of features; `versions` has two versions of one crate. Each fixture's README has a
-//! diagram.
+//! Checking rules against fixture workspaces, and rendering the report. The fixtures are listed
+//! in `tests/fixtures/README.md`.
 
 #![expect(
     clippy::expect_used,
