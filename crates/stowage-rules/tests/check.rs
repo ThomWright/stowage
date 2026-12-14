@@ -316,8 +316,8 @@ fn except_leaves_crates_out_of_the_targets() {
 #[test]
 fn a_transitive_rule_searches_through_crates_left_out_of_its_targets() {
     // `api` reaches `dual` only through `domain`, which isn't a target. `domain`'s optional
-    // `serde` is off, because `api` doesn't turn it on. `sqlx-core` is behind `shared`, which is
-    // a target, or behind a build dependency.
+    // `serde` is off, because `api` doesn't turn it on. `sqlx-core` is behind `shared`, a
+    // target, so it's reported too.
     let toml = r#"
         [[forbid]]
         name = "r"
@@ -332,7 +332,7 @@ fn a_transitive_rule_searches_through_crates_left_out_of_its_targets() {
             .into_iter()
             .map(|(_, _, target, _, _)| target)
             .collect::<Vec<_>>(),
-        ["dual", "shared"]
+        ["dual", "shared", "sqlx-core"]
     );
 }
 
@@ -752,18 +752,28 @@ const POOL_AND_SQLX: &str = r#"
 "#;
 
 #[test]
-fn a_transitive_rule_searches_through_an_allowed_target() {
-    // Without the entry, the search stops at `db-pool`.
+fn a_transitive_rule_reports_a_target_behind_another() {
     assert_eq!(
         violations(POOL_AND_SQLX, &ORDERS_BROKEN),
-        [found(
-            "domain-is-independent-of-infrastructure",
-            "orders-domain",
-            "db-pool",
-            PathKind::Normal
-        )]
+        [
+            found(
+                "domain-is-independent-of-infrastructure",
+                "orders-domain",
+                "db-pool",
+                PathKind::Normal
+            ),
+            found(
+                "domain-is-independent-of-infrastructure",
+                "orders-domain",
+                "sqlx-core",
+                PathKind::Normal
+            ),
+        ]
     );
+}
 
+#[test]
+fn an_allow_entry_leaves_a_target_behind_its_own() {
     let toml = format!(
         r#"{POOL_AND_SQLX}
     allow = [{{ from = "orders-domain", to = "db-pool", reason = "r" }}]

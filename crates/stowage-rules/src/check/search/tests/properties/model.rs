@@ -15,14 +15,10 @@ use crate::rule::Target;
 struct KnownGaps {
     /// The source is never a target, so it can't be a violation of a rule forbidding it.
     source_is_never_a_target: bool,
-    /// A path stops at the first crate on it forbidden by the rule, with all its exceptions, even
-    /// one reached by a path of a kind the rule doesn't check.
-    stop_at_any_forbidden_crate: bool,
 }
 
 const KNOWN_GAPS: KnownGaps = KnownGaps {
     source_is_never_a_target: true,
-    stop_at_any_forbidden_crate: true,
 };
 
 /// A scenario, plus the targets which have an exception, in the order of their indexes.
@@ -57,30 +53,21 @@ impl RuleScenario {
 
     /// The model's answer for the rule, with the exceptions in `excepted`.
     fn model(&self, excepted: &[PackageId]) -> Model {
-        let forbidden_with = |excepted: &[PackageId], package: PackageId| {
+        let forbidden = |package: PackageId| {
             self.scenario.targets.contains(&package)
                 && !excepted.contains(&package)
                 && !(KNOWN_GAPS.source_is_never_a_target && package == id(SOURCE))
         };
-        let forbidden = |package| forbidden_with(excepted, package);
-        let checked = |path: &[Edge]| {
-            self.scenario.kinds.contains(&kind_of(path))
+        // A path violates the rule if it ends at a forbidden crate, its kind is checked by the
+        // rule, and it's a single edge if the rule is direct.
+        let violates = |path: &[Edge]| {
+            forbidden(end(path))
+                && self.scenario.kinds.contains(&kind_of(path))
                 && (self.scenario.reach == Reach::Transitive || path.len() == 1)
-        };
-        // A path is a candidate if it ends at a forbidden crate and is checked by the rule. It
-        // violates the rule if no shorter part of it, starting at the source, is a candidate:
-        // the shortest such part would violate the rule itself.
-        let candidate = |path: &[Edge]| forbidden(end(path)) && checked(path);
-        let stops = |path: &[Edge]| {
-            if KNOWN_GAPS.stop_at_any_forbidden_crate {
-                forbidden_with(&self.excepted, end(path))
-            } else {
-                candidate(path)
-            }
         };
         let mut violations: BTreeMap<PackageId, Vec<Vec<Edge>>> = BTreeMap::new();
         for path in all_paths(&self.scenario.edges) {
-            if candidate(&path) && (1..path.len()).all(|len| !stops(&path[..len])) {
+            if violates(&path) {
                 violations.entry(end(&path)).or_default().push(path);
             }
         }
@@ -167,6 +154,22 @@ fn all_paths(edges: &BTreeSet<Edge>) -> Vec<Vec<Edge>> {
     paths
 }
 
+impl RuleScenario {
+    /// The targets which are violations, according to the model.
+    fn violations(&self) -> BTreeSet<PackageId> {
+        self.model(&self.excepted).violations.into_keys().collect()
+    }
+
+    fn with_scenario(&self, change: impl FnOnce(&mut Scenario)) -> Self {
+        let mut scenario = self.scenario.clone();
+        change(&mut scenario);
+        RuleScenario {
+            scenario,
+            excepted: self.excepted.clone(),
+        }
+    }
+}
+
 /// Scenarios with exceptions for any of their targets.
 fn rule_scenarios() -> impl Strategy<Value = RuleScenario> {
     scenarios()
@@ -209,5 +212,75 @@ proptest! {
     #[test]
     fn the_used_exceptions_match_the_model(rule in rule_scenarios()) {
         prop_assert_eq!(rule.search().used, rule.used());
+    }
+}
+
+// Properties of the definition itself, checked on the model. Each says how a report changes when
+// a rule or the workspace changes, so that a change never has a surprising effect elsewhere.
+proptest! {
+    /// An exception for a target removes the violation for that target, and no other.
+    #[test]
+    fn an_exception_removes_only_its_own_violation(
+        rule in rule_scenarios(),
+        pick in any::<prop::sample::Index>(),
+    ) {
+        let unexcepted: Vec<_> = rule
+            .scenario
+            .targets
+            .iter()
+            .filter(|target| !rule.excepted.contains(target))
+            .copied()
+            .collect();
+        // Rejecting these cases instead would reject too many for proptest.
+        if unexcepted.is_empty() {
+            return Ok(());
+        }
+        let target = *pick.get(&unexcepted);
+        let mut excepted = rule.excepted.clone();
+        excepted.push(target);
+        let more = RuleScenario { scenario: rule.scenario.clone(), excepted };
+        let mut expected = rule.violations();
+        expected.remove(&target);
+        prop_assert_eq!(more.violations(), expected);
+    }
+
+    /// Removing a dependency never adds a violation.
+    #[test]
+    fn removing_an_edge_never_adds_a_violation(
+        rule in rule_scenarios(),
+        pick in any::<prop::sample::Index>(),
+    ) {
+        let edges: Vec<_> = rule.scenario.edges.iter().copied().collect();
+        if edges.is_empty() {
+            return Ok(());
+        }
+        let fewer = rule.with_scenario(|scenario| {
+            scenario.edges.remove(pick.get(&edges));
+        });
+        prop_assert!(fewer.violations().is_subset(&rule.violations()));
+    }
+
+    /// Forbidding another crate never removes a violation.
+    #[test]
+    fn adding_a_target_never_removes_a_violation(
+        rule in rule_scenarios(),
+        package in 0..MAX_PACKAGES,
+    ) {
+        let more = rule.with_scenario(|scenario| {
+            scenario.targets.insert(id(package));
+        });
+        prop_assert!(rule.violations().is_subset(&more.violations()));
+    }
+
+    /// Checking another kind of path never removes a violation.
+    #[test]
+    fn adding_a_kind_never_removes_a_violation(
+        rule in rule_scenarios(),
+        kind in select(ALL_KINDS.to_vec()),
+    ) {
+        let more = rule.with_scenario(|scenario| {
+            scenario.kinds.insert(kind);
+        });
+        prop_assert!(rule.violations().is_subset(&more.violations()));
     }
 }

@@ -82,7 +82,7 @@ fn reports_of_kinds(
 ) -> BTreeMap<PackageId, Path> {
     let targets: BTreeSet<PackageId> = targets.iter().copied().map(id).collect();
     let is_target = |package| targets.contains(&package);
-    let steps = steps(&resolution(edges.iter().copied()), is_target, reach);
+    let steps = steps(&resolution(edges.iter().copied()), reach);
     search(&steps, is_target, &kinds.iter().copied().collect())
 }
 
@@ -253,18 +253,21 @@ mod examples {
     }
 
     #[test]
-    fn a_path_stops_at_the_first_target() {
+    fn a_target_behind_another_is_reported() {
         let to_t = [normal(on_target(S), on_target(T))];
         let t_to_u = [normal(on_target(T), on_target(U))];
         let edges = [to_t, t_to_u].concat();
         assert_eq!(
             reports(&edges, &[T, U], Reach::Transitive),
-            BTreeMap::from([(id(T), path(PathKind::Normal, &to_t))])
+            BTreeMap::from([
+                (id(T), path(PathKind::Normal, &to_t)),
+                (id(U), path(PathKind::Normal, &edges)),
+            ])
         );
     }
 
     #[test]
-    fn a_target_beyond_another_is_reported_by_a_path_around_it() {
+    fn a_path_through_another_target_is_reported_if_it_is_shortest() {
         let to_t = [normal(on_target(S), on_target(T))];
         let t_to_u = [normal(on_target(T), on_target(U))];
         let around_t = [
@@ -277,7 +280,7 @@ mod examples {
             reports(&edges, &[T, U], Reach::Transitive),
             BTreeMap::from([
                 (id(T), path(PathKind::Normal, &to_t)),
-                (id(U), path(PathKind::Normal, &around_t)),
+                (id(U), path(PathKind::Normal, &[to_t, t_to_u].concat())),
             ])
         );
     }
@@ -366,7 +369,7 @@ mod ways_in {
         let members: BTreeSet<PackageId> =
             [SOURCE].iter().chain(&MEMBERS).copied().map(id).collect();
         let is_target = |package| targets.contains(&package);
-        let steps = steps(&resolution(edges.iter().copied()), is_target, reach);
+        let steps = steps(&resolution(edges.iter().copied()), reach);
         ways_in(
             &steps,
             is_target,
@@ -461,13 +464,18 @@ mod ways_in {
     }
 
     #[test]
-    fn a_path_stops_at_the_first_target() {
-        // `U` is reached only through `T`, so it isn't brought in at all.
+    fn a_target_behind_another_has_the_same_way_in() {
         let edges = [
             normal(on_target(S), on_target(T)),
             normal(on_target(T), on_target(U)),
         ];
-        assert_eq!(ways(&edges, &[T, U]), [way(T, S, T, EdgeKind::Normal)]);
+        assert_eq!(
+            ways(&edges, &[T, U]),
+            [
+                way(T, S, T, EdgeKind::Normal),
+                way(U, S, T, EdgeKind::Normal)
+            ]
+        );
     }
 
     #[test]
@@ -559,11 +567,7 @@ mod properties {
         }
 
         fn steps(&self) -> Vec<Step> {
-            steps(
-                &resolution(self.edges.iter().copied()),
-                |package| self.is_target(package),
-                self.reach,
-            )
+            steps(&resolution(self.edges.iter().copied()), self.reach)
         }
 
         fn search(&self) -> BTreeMap<PackageId, Path> {
@@ -674,8 +678,8 @@ mod properties {
         }
     }
 
-    /// The targets within the search's reach of the source, without passing through
-    /// another target or following a dev edge after the first hop, whatever the kind of path.
+    /// The targets within the search's reach of the source, without following a dev edge
+    /// after the first hop, whatever the kind of path.
     fn reachable_targets(scenario: &Scenario) -> BTreeSet<PackageId> {
         let start = on_target(SOURCE);
         let max_hops = match scenario.reach {
@@ -700,9 +704,8 @@ mod properties {
                     if edge.to.package != id(SOURCE) && scenario.targets.contains(&edge.to.package)
                     {
                         found.insert(edge.to.package);
-                    } else {
-                        next.push(edge.to);
                     }
+                    next.push(edge.to);
                 }
             }
             frontier = next;
@@ -731,23 +734,15 @@ mod properties {
             }
         }
 
-        /// Property 2: only targets are reported, never the source, and a path passes through no
-        /// target before its last node.
+        /// Property 2: only targets are reported, never the source.
         #[test]
-        fn each_path_stops_at_the_first_target(scenario in scenarios()) {
-            for (target, path) in scenario.search() {
+        fn only_targets_are_reported(scenario in scenarios()) {
+            for target in scenario.search().into_keys() {
                 prop_assert_ne!(target, id(SOURCE), "the source is reported as a target");
                 prop_assert!(
                     scenario.targets.contains(&target),
                     "{target:?} is reported, but isn't a target"
                 );
-                let nodes = nodes(&path);
-                for node in &nodes[1..nodes.len() - 1] {
-                    prop_assert!(
-                        !scenario.targets.contains(&node.package),
-                        "{path:?} passes through the target {node:?}"
-                    );
-                }
             }
         }
 

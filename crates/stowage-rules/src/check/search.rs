@@ -35,8 +35,6 @@ pub(super) struct RuleSearch {
 /// Searches the resolution of a source crate for violations of a rule, and for the exceptions
 /// which are used. `target` says what each crate is to the rule, for this source, and
 /// `is_member` whether a crate is a workspace member.
-///
-/// An excepted target isn't a violation, so the search carries on through it.
 pub(super) fn search_rule(
     resolution: &Resolution,
     target: impl Fn(PackageId) -> Target,
@@ -45,7 +43,7 @@ pub(super) fn search_rule(
     kinds: &BTreeSet<PathKind>,
 ) -> RuleSearch {
     let forbidden = |package| target(package) == Target::Forbidden;
-    let steps = steps(resolution, forbidden, reach);
+    let steps = steps(resolution, reach);
     // Excepted targets are reported too, to find the exceptions which are used.
     let paths = search(
         &steps,
@@ -84,19 +82,14 @@ type Step = (State, Edge, State);
 /// one.
 ///
 /// - Dev edges are followed only on the first hop.
-/// - Each path stops at the first target it reaches, so a target's own dependencies aren't
-///   searched.
-/// - The source crate is never a target, even if `is_target` says it is.
+/// - Paths go on through targets, so a target hidden behind another is still found.
+/// - Paths back to the source crate aren't followed, so it's never a target.
 ///
 /// It searches (node, path kind) states, so that a node reached by a less serious path is still
 /// searched through by a more serious one. Each state is searched once, but every step into it is
 /// kept. States are searched in the order they're found, and each node's edges followed in order,
 /// so the first step into each state ends the shortest path to it, of the first edges.
-fn steps(
-    resolution: &Resolution,
-    is_target: impl Fn(PackageId) -> bool,
-    reach: Reach,
-) -> Vec<Step> {
+fn steps(resolution: &Resolution, reach: Reach) -> Vec<Step> {
     let mut dependencies: BTreeMap<Node, Vec<Edge>> = BTreeMap::new();
     // The edges are a sorted set, so each node's edges are in order too.
     for edge in &resolution.edges {
@@ -128,7 +121,7 @@ fn steps(
                 kind.map_or(path_kind(edge.kind), |kind| kind.max(path_kind(edge.kind)));
             let next = (edge.to, Some(next_kind));
             steps.push((state, *edge, next));
-            if !is_target(edge.to.package) && reach == Reach::Transitive && seen.insert(next) {
+            if reach == Reach::Transitive && seen.insert(next) {
                 queue.push_back(next);
             }
         }
