@@ -117,16 +117,19 @@ fn host_and_target_are_resolved_separately() {
 fn each_dependency_kind_resolves_to_the_expected_edges() {
     let graph = fixture("kinds");
 
-    // `helper`'s own dev-dependency is never built for `app`, so it's absent. The proc macro only
-    // runs while `app` is built, so the edge into it is a build edge.
+    // `helper`'s own dev-dependency is never built for `app`, so it's absent. A proc macro only
+    // runs while `app` is built, so the edge into `pm` is a build edge, but `devpm` is only a
+    // dev-dependency, so the edge into it stays a dev edge.
     assert_eq!(
         edges(&graph, "app"),
         set(&[
             "app@target -> bdep@host (build)",
             "app@target -> devdep@target (dev)",
+            "app@target -> devpm@host (dev)",
             "app@target -> helper@target (normal)",
             "app@target -> pm@host (build)",
             "app@target -> winonly@target (normal)",
+            "devpm@host -> pmdep@host (normal)",
             "pm@host -> pmdep@host (normal)",
         ])
     );
@@ -212,7 +215,7 @@ fn packages_describe_membership_and_targets() {
     );
 }
 
-/// The (package, features) pairs reported by `cargo tree` for `member`, using the same settings
+/// The (package, version, features) triples reported by `cargo tree` for `member`, using the same settings
 /// as [`Graph`].
 fn cargo_tree(fixture_name: &str, member: &str) -> BTreeSet<String> {
     let output = Command::new(env!("CARGO"))
@@ -238,12 +241,15 @@ fn cargo_tree(fixture_name: &str, member: &str) -> BTreeSet<String> {
         .lines()
         .filter_map(|line| {
             let (package, features) = line.split_once('|')?;
-            let name = package.split_whitespace().next()?;
+            // `{p}` is the name, then the version with a leading `v`.
+            let mut package = package.split_whitespace();
+            let name = package.next()?;
+            let version = package.next()?.trim_start_matches('v');
             // Packages already printed by cargo tree are marked " (*)".
             let features = features.trim_end_matches(" (*)").trim();
             let mut features: Vec<_> = features.split(',').filter(|f| !f.is_empty()).collect();
             features.sort_unstable();
-            Some(format!("{name} [{}]", features.join(",")))
+            Some(format!("{name} {version} [{}]", features.join(",")))
         })
         .collect()
 }
@@ -272,9 +278,11 @@ fn resolution_matches_cargo_tree() {
                 .iter()
                 .map(|(node, features)| {
                     let features: Vec<_> = features.iter().map(String::as_str).collect();
+                    let package = graph.package(node.package);
                     format!(
-                        "{} [{}]",
-                        graph.package(node.package).name,
+                        "{} {} [{}]",
+                        package.name,
+                        package.version,
                         features.join(",")
                     )
                 })

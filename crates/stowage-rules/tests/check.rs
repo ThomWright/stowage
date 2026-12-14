@@ -358,6 +358,15 @@ fn the_report_includes_the_configs_warnings() {
 }
 
 #[test]
+fn orders_broken_has_the_same_rules_as_orders() {
+    assert_eq!(
+        include_str!("fixtures/orders-broken/stowage.toml"),
+        ORDERS_RULES,
+        "orders-broken should break the `orders` rules, so it needs a copy of them"
+    );
+}
+
+#[test]
 fn violations_carry_the_rules_reason() {
     let config = Config::parse(ORDERS_RULES, &ORDERS_BROKEN).expect("config is valid");
     let report = config.check(&ORDERS_BROKEN);
@@ -367,11 +376,11 @@ fn violations_carry_the_rules_reason() {
         .map(|v| (v.rule(), v.reason()))
         .collect();
     assert_eq!(
-        reasons[0],
-        (
+        reasons.first(),
+        Some(&(
             "domain-is-the-bottom-layer",
             "Every other crate builds on the domain."
-        )
+        ))
     );
 }
 
@@ -546,6 +555,36 @@ fn a_proc_macro_is_reached_by_a_build_edge() {
         [found("r", "app", "pm", PathKind::Build)]
     );
     assert_eq!(violations(&rule(r#"["normal"]"#), &KINDS), []);
+}
+
+#[test]
+fn a_proc_macro_dev_dependency_is_reached_by_a_dev_edge() {
+    // `devpm` is only a dev-dependency of `app`, so it's in `app`'s tests, not its build.
+    let rule = |kinds: &str| {
+        format!(
+            r#"
+            [[forbid]]
+            name = "r"
+            from = "app"
+            to = ["devpm", "pmdep"]
+            reach = "transitive"
+            kinds = {kinds}
+            reason = "r"
+            "#
+        )
+    };
+    assert_eq!(
+        violations(&rule(r#"["dev"]"#), &KINDS),
+        [
+            found("r", "app", "devpm", PathKind::Dev),
+            found("r", "app", "pmdep", PathKind::Dev),
+        ]
+    );
+    // `pmdep` is also reached through the proc macro `pm`, a normal dependency, by a build path.
+    assert_eq!(
+        violations(&rule(r#"["normal", "build"]"#), &KINDS),
+        [found("r", "app", "pmdep", PathKind::Build)]
+    );
 }
 
 #[test]

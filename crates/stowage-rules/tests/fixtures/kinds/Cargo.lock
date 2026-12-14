@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "bdep",
  "devdep",
+ "devpm",
  "helper",
  "pm",
  "winonly",
@@ -20,6 +21,13 @@ version = "0.1.0"
 [[package]]
 name = "devdep"
 version = "0.1.0"
+
+[[package]]
+name = "devpm"
+version = "0.1.0"
+dependencies = [
+ "pmdep",
+]
 
 [[package]]
 name = "helper"

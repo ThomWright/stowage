@@ -13,6 +13,7 @@ bdep = { path = "../../external/bdep" }
 
 [dev-dependencies]
 devdep = { path = "../../external/devdep" }
+devpm = { path = "../../external/devpm" }
 
 [target.'cfg(windows)'.dependencies]
 winonly = { path = "../../external/winonly" }
