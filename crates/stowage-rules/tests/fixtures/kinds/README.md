@@ -3,7 +3,7 @@
 How each kind of dependency edge is resolved, from two members: `app`, and the proc macro `macros`.
 
 ```text
-app ──────────────────► helper ┄┄(dev)┄┄► helper-dev
+app ──────────────────► helper ──(dev)──► helper-dev
  ├────────────────────► pm (proc macro) ──► pmdep
  ├──(build)───────────► bdep
  ├──(dev)─────────────► devdep

@@ -645,8 +645,8 @@ fn declared_kind(link: &PackageLink<'_>) -> EdgeKind {
     }
 }
 
-/// The kind of a link followed by `CargoSet` from a package on the target platform. It is dev only when it comes from
-/// the source member, because a dependency's dev-dependencies are never built.
+/// The kind of a link followed by `CargoSet` from a package on the target platform. It is dev only
+/// when it comes from the source member, because a dependency's dev-dependencies are never built.
 fn normal_or_dev(link: &PackageLink<'_>) -> EdgeKind {
     if link.normal().is_present() {
         EdgeKind::Normal

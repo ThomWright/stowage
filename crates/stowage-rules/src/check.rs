@@ -112,8 +112,8 @@ struct WayIn {
 }
 
 /// An exception which matches none of its rule's violations, such as one for a dependency which
-/// has been removed. Kept exceptions must match a violation, so a removed dependency can't come back
-/// unnoticed.
+/// has been removed. Kept exceptions must match a violation, so a removed dependency can't come
+/// back unnoticed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnusedException {
     rule: String,
@@ -193,8 +193,8 @@ impl Violation {
     }
 
     /// The named group containing the target, if the rule's `to` refers to named groups: the
-    /// first of them containing the target. `None` if the rule names the target's crate directly or by
-    /// an inline group.
+    /// first of them containing the target. `None` if the rule names the target's crate directly
+    /// or by an inline group.
     pub fn target_group(&self) -> Option<&str> {
         self.target_group.as_deref()
     }
@@ -207,9 +207,8 @@ impl Violation {
     }
 
     /// The hops along a shortest path of the violation's [`kind`](Self::kind) from the source to
-    /// the target, in order. The first is one
-    /// of the source's own dependencies, and the last reaches the target, so a direct
-    /// dependency's path is one hop.
+    /// the target, in order. The first is one of the source's own dependencies, and the last
+    /// reaches the target, so a direct dependency's path is one hop.
     pub fn path(&self) -> &[Hop] {
         &self.path
     }

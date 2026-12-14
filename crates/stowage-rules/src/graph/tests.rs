@@ -215,8 +215,8 @@ fn packages_describe_membership_and_targets() {
     );
 }
 
-/// The (package, version, features) triples reported by `cargo tree` for `member`, using the same settings
-/// as [`Graph`].
+/// The (package, version, features) triples reported by `cargo tree` for `member`, using the
+/// same settings as [`Graph`].
 fn cargo_tree(fixture_name: &str, member: &str) -> BTreeSet<String> {
     let output = Command::new(env!("CARGO"))
         .args([
