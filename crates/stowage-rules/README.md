@@ -70,8 +70,6 @@ Each `[[forbid]]` table forbids crates in `from` from depending on crates in `to
 | `kinds` | The [path kinds](#path-kinds) forbidden: `"normal"`, `"build"` and `"dev"`. | All three |
 | `reason` | Why, shown in the report. | Required |
 
-A transitive rule stops at the first forbidden crate on each path, and reports one shortest path to it, of its most serious kind.
-
 The report shows a block for each rule and forbidden crate. A block with several members, or several ways in, shows an example path and lists the members whose own dependencies bring the crate in: removing those dependencies fixes every violation in the block.
 
 ## Choosing crates
