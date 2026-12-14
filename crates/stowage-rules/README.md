@@ -73,11 +73,13 @@ Each `[[forbid]]` table forbids crates in `from` from depending on crates in `to
 
 The report shows a block for each rule and forbidden crate. A block with several members, or several ways in, shows an example path and lists the members whose own dependencies bring the crate in: removing those dependencies fixes every violation in the block.
 
+Mistakes in `stowage.toml`, such as a misspelt key or an unknown group, fail the test before any rule is checked.
+
 ## Choosing crates
 
 `from` and `to` each take a crate name, a list of crate names, an inline group or named groups.
 
-A crate name can use `*` to match any run of characters and `?` to match exactly one. Case, and `-` versus `_`, are ignored, as on crates.io. A dependency renamed in `Cargo.toml`, such as `codec = { package = "serde" }`, is matched by its package name, `serde`, not its key, `codec`.
+A crate name can use `*` to match any run of characters and `?` to match exactly one. Case, and `-` versus `_`, are ignored, as on crates.io.
 
 An inline group is a table of conditions, and selects the packages which meet all of them:
 
@@ -140,9 +142,7 @@ allow = [
 
 `except` in `from` leaves a crate out of a rule altogether, so the rule checks none of its dependencies. `allow` leaves out only the dependency it names.
 
-Each entry must name a crate checked by the rule in `from`, and a crate forbidden by the rule in `to`. Case, and `-` versus `_`, are ignored, as in groups, but `*` and `?` aren't patterns here. An entry matching no violation fails the test, so an exception can't outlive the dependency it was for.
-
-Mistakes in `stowage.toml` fail the test before any rule is checked, such as a misspelt key, an unknown group, a name in `from` which matches no workspace member, or an `except` which leaves out no member. A named group not used by any rule is a warning, which doesn't fail the test.
+An entry matching no violation fails the test, so an exception can't outlive the dependency it was for.
 
 ## Which dependencies are checked
 
@@ -151,10 +151,8 @@ Mistakes in `stowage.toml` fail the test before any rule is checked, such as a m
 | Kind | The path | So the crate |
 | --- | --- | --- |
 | `normal` | has only normal edges | is linked into the source |
-| `build` | has a build edge, and doesn't start with a dev edge | only runs while the source is built |
+| `build` | has a build edge, and doesn't start with a dev edge | only runs while the source is built, as a proc macro does |
 | `dev` | starts with a dev edge | is only in the source's tests, examples and benches |
-
-A proc macro only runs while the source is built, so the edge into it is a build edge, as for a build dependency: `app → serde_derive → syn` is a build path, and a rule with `kinds = ["normal"]` doesn't forbid `serde_derive` or `syn` there. From a proc macro in the workspace, its own dependencies keep the kinds they're declared with. A dependency's own dev-dependencies are never built, so they're ignored. A crate reached by paths of several kinds is reported with the most serious kind in the rule's `kinds`, in the order above.
 
 For example, this rule allows test-only crates only as dev-dependencies:
 
@@ -170,27 +168,11 @@ reason = "Users shouldn't build test-only crates."
 
 ### Features
 
-Stowage checks each member as if it were built on its own:
+Stowage checks each member as if it were built on its own, with all of its own features on. So a feature turned on by a different member isn't on. For example, if `orders-api` turns on the `sqlx` feature of `shared`, but `orders-domain` doesn't, then `shared`'s optional dependency on `sqlx-core` is checked for `orders-api` only.
 
-- All of the member's own features are on.
-- Its dependencies have only the features turned on by the member, directly or through other crates.
-- Dependencies for every platform are included, such as `cfg(windows)` ones, and so are those under a `cfg` which is never true, such as `cfg(any())`.
+When a path has a hop to an optional dependency, the report shows the features turning it on.
 
-So a feature turned on by a different member isn't on. For example, if `orders-api` turns on the `sqlx` feature of `shared`, but `orders-domain` doesn't, then `shared`'s optional dependency on `sqlx-core` is checked for `orders-api` only.
-
-That's what `cargo tree -p <member> --all-features -e normal,build,dev --target all` shows, except for dependencies on crates without a lib target, which Cargo ignores. Features are resolved as Cargo's resolver 2 does, so a workspace on resolver 1, such as a virtual workspace without `resolver = "2"`, may see differences.
-
-When a path has a hop to an optional dependency, the report shows the features turning it on, starting from the member. Each crate's features are in brackets, and each arrow means "turns on":
-
-```text
-error[domain-is-independent-of-sql]: orders-domain depends on sqlx-core
-  orders-domain → db-pool → sqlx-core
-  db-pool's optional dependency on sqlx-core is turned on by:
-    orders-domain → db-pool[default → postgres] → sqlx-core
-  reason: Keeping storage out of the domain means its logic can be tested without a database.
-```
-
-Here `orders-domain` uses `db-pool`'s default features, `db-pool`'s `default` feature turns on its `postgres` feature, and `postgres` turns on the optional dependency on `sqlx-core`. A chain starting at one of the member's own features says so, as in `orders-domain[serde] → serde (orders-domain is checked with all of its features on)`.
+The closest Cargo command to what Stowage checks for a member is `cargo tree -p <member> --all-features -e normal,build,dev --target all`.
 
 ## Large workspaces
 
