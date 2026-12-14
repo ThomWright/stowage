@@ -1,38 +1,20 @@
 //! Forbid rules: which crates may not depend on which.
 
+mod def;
+mod selector;
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeSet;
-use std::fmt;
 
-use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
-use serde::de::{Error, MapAccess, SeqAccess, Visitor};
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 
-use crate::config::{ConfigError, GroupId};
-use crate::de::{self, Expected};
+use crate::config::ConfigError;
 use crate::graph::Package;
-use crate::group::{self, Group, GroupDef, Groups, is_valid_name};
+use crate::group::is_valid_name;
 
-/// A rule as written in a `[[forbid]]` table.
-///
-/// Deserialising checks only the shape of the rule. [`Rule::new`] checks that it makes sense.
-#[derive(Debug, Deserialize)]
-#[serde(
-    deny_unknown_fields,
-    expecting = "a table with `name`, `from`, `to` and `reason`"
-)]
-pub(crate) struct RuleDef {
-    name: String,
-    from: SelectorDef,
-    to: SelectorDef,
-    #[serde(default)]
-    reach: Reach,
-    #[serde(default = "all_kinds")]
-    kinds: BTreeSet<PathKind>,
-    reason: String,
-}
+pub(crate) use def::{RuleDef, SelectorDef};
+pub(crate) use selector::Selector;
 
 /// No crate in `from` may depend on a crate in `to`.
 #[derive(Debug)]
@@ -48,24 +30,6 @@ pub(crate) struct Rule {
     pub(crate) kinds: BTreeSet<PathKind>,
     /// Why the dependency is forbidden, shown with every violation.
     pub(crate) reason: String,
-}
-
-/// A rule's `from` or `to` as written: a crate name or a list of them (shorthand for an inline
-/// group with just `name`), `{ group = ... }`, or an inline group.
-#[derive(Debug)]
-pub(crate) enum SelectorDef {
-    /// `{ group = "x" }` or `{ group = ["x", "y"] }`.
-    Groups(Vec<String>),
-    Inline(GroupDef),
-}
-
-/// The crates selected by a rule's `from` or `to`.
-#[derive(Debug)]
-pub(crate) enum Selector {
-    /// The crates in any of these named groups. Each is kept separate, so the group containing a
-    /// target can be named.
-    Groups(Vec<String>),
-    Inline(Group),
 }
 
 /// How far a rule looks from each source crate.
@@ -94,125 +58,6 @@ pub enum PathKind {
     /// The path starts with a dev edge, so the target only exists in the source crate's tests,
     /// examples and benches.
     Dev,
-}
-
-fn all_kinds() -> BTreeSet<PathKind> {
-    BTreeSet::from([PathKind::Normal, PathKind::Build, PathKind::Dev])
-}
-
-/// A table in a rule's `from` or `to`: either `group` alone, or an inline group's keys.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TableDef {
-    #[serde(default, deserialize_with = "group_names")]
-    group: Option<Vec<String>>,
-    #[serde(default, deserialize_with = "group::names")]
-    name: Option<Vec<String>>,
-    workspace: Option<bool>,
-    bin: Option<bool>,
-    #[serde(default, deserialize_with = "group::except")]
-    except: Option<Vec<String>>,
-}
-
-fn group_names<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Vec<String>>, D::Error> {
-    de::strings(
-        deserializer,
-        Expected {
-            item: "a group name",
-            value: "a group name or a list of them",
-            table: "`group` takes a group name or a list of them",
-        },
-    )
-    .map(Some)
-}
-
-impl<'de> Deserialize<'de> for SelectorDef {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_any(SelectorVisitor)
-    }
-}
-
-struct SelectorVisitor;
-
-impl SelectorVisitor {
-    fn crates(names: Vec<String>) -> SelectorDef {
-        SelectorDef::Inline(GroupDef {
-            name: Some(names),
-            ..GroupDef::default()
-        })
-    }
-}
-
-impl<'de> Visitor<'de> for SelectorVisitor {
-    type Value = SelectorDef;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a crate name, a list of them, or a table")
-    }
-
-    fn visit_str<E: Error>(self, name: &str) -> Result<SelectorDef, E> {
-        Ok(Self::crates(vec![name.to_owned()]))
-    }
-
-    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<SelectorDef, A::Error> {
-        let names = de::strings(
-            SeqAccessDeserializer::new(seq),
-            Expected {
-                item: "a crate name",
-                value: "a crate name or a list of them",
-                table: "a list here takes crate names only; to refer to several named groups, write `{ group = [...] }`",
-            },
-        )?;
-        Ok(Self::crates(names))
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<SelectorDef, A::Error> {
-        let TableDef {
-            group,
-            name,
-            workspace,
-            bin,
-            except,
-        } = TableDef::deserialize(MapAccessDeserializer::new(map))?;
-        match group {
-            Some(_)
-                if name.is_some() || workspace.is_some() || bin.is_some() || except.is_some() =>
-            {
-                Err(Error::custom(
-                    "a table with `group` refers to named groups, so it can't also have `name`, `workspace`, `bin` or `except`",
-                ))
-            }
-            Some(groups) => Ok(SelectorDef::Groups(groups)),
-            None => Ok(SelectorDef::Inline(GroupDef {
-                name,
-                workspace,
-                bin,
-                except,
-            })),
-        }
-    }
-}
-
-impl RuleDef {
-    pub(crate) fn from(&self) -> &SelectorDef {
-        &self.from
-    }
-
-    pub(crate) fn to(&self) -> &SelectorDef {
-        &self.to
-    }
-}
-
-impl SelectorDef {
-    /// The named groups referred to.
-    pub(crate) fn groups(&self) -> &[String] {
-        match self {
-            Self::Groups(groups) => groups,
-            Self::Inline(_) => &[],
-        }
-    }
 }
 
 impl Rule {
@@ -267,77 +112,6 @@ impl Rule {
                 reason,
             }),
             _ => Err(errors),
-        }
-    }
-}
-
-impl Selector {
-    /// Validates the rule's `key`, adding each problem to `errors`. Returns `None` if it's
-    /// invalid.
-    fn new(
-        def: SelectorDef,
-        rule: &str,
-        key: &'static str,
-        is_defined: impl Fn(&str) -> bool,
-        members: &[&Package],
-        errors: &mut Vec<ConfigError>,
-    ) -> Option<Self> {
-        match def {
-            SelectorDef::Groups(groups) => {
-                if groups.is_empty() {
-                    errors.push(ConfigError::EmptyGroupList {
-                        rule: rule.to_owned(),
-                        key,
-                    });
-                }
-                for group in &groups {
-                    if !is_defined(group) {
-                        errors.push(ConfigError::UnknownGroup {
-                            rule: rule.to_owned(),
-                            group: group.clone(),
-                        });
-                    }
-                }
-                Some(Self::Groups(groups))
-            }
-            SelectorDef::Inline(def) => {
-                let id = GroupId::Inline {
-                    rule: rule.to_owned(),
-                    key,
-                };
-                match Group::new(&id, def) {
-                    Ok(group) => {
-                        errors.extend(group.member_errors(&id, key == "from", members));
-                        Some(Self::Inline(group))
-                    }
-                    Err(mut group_errors) => {
-                        errors.append(&mut group_errors);
-                        None
-                    }
-                }
-            }
-        }
-    }
-
-    /// Whether `package` is one of the crates selected.
-    pub(crate) fn selects(&self, groups: &Groups, package: &Package) -> bool {
-        match self {
-            Self::Groups(names) => names
-                .iter()
-                .any(|name| groups.get(name).is_some_and(|group| group.matches(package))),
-            Self::Inline(group) => group.matches(package),
-        }
-    }
-
-    /// The first of the named groups containing `package`, if the selector refers to named
-    /// groups.
-    pub(crate) fn target_group(&self, groups: &Groups, package: &Package) -> Option<&str> {
-        match self {
-            Self::Groups(names) => names
-                .iter()
-                .find(|name| groups.get(name).is_some_and(|group| group.matches(package)))
-                .map(String::as_str),
-            Self::Inline(_) => None,
         }
     }
 }
