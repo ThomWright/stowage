@@ -1,7 +1,8 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{PathKind, Reach, Rule, RuleDef, Selector};
 use crate::graph::Package;
+use crate::group::Groups;
 
 /// A workspace member called `name`, with only a lib target.
 fn member(name: &str) -> Package {
@@ -17,9 +18,18 @@ fn member(name: &str) -> Package {
 /// name is defined.
 fn rule(toml: &str) -> Rule {
     let def: RuleDef = toml::from_str(toml).expect("rule has the right shape");
-    let members = [member("a"), member("domain"), member("shared")];
-    let members: Vec<&Package> = members.iter().collect();
-    Rule::new(def, |_| true, &members, &mut BTreeSet::new()).expect("rule is valid")
+    let packages = [member("a"), member("domain"), member("shared")];
+    let members: Vec<&Package> = packages.iter().collect();
+    let (groups, _) = Groups::new(BTreeMap::new());
+    Rule::new(
+        def,
+        |_| true,
+        &groups,
+        &members,
+        &packages,
+        &mut BTreeSet::new(),
+    )
+    .expect("rule is valid")
 }
 
 /// The names of `candidates` in the inline group `selector`.

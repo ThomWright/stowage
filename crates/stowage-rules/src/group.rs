@@ -297,6 +297,6 @@ impl NamePattern {
 }
 
 /// The form of a crate name used for comparison, as described on [`NamePattern`].
-fn normalise(name: &str) -> String {
+pub(crate) fn normalise(name: &str) -> String {
     name.to_lowercase().replace('_', "-")
 }

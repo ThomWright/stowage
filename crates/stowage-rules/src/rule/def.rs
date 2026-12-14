@@ -29,6 +29,21 @@ pub(crate) struct RuleDef {
     #[serde(default = "all_kinds")]
     pub(super) kinds: BTreeSet<PathKind>,
     pub(super) reason: String,
+    #[serde(default)]
+    pub(super) allow: Vec<AllowDef>,
+}
+
+/// An `allow` entry as written. Deserialising checks only its shape.
+/// [`Exceptions::new`](super::exception::Exceptions::new) checks that it makes sense.
+#[derive(Debug, Deserialize)]
+#[serde(
+    deny_unknown_fields,
+    expecting = "a table with `from`, `to` and `reason`"
+)]
+pub(crate) struct AllowDef {
+    pub(super) from: String,
+    pub(super) to: String,
+    pub(super) reason: String,
 }
 
 /// A rule's `from` or `to` as written: a crate name or a list of them (shorthand for an inline

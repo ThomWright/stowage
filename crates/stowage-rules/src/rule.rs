@@ -1,6 +1,7 @@
 //! Forbid rules: which crates may not depend on which.
 
 mod def;
+mod exception;
 mod selector;
 #[cfg(test)]
 mod tests;
@@ -14,6 +15,7 @@ use crate::graph::Package;
 use crate::group::{Groups, is_valid_name};
 
 pub(crate) use def::{RuleDef, SelectorDef};
+pub(crate) use exception::Exceptions;
 pub(crate) use selector::Selector;
 
 /// No crate in `from` may depend on a crate in `to`.
@@ -30,6 +32,20 @@ pub(crate) struct Rule {
     pub(crate) kinds: BTreeSet<PathKind>,
     /// Why the dependency is forbidden, shown with every violation.
     pub(crate) reason: String,
+    /// Sources allowed to depend on targets, despite the rule.
+    pub(crate) exceptions: Exceptions,
+}
+
+/// What a rule says about a source crate depending on another crate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Target {
+    /// The crate isn't selected by the rule's `to`.
+    Unselected,
+    /// The source may not depend on the crate.
+    Forbidden,
+    /// The crate is selected by the rule's `to`, but the exception at this index allows the
+    /// source to depend on it.
+    Excepted(usize),
 }
 
 /// How far a rule looks from each source crate.
@@ -66,17 +82,27 @@ impl Rule {
         package.workspace_member && self.from.selects(groups, package)
     }
 
-    /// Whether the rule forbids sources from depending on `package`: whether `to` selects it.
-    pub(crate) fn forbids(&self, groups: &Groups, package: &Package) -> bool {
-        self.to.selects(groups, package)
+    /// What the rule says about `source` depending on `package`.
+    pub(crate) fn target(&self, groups: &Groups, source: &Package, package: &Package) -> Target {
+        if !self.to.selects(groups, package) {
+            Target::Unselected
+        } else if let Some(index) = self.exceptions.find(source, package) {
+            Target::Excepted(index)
+        } else {
+            Target::Forbidden
+        }
     }
 
     /// Validates a rule.
     ///
     /// `is_defined` says whether a group name was defined, even if its definition was invalid,
-    /// so that an invalid group doesn't also cause an unknown-group error. Inline groups are
-    /// checked against the workspace's `members`. `seen` holds the names of the rules before this
+    /// so that an invalid group doesn't also cause an unknown-group error. `groups` holds the
+    /// valid named groups. Inline groups are checked against the workspace's `members`, and
+    /// `allow` entries against its `packages`. `seen` holds the names of the rules before this
     /// one, and this rule's name is added to it.
+    ///
+    /// `allow` entries are checked only if the rule's sources and targets are known: if `from`
+    /// and `to` are valid, and refer only to valid named groups.
     ///
     /// # Errors
     ///
@@ -84,7 +110,9 @@ impl Rule {
     pub(crate) fn new(
         def: RuleDef,
         is_defined: impl Fn(&str) -> bool,
+        groups: &Groups,
         members: &[&Package],
+        packages: &[Package],
         seen: &mut BTreeSet<String>,
     ) -> Result<Self, Vec<ConfigError>> {
         let RuleDef {
@@ -94,6 +122,7 @@ impl Rule {
             reach,
             kinds,
             reason,
+            allow,
         } = def;
         let mut errors = Vec::new();
         if !is_valid_name(&name) {
@@ -112,16 +141,28 @@ impl Rule {
         if reason.trim().is_empty() {
             errors.push(ConfigError::EmptyReason { rule: name.clone() });
         }
-        match (from, to) {
-            (Some(from), Some(to)) if errors.is_empty() => Ok(Self {
-                name,
-                from,
-                to,
-                reach,
-                kinds,
-                reason,
-            }),
-            _ => Err(errors),
+        let (Some(from), Some(to)) = (from, to) else {
+            return Err(errors);
+        };
+        let mut rule = Self {
+            name,
+            from,
+            to,
+            reach,
+            kinds,
+            reason,
+            exceptions: Exceptions::default(),
+        };
+        if rule.from.is_known(groups) && rule.to.is_known(groups) {
+            match Exceptions::new(allow, &rule, groups, packages) {
+                Ok(exceptions) => rule.exceptions = exceptions,
+                Err(mut allow_errors) => errors.append(&mut allow_errors),
+            }
+        }
+        if errors.is_empty() {
+            Ok(rule)
+        } else {
+            Err(errors)
         }
     }
 }

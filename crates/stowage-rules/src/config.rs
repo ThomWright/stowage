@@ -186,6 +186,57 @@ pub enum ConfigError {
         /// The rule's name.
         rule: String,
     },
+
+    /// An `allow` entry's `from` isn't a workspace member checked by the rule.
+    #[error(
+        "rule `{rule}`: `allow` entry for `{from}` → `{to}`: `{from}` isn't one of the rule's sources"
+    )]
+    AllowFromNotSource {
+        /// The rule's name.
+        rule: String,
+        /// The entry's `from`, as written.
+        from: String,
+        /// The entry's `to`, as written.
+        to: String,
+    },
+
+    /// An `allow` entry's `to` isn't a crate forbidden by the rule.
+    #[error(
+        "rule `{rule}`: `allow` entry for `{from}` → `{to}`: `{to}` isn't forbidden by the rule"
+    )]
+    AllowToNotTarget {
+        /// The rule's name.
+        rule: String,
+        /// The entry's `from`, as written.
+        from: String,
+        /// The entry's `to`, as written.
+        to: String,
+    },
+
+    /// An `allow` entry's `reason` is empty or only whitespace.
+    #[error(
+        "rule `{rule}`: `allow` entry for `{from}` → `{to}` has an empty `reason`; say why the dependency is allowed"
+    )]
+    EmptyAllowReason {
+        /// The rule's name.
+        rule: String,
+        /// The entry's `from`, as written.
+        from: String,
+        /// The entry's `to`, as written.
+        to: String,
+    },
+
+    /// Two of a rule's `allow` entries are for the same source and target, comparing names as
+    /// groups do. Reported for each entry after the first.
+    #[error("rule `{rule}`: `allow` has more than one entry for `{from}` → `{to}`")]
+    DuplicateAllow {
+        /// The rule's name.
+        rule: String,
+        /// The entry's `from`, as written.
+        from: String,
+        /// The entry's `to`, as written.
+        to: String,
+    },
 }
 
 /// The group a [`ConfigError`] is about.
@@ -269,7 +320,15 @@ impl Config {
         let mut rules = Vec::new();
         let mut seen = BTreeSet::new();
         for def in forbid {
-            match Rule::new(def, |group| defined.contains(group), &members, &mut seen) {
+            let rule = Rule::new(
+                def,
+                |group| defined.contains(group),
+                &groups,
+                &members,
+                graph.packages(),
+                &mut seen,
+            );
+            match rule {
                 Ok(rule) => rules.push(rule),
                 Err(mut rule_errors) => errors.append(&mut rule_errors),
             }
@@ -364,7 +423,11 @@ impl ConfigError {
             | Self::UnknownGroup { .. }
             | Self::EmptyGroupList { .. }
             | Self::EmptyKinds { .. }
-            | Self::EmptyReason { .. } => None,
+            | Self::EmptyReason { .. }
+            | Self::AllowFromNotSource { .. }
+            | Self::AllowToNotTarget { .. }
+            | Self::EmptyAllowReason { .. }
+            | Self::DuplicateAllow { .. } => None,
         }
     }
 }

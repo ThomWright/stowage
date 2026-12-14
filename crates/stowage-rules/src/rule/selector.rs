@@ -62,6 +62,14 @@ impl Selector {
         }
     }
 
+    /// Whether every named group referred to is valid, so the crates selected are known.
+    pub(crate) fn is_known(&self, groups: &Groups) -> bool {
+        match self {
+            Self::Groups(names) => names.iter().all(|name| groups.get(name).is_some()),
+            Self::Inline(_) => true,
+        }
+    }
+
     /// Whether `package` is one of the crates selected.
     pub(crate) fn selects(&self, groups: &Groups, package: &Package) -> bool {
         match self {

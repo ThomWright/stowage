@@ -1,0 +1,12 @@
+# Fails `assert_workspace()`: no rule is broken, but the `allow` entry for
+# `app` matches no dependency, since only `lib` depends on `codec-utils`.
+
+[[forbid]]
+name = "encoding-stays-at-the-edges"
+from = { workspace = true }
+to = "codec-utils"
+reason = "Encoding happens in one place, so the wire format has one owner."
+allow = [
+  { from = "lib", to = "codec-utils", reason = "The library is where data is encoded for the wire." },
+  { from = "app", to = "codec-utils", reason = "The app encodes its saved state." },
+]

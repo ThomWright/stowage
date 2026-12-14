@@ -65,6 +65,7 @@ fn violation_of(
 fn report(violations: Vec<Violation>) -> String {
     Report {
         violations,
+        unused_exceptions: Vec::new(),
         warnings: Vec::new(),
         ambiguous_names: BTreeSet::new(),
     }

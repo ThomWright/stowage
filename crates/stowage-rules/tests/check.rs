@@ -13,7 +13,7 @@ mod common;
 
 use std::sync::LazyLock;
 
-use stowage_rules::{Config, Graph, Hop, PathKind};
+use stowage_rules::{Config, ConfigError, Graph, Hop, PathKind};
 
 static ORDERS: LazyLock<Graph> = LazyLock::new(|| common::fixture("orders"));
 static ORDERS_BROKEN: LazyLock<Graph> = LazyLock::new(|| common::fixture("orders-broken"));
@@ -646,6 +646,266 @@ fn each_version_of_a_target_is_a_separate_violation() {
     );
 }
 
+// `allow` entries.
+
+/// `orders-broken`'s violations of two of the domain's rules, with `allow` set to `entries` on the
+/// transitive one. Its violations are `orders-domain → db-pool → sqlx-core` and
+/// `orders-domain → serde`.
+fn domain_rules_allowing(entries: &str) -> String {
+    format!(
+        r#"
+        [[forbid]]
+        name = "domain-is-the-bottom-layer"
+        from = "orders-domain"
+        to = {{ workspace = true }}
+        reason = "Every other crate builds on the domain."
+
+        [[forbid]]
+        name = "domain-is-independent-of-infrastructure"
+        from = "orders-domain"
+        to = ["sqlx-core", "serde"]
+        reach = "transitive"
+        reason = "The domain is tested without infrastructure."
+        allow = {entries}
+        "#
+    )
+}
+
+/// Each unused exception as (rule, source, target).
+fn unused(toml: &str, graph: &Graph) -> Vec<(String, String, String)> {
+    Config::parse(toml, graph)
+        .expect("config is valid")
+        .check(graph)
+        .unused_exceptions()
+        .iter()
+        .map(|unused| {
+            (
+                unused.rule().to_owned(),
+                unused.source().to_owned(),
+                unused.target().to_owned(),
+            )
+        })
+        .collect()
+}
+
+fn passed(toml: &str, graph: &Graph) -> bool {
+    Config::parse(toml, graph)
+        .expect("config is valid")
+        .check(graph)
+        .passed()
+}
+
+#[test]
+fn an_allowed_dependency_isnt_a_violation() {
+    let toml = domain_rules_allowing(
+        r#"[{ from = "orders-domain", to = "serde", reason = "Events are stored as JSON." }]"#,
+    );
+    assert_eq!(
+        violations(&toml, &ORDERS_BROKEN),
+        [
+            // The other rule still applies.
+            found(
+                "domain-is-the-bottom-layer",
+                "orders-domain",
+                "orders-ids",
+                PathKind::Normal
+            ),
+            // `allow` covers only its own target.
+            found(
+                "domain-is-independent-of-infrastructure",
+                "orders-domain",
+                "sqlx-core",
+                PathKind::Normal
+            ),
+        ]
+    );
+}
+
+#[test]
+fn an_allow_entry_matches_its_source_and_target_whatever_the_path() {
+    // `orders-domain → db-pool → sqlx-core`: the entry names the ends, not the hop.
+    let toml = domain_rules_allowing(
+        r#"[
+            { from = "orders-domain", to = "sqlx-core", reason = "r" },
+            { from = "orders-domain", to = "serde", reason = "r" },
+        ]"#,
+    );
+    assert_eq!(
+        violations(&toml, &ORDERS_BROKEN),
+        [found(
+            "domain-is-the-bottom-layer",
+            "orders-domain",
+            "orders-ids",
+            PathKind::Normal
+        )]
+    );
+}
+
+/// `orders-domain → db-pool → sqlx-core`, with both crates forbidden.
+const POOL_AND_SQLX: &str = r#"
+    [[forbid]]
+    name = "domain-is-independent-of-infrastructure"
+    from = "orders-domain"
+    to = ["db-pool", "sqlx-core"]
+    reach = "transitive"
+    reason = "The domain is tested without infrastructure."
+"#;
+
+#[test]
+fn a_transitive_rule_searches_through_an_allowed_target() {
+    // Without the entry, the search stops at `db-pool`.
+    assert_eq!(
+        violations(POOL_AND_SQLX, &ORDERS_BROKEN),
+        [found(
+            "domain-is-independent-of-infrastructure",
+            "orders-domain",
+            "db-pool",
+            PathKind::Normal
+        )]
+    );
+
+    let toml = format!(
+        r#"{POOL_AND_SQLX}
+    allow = [{{ from = "orders-domain", to = "db-pool", reason = "r" }}]
+    "#
+    );
+    let s = |hops: &[&str]| hops.iter().map(|&hop| hop.to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        paths(&toml, &ORDERS_BROKEN),
+        [(
+            "orders-domain".to_owned(),
+            s(&["db-pool@0.1.0", "sqlx-core@0.1.0"])
+        )]
+    );
+    assert_eq!(unused(&toml, &ORDERS_BROKEN), []);
+}
+
+#[test]
+fn allowing_every_target_on_a_path_leaves_no_violations() {
+    let toml = format!(
+        r#"{POOL_AND_SQLX}
+    allow = [
+        {{ from = "orders-domain", to = "db-pool", reason = "r" }},
+        {{ from = "orders-domain", to = "sqlx-core", reason = "r" }},
+    ]
+    "#
+    );
+    assert_eq!(violations(&toml, &ORDERS_BROKEN), []);
+    assert_eq!(unused(&toml, &ORDERS_BROKEN), []);
+}
+
+#[test]
+fn an_allow_entry_from_a_hop_on_the_path_is_an_error() {
+    // `db-pool` is on the path to `sqlx-core`, but isn't a source of the rule.
+    let toml = domain_rules_allowing(r#"[{ from = "db-pool", to = "sqlx-core", reason = "r" }]"#);
+    let errors: Vec<ConfigError> = Config::parse(&toml, &ORDERS_BROKEN)
+        .expect_err("config is invalid")
+        .into_iter()
+        .collect();
+    assert_eq!(
+        errors,
+        [ConfigError::AllowFromNotSource {
+            rule: "domain-is-independent-of-infrastructure".to_owned(),
+            from: "db-pool".to_owned(),
+            to: "sqlx-core".to_owned(),
+        }]
+    );
+}
+
+#[test]
+fn an_allow_entry_for_a_dependency_of_an_unchecked_kind_is_unused() {
+    // `app` depends on `devdep` only through a dev edge, which the rule doesn't check.
+    let toml = r#"
+        [[forbid]]
+        name = "no-devdep"
+        from = "app"
+        to = "devdep"
+        kinds = ["normal", "build"]
+        reason = "r"
+        allow = [{ from = "app", to = "devdep", reason = "r" }]
+    "#;
+    assert_eq!(violations(toml, &KINDS), []);
+    assert_eq!(
+        unused(toml, &KINDS),
+        [(
+            "no-devdep".to_owned(),
+            "app".to_owned(),
+            "devdep".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn an_allow_entry_matching_no_violation_is_unused() {
+    // `orders-domain` doesn't depend on `orders-db`.
+    let toml = r#"
+        [[forbid]]
+        name = "domain-is-the-bottom-layer"
+        from = "orders-domain"
+        to = { workspace = true }
+        reason = "Every other crate builds on the domain."
+        allow = [
+            { from = "orders-domain", to = "orders-ids", reason = "Used." },
+            { from = "orders-domain", to = "orders-db", reason = "Unused." },
+        ]
+    "#;
+    assert_eq!(violations(toml, &ORDERS_BROKEN), []);
+    assert_eq!(
+        unused(toml, &ORDERS_BROKEN),
+        [(
+            "domain-is-the-bottom-layer".to_owned(),
+            "orders-domain".to_owned(),
+            "orders-db".to_owned()
+        )]
+    );
+}
+
+#[test]
+fn an_allow_entry_covers_every_version_of_its_target() {
+    let toml = r#"
+        [[forbid]]
+        name = "no-codec"
+        from = { workspace = true }
+        to = "codec"
+        reach = "transitive"
+        reason = "Encoding belongs at the edges."
+        allow = [{ from = "app", to = "codec", reason = "r" }]
+    "#;
+    let s = |hops: &[&str]| hops.iter().map(|&hop| hop.to_owned()).collect::<Vec<_>>();
+    assert_eq!(
+        paths(toml, &VERSIONS),
+        [("lib".to_owned(), s(&["codec@2.0.0"]))]
+    );
+    assert_eq!(unused(toml, &VERSIONS), []);
+}
+
+#[test]
+fn a_check_passes_with_no_violations_and_no_unused_exceptions() {
+    let all_allowed = r#"
+        [[forbid]]
+        name = "domain-is-the-bottom-layer"
+        from = "orders-domain"
+        to = { workspace = true }
+        reason = "Every other crate builds on the domain."
+        allow = [{ from = "orders-domain", to = "orders-ids", reason = "r" }]
+    "#;
+    // `orders` follows the rule, so the entry matches nothing.
+    let unused_only = r#"
+        [[forbid]]
+        name = "domain-is-the-bottom-layer"
+        from = "orders-domain"
+        to = { workspace = true }
+        reason = "Every other crate builds on the domain."
+        allow = [{ from = "orders-domain", to = "orders-db", reason = "r" }]
+    "#;
+    assert!(passed(ORDERS_RULES, &ORDERS));
+    assert!(passed(all_allowed, &ORDERS_BROKEN));
+    assert!(!passed(ORDERS_RULES, &ORDERS_BROKEN), "violations fail");
+    assert!(!passed(unused_only, &ORDERS), "unused exceptions fail");
+    // Warnings alone don't fail: an empty config has no rules.
+    assert!(passed("", &ORDERS));
+}
+
 // Rendering. These snapshot the report people read; the tests above check behaviour.
 
 #[test]
@@ -919,4 +1179,47 @@ fn a_report_without_violations_shows_only_its_warnings() {
         "",
         "a report with no violations or warnings should be empty"
     );
+}
+
+#[test]
+fn a_report_may_show_only_unused_exceptions() {
+    let toml = r#"
+        [[forbid]]
+        name = "domain-is-the-bottom-layer"
+        from = "orders-domain"
+        to = { workspace = true }
+        reason = "Every other crate builds on the domain."
+        allow = [
+            { from = "orders-domain", to = "orders-ids", reason = "Used." },
+            { from = "orders-domain", to = "orders-db", reason = "Unused." },
+        ]
+    "#;
+    insta::assert_snapshot!(report(toml, &ORDERS_BROKEN), @"
+    error[domain-is-the-bottom-layer]: unused exception for orders-domain → orders-db
+      the `allow` entry matches no violation; remove it
+
+    1 unused exception
+    ");
+}
+
+#[test]
+fn the_report_shows_unused_exceptions_after_the_violations() {
+    let toml = r#"
+        [[forbid]]
+        name = "domain-is-the-bottom-layer"
+        from = "orders-domain"
+        to = { workspace = true }
+        reason = "Every other crate builds on the domain."
+        allow = [{ from = "orders-domain", to = "orders-db", reason = "Unused." }]
+    "#;
+    insta::assert_snapshot!(report(toml, &ORDERS_BROKEN), @"
+    error[domain-is-the-bottom-layer]: orders-domain depends on orders-ids
+      orders-domain → orders-ids
+      reason: Every other crate builds on the domain.
+
+    error[domain-is-the-bottom-layer]: unused exception for orders-domain → orders-db
+      the `allow` entry matches no violation; remove it
+
+    1 violation of 1 rule, 1 unused exception
+    ");
 }

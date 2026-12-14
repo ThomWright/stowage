@@ -37,13 +37,31 @@ fn a_broken_rule_fails_the_check_with_the_report() {
 
     let failure = check_workspace(&graph).expect_err("the workspace should fail");
 
-    let Failure::Violations(report) = &failure else {
+    let Failure::Report(report) = &failure else {
         panic!("expected violations, got {failure:?}");
     };
     assert_eq!(
         report.violations().len(),
         5,
         "orders-broken should break each of the five `orders` rules once"
+    );
+    assert_eq!(failure.to_string(), report.to_string());
+}
+
+#[test]
+fn an_unused_exception_fails_the_check() {
+    let graph = Ok(fixture("versions"));
+
+    let failure = check_workspace(&graph).expect_err("the workspace should fail");
+
+    let Failure::Report(report) = &failure else {
+        panic!("expected a failing report, got {failure:?}");
+    };
+    assert_eq!(report.violations(), []);
+    assert_eq!(
+        report.unused_exceptions().len(),
+        1,
+        "only the `allow` entry for `app` should be unused"
     );
     assert_eq!(failure.to_string(), report.to_string());
 }

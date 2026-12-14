@@ -35,8 +35,9 @@ const CONFIG_FILE: &str = "stowage.toml";
 ///
 /// # Panics
 ///
-/// If the workspace's graph can't be loaded, `stowage.toml` is missing or invalid, or a rule is
-/// broken. The panic message says which, and lists every violation or config error.
+/// If the workspace's graph can't be loaded, `stowage.toml` is missing or invalid, a rule is
+/// broken, or an exception matches no violation. The panic message says which, and lists every
+/// violation, unused exception or config error.
 #[expect(clippy::panic, reason = "a broken rule fails the test that calls this")]
 // The panic then points at the test, not at this function.
 #[track_caller]
@@ -70,12 +71,13 @@ enum Failure<'a> {
     ReadConfig { root: PathBuf, error: io::Error },
     /// `stowage.toml` isn't a valid config for the workspace.
     InvalidConfig { root: PathBuf, errors: ConfigErrors },
-    /// At least one rule is broken.
-    Violations(Report),
+    /// At least one rule is broken, or an exception matches no violation.
+    Report(Report),
 }
 
 /// Checks the rules in the `stowage.toml` at the root of `graph`'s workspace, as described on
-/// [`assert_workspace`]. A report without violations, which may still have warnings, is a pass.
+/// [`assert_workspace`]. A report which [passed](Report::passed), but may still have warnings, is
+/// a pass.
 fn check_workspace(graph: &Result<Graph, LoadError>) -> Result<Report, Failure<'_>> {
     let graph = graph.as_ref().map_err(Failure::Load)?;
     let root = graph.workspace_root();
@@ -98,10 +100,10 @@ fn check_workspace(graph: &Result<Graph, LoadError>) -> Result<Report, Failure<'
         errors,
     })?;
     let report = config.check(graph);
-    if report.violations().is_empty() {
+    if report.passed() {
         Ok(report)
     } else {
-        Err(Failure::Violations(report))
+        Err(Failure::Report(report))
     }
 }
 
@@ -135,7 +137,7 @@ impl fmt::Display for Failure<'_> {
                     root.display()
                 )
             }
-            Self::Violations(report) => write!(f, "{report}"),
+            Self::Report(report) => write!(f, "{report}"),
         }
     }
 }

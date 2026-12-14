@@ -11,14 +11,15 @@ use std::fmt;
 use crate::config::ConfigWarning;
 use crate::graph::{Edge, EdgeKind, FeatureChain, Graph, MemberFeatures, PackageId};
 use crate::group::Groups;
-use crate::rule::{PathKind, Rule};
+use crate::rule::{PathKind, Rule, Target};
 use search::{path_kind, search, steps, ways_in};
 
 /// The result of checking a config against a workspace.
 ///
 /// Its [`Display`](fmt::Display) form is the report for people to read: the config's warnings,
-/// then a block for each target of each rule, then a count of the violations. A report with no
-/// violations shows only its warnings, and one with neither is empty.
+/// then a block for each target of each rule, then a block for each unused exception, then a
+/// count of the violations and unused exceptions. A report with neither shows only its warnings,
+/// and one with no warnings either is empty.
 ///
 /// A block holds the violations of a rule with the same target. It shows the shortest of their
 /// paths as an example, and lists the ways the target is brought in: each member with its own
@@ -52,9 +53,17 @@ use search::{path_kind, search, steps, ways_in};
 ///
 /// A block with one violation names its source in the header instead. If it also has only one
 /// way in, its path already shows that way in, so the list is left out.
+///
+/// An unused exception's block says which rule it's in:
+///
+/// ```text
+/// error[no-sql]: unused exception for orders-domain → sqlx-core
+///   the `allow` entry matches no violation; remove it
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
     violations: Vec<Violation>,
+    unused_exceptions: Vec<UnusedException>,
     warnings: Vec<ConfigWarning>,
     /// Crate names shared by more than one package in the graph, so the report shows their
     /// versions to tell them apart.
@@ -102,6 +111,16 @@ struct WayIn {
     kind: EdgeKind,
 }
 
+/// An exception which matches none of its rule's violations, such as one for a dependency which
+/// has been removed. Kept exceptions must match a violation, so a removed dependency can't come back
+/// unnoticed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnusedException {
+    rule: String,
+    source: String,
+    target: String,
+}
+
 /// One step along the path of a [`Violation`]: a dependency of the previous crate, or of the
 /// source crate for the first hop, on the crate reached by the hop.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -117,9 +136,38 @@ impl Report {
         &self.violations
     }
 
+    /// Every exception matching no violation, ordered by rule (in the order the rules are
+    /// written), then in the order the exceptions are written.
+    pub fn unused_exceptions(&self) -> &[UnusedException] {
+        &self.unused_exceptions
+    }
+
     /// Things in the config that are probably mistakes.
     pub fn warnings(&self) -> &[ConfigWarning] {
         &self.warnings
+    }
+
+    /// Whether the workspace passed the check: no rule is broken, and every exception matches a
+    /// violation. Warnings don't fail the check.
+    pub fn passed(&self) -> bool {
+        self.violations.is_empty() && self.unused_exceptions.is_empty()
+    }
+}
+
+impl UnusedException {
+    /// The name of the rule with the exception.
+    pub fn rule(&self) -> &str {
+        &self.rule
+    }
+
+    /// The exception's source crate, as written.
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// The exception's target crate, as written.
+    pub fn target(&self) -> &str {
+        &self.target
     }
 }
 
@@ -195,14 +243,29 @@ impl fmt::Display for Report {
             self.fmt_block(&block, f)?;
             separator = "\n\n";
         }
-        if !self.violations.is_empty() {
-            let rules: BTreeSet<&str> = self.violations.iter().map(Violation::rule).collect();
+        for unused in &self.unused_exceptions {
             write!(
                 f,
-                "{separator}{} of {}",
+                "{separator}error[{}]: unused exception for {} → {}\n  \
+                 the `allow` entry matches no violation; remove it",
+                unused.rule, unused.source, unused.target,
+            )?;
+            separator = "\n\n";
+        }
+        let mut counts = Vec::new();
+        if !self.violations.is_empty() {
+            let rules: BTreeSet<&str> = self.violations.iter().map(Violation::rule).collect();
+            counts.push(format!(
+                "{} of {}",
                 count(self.violations.len(), "violation"),
                 count(rules.len(), "rule"),
-            )?;
+            ));
+        }
+        if !self.unused_exceptions.is_empty() {
+            counts.push(count(self.unused_exceptions.len(), "unused exception"));
+        }
+        if !counts.is_empty() {
+            write!(f, "{separator}{}", counts.join(", "))?;
         }
         Ok(())
     }
@@ -419,13 +482,32 @@ pub(crate) fn check(
     warnings: &[ConfigWarning],
     graph: &Graph,
 ) -> Report {
-    let (mut violations, paths): (Vec<Violation>, Vec<(PackageId, Vec<Edge>)>) = rules
-        .iter()
-        .flat_map(|rule| violations(groups, rule, graph))
-        .unzip();
+    let mut found = Vec::new();
+    let mut unused_exceptions = Vec::new();
+    for rule in rules {
+        let RuleResult {
+            violations: mut rule_found,
+            used,
+        } = check_rule(groups, rule, graph);
+        found.append(&mut rule_found);
+        unused_exceptions.extend(
+            rule.exceptions
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| !used.contains(index))
+                .map(|(_, exception)| UnusedException {
+                    rule: rule.name.clone(),
+                    source: exception.from.clone(),
+                    target: exception.to.clone(),
+                }),
+        );
+    }
+    let (mut violations, paths): (Vec<Violation>, Vec<(PackageId, Vec<Edge>)>) =
+        found.into_iter().unzip();
     add_optional_hops(&mut violations, &paths, graph);
     Report {
         violations,
+        unused_exceptions,
         warnings: warnings.to_vec(),
         ambiguous_names: ambiguous_names(graph),
     }
@@ -469,13 +551,18 @@ fn add_optional_hops(
     }
 }
 
-/// The violations of a rule, from each of its source members, ordered by source, then target. Each
-/// comes with its source package and the edges of its path.
-fn violations(
-    groups: &Groups,
-    rule: &Rule,
-    graph: &Graph,
-) -> Vec<(Violation, (PackageId, Vec<Edge>))> {
+/// The result of checking one rule.
+struct RuleResult {
+    /// The rule's violations, ordered by source, then target. Each comes with its source package
+    /// and the edges of its path.
+    violations: Vec<(Violation, (PackageId, Vec<Edge>))>,
+    /// The indexes of the rule's exceptions for a dependency which would otherwise be a
+    /// violation.
+    used: BTreeSet<usize>,
+}
+
+/// Checks a rule from each of its source members.
+fn check_rule(groups: &Groups, rule: &Rule, graph: &Graph) -> RuleResult {
     let mut resolutions: Vec<_> = graph
         .resolutions()
         .iter()
@@ -484,19 +571,35 @@ fn violations(
     // Package IDs are ordered by name, then version.
     resolutions.sort_by_key(|resolution| resolution.source);
     let mut violations = Vec::new();
+    let mut used = BTreeSet::new();
     for resolution in resolutions {
         let source = graph.package(resolution.source);
-        let is_target = |package| rule.forbids(groups, graph.package(package));
-        let steps = steps(resolution, is_target, rule.reach);
-        let paths = search(&steps, is_target, &rule.kinds);
+        let target = |package| rule.target(groups, source, graph.package(package));
+        // An excepted target isn't a violation, so the search carries on through it.
+        let forbidden = |package| target(package) == Target::Forbidden;
+        let steps = steps(resolution, forbidden, rule.reach);
+        // Excepted targets are reported too, to find the exceptions which are used.
+        let paths = search(
+            &steps,
+            |package| target(package) != Target::Unselected,
+            &rule.kinds,
+        );
         let mut ways_in = ways_in(
             &steps,
-            is_target,
+            forbidden,
             |package| graph.package(package).workspace_member,
             &rule.kinds,
         );
-        for (target, path) in paths {
-            let target_package = graph.package(target);
+        for (package, path) in paths {
+            match target(package) {
+                Target::Forbidden => {}
+                Target::Excepted(index) => {
+                    used.insert(index);
+                    continue;
+                }
+                Target::Unselected => unreachable!("only selected targets are reported"),
+            }
+            let target_package = graph.package(package);
             let violation = Violation {
                 rule: rule.name.clone(),
                 reason: rule.reason.clone(),
@@ -523,7 +626,7 @@ fn violations(
                 },
                 optional_hops: Vec::new(),
                 ways_in: ways_in
-                    .remove(&target)
+                    .remove(&package)
                     .unwrap_or_default()
                     .into_iter()
                     .map(|((member, dependency), kind)| WayIn {
@@ -536,7 +639,7 @@ fn violations(
             violations.push((violation, (resolution.source, path.edges)));
         }
     }
-    violations
+    RuleResult { violations, used }
 }
 
 /// The hop to `package`.

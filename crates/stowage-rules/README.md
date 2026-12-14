@@ -69,6 +69,7 @@ Each `[[forbid]]` table forbids crates in `from` from depending on crates in `to
 | `reach` | `"direct"` for each source's own dependencies, or `"transitive"` for dependencies of dependencies too. | `"direct"` |
 | `kinds` | The [path kinds](#path-kinds) forbidden: `"normal"`, `"build"` and `"dev"`. | All three |
 | `reason` | Why, shown in the report. | Required |
+| `allow` | [Exceptions](#exceptions): dependencies which aren't violations. | None |
 
 The report shows a block for each rule and forbidden crate. A block with several members, or several ways in, shows an example path and lists the members whose own dependencies bring the crate in: removing those dependencies fixes every violation in the block.
 
@@ -121,6 +122,25 @@ from = "orders-ids"
 to = { group = "serialisation" }
 reason = "A serialised form is a contract owned by another crate."
 ```
+
+## Exceptions
+
+An `allow` entry is an intentional exception to a rule: a dependency of one source crate on one target crate, with a reason. It covers every path from the source to the target, and every version of either crate:
+
+```toml
+[[forbid]]
+name = "nothing-depends-on-entrypoints"
+from = { workspace = true }
+to = ["orders-api", "orders-worker"]
+reason = "Code needed by another crate belongs in a library."
+allow = [
+  { from = "orders-tests", to = "orders-api", reason = "The service is tested through its entrypoint." },
+]
+```
+
+`except` in `from` leaves a crate out of a rule altogether, so the rule checks none of its dependencies. `allow` leaves out only the dependency it names.
+
+Each entry must name a crate checked by the rule in `from`, and a crate forbidden by the rule in `to`. Case, and `-` versus `_`, are ignored, as in groups, but `*` and `?` aren't patterns here. An entry matching no violation fails the test, so an exception can't outlive the dependency it was for.
 
 Mistakes in `stowage.toml` fail the test before any rule is checked, such as a misspelt key, an unknown group, a name in `from` which matches no workspace member, or an `except` which leaves out no member. A named group not used by any rule is a warning, which doesn't fail the test.
 
