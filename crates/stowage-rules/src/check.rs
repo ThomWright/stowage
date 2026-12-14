@@ -11,8 +11,8 @@ use std::fmt;
 use crate::config::ConfigWarning;
 use crate::graph::{Edge, EdgeKind, FeatureChain, Graph, MemberFeatures, PackageId};
 use crate::group::Groups;
-use crate::rule::{PathKind, Rule, Target};
-use search::{path_kind, search, steps, ways_in};
+use crate::rule::{PathKind, Rule};
+use search::{path_kind, search_rule};
 
 /// The result of checking a config against a workspace.
 ///
@@ -574,31 +574,15 @@ fn check_rule(groups: &Groups, rule: &Rule, graph: &Graph) -> RuleResult {
     let mut used = BTreeSet::new();
     for resolution in resolutions {
         let source = graph.package(resolution.source);
-        let target = |package| rule.target(groups, source, graph.package(package));
-        // An excepted target isn't a violation, so the search carries on through it.
-        let forbidden = |package| target(package) == Target::Forbidden;
-        let steps = steps(resolution, forbidden, rule.reach);
-        // Excepted targets are reported too, to find the exceptions which are used.
-        let paths = search(
-            &steps,
-            |package| target(package) != Target::Unselected,
-            &rule.kinds,
-        );
-        let mut ways_in = ways_in(
-            &steps,
-            forbidden,
+        let mut found = search_rule(
+            resolution,
+            |package| rule.target(groups, source, graph.package(package)),
             |package| graph.package(package).workspace_member,
+            rule.reach,
             &rule.kinds,
         );
-        for (package, path) in paths {
-            match target(package) {
-                Target::Forbidden => {}
-                Target::Excepted(index) => {
-                    used.insert(index);
-                    continue;
-                }
-                Target::Unselected => unreachable!("only selected targets are reported"),
-            }
+        used.append(&mut found.used);
+        for (package, path) in found.violations {
             let target_package = graph.package(package);
             let violation = Violation {
                 rule: rule.name.clone(),
@@ -625,7 +609,8 @@ fn check_rule(groups: &Groups, rule: &Rule, graph: &Graph) -> RuleResult {
                         .position(|edge| path_kind(edge.kind) == kind),
                 },
                 optional_hops: Vec::new(),
-                ways_in: ways_in
+                ways_in: found
+                    .ways_in
                     .remove(&package)
                     .unwrap_or_default()
                     .into_iter()

@@ -8,7 +8,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use crate::graph::{Edge, EdgeKind, Node, PackageId, Resolution};
-use crate::rule::{PathKind, Reach};
+use crate::rule::{PathKind, Reach, Target};
 
 /// A path of dependencies from a source crate to a target.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,6 +18,56 @@ pub(super) struct Path {
     /// The kind of the path's least serious edge: any build edge makes it a build path, and a dev
     /// first edge makes it a dev path.
     pub(super) kind: PathKind,
+}
+
+/// What a search of one source crate's resolution finds for a rule.
+#[derive(Debug, Default)]
+pub(super) struct RuleSearch {
+    /// The path to report for each forbidden target reached by a path of a kind checked by the
+    /// rule, as found by [`search`].
+    pub(super) violations: BTreeMap<PackageId, Path>,
+    /// The ways in to each target of `violations`, as found by [`ways_in`].
+    pub(super) ways_in: BTreeMap<PackageId, WaysIn>,
+    /// The indexes of the rule's exceptions for a target which would otherwise be a violation.
+    pub(super) used: BTreeSet<usize>,
+}
+
+/// Searches the resolution of a source crate for violations of a rule, and for the exceptions
+/// which are used. `target` says what each crate is to the rule, for this source, and
+/// `is_member` whether a crate is a workspace member.
+///
+/// An excepted target isn't a violation, so the search carries on through it.
+pub(super) fn search_rule(
+    resolution: &Resolution,
+    target: impl Fn(PackageId) -> Target,
+    is_member: impl Fn(PackageId) -> bool,
+    reach: Reach,
+    kinds: &BTreeSet<PathKind>,
+) -> RuleSearch {
+    let forbidden = |package| target(package) == Target::Forbidden;
+    let steps = steps(resolution, forbidden, reach);
+    // Excepted targets are reported too, to find the exceptions which are used.
+    let paths = search(
+        &steps,
+        |package| target(package) != Target::Unselected,
+        kinds,
+    );
+    let mut found = RuleSearch {
+        ways_in: ways_in(&steps, forbidden, is_member, kinds),
+        ..RuleSearch::default()
+    };
+    for (package, path) in paths {
+        match target(package) {
+            Target::Forbidden => {
+                found.violations.insert(package, path);
+            }
+            Target::Excepted(index) => {
+                found.used.insert(index);
+            }
+            Target::Unselected => unreachable!("only selected targets are reported"),
+        }
+    }
+    found
 }
 
 /// A state of the search over a resolution: a node, and the kind of the path to it. The start has
@@ -42,7 +92,7 @@ type Step = (State, Edge, State);
 /// searched through by a more serious one. Each state is searched once, but every step into it is
 /// kept. States are searched in the order they're found, and each node's edges followed in order,
 /// so the first step into each state ends the shortest path to it, of the first edges.
-pub(super) fn steps(
+fn steps(
     resolution: &Resolution,
     is_target: impl Fn(PackageId) -> bool,
     reach: Reach,
@@ -91,7 +141,7 @@ pub(super) fn steps(
 /// Only paths whose kind is in `kinds` are reported. For each target, the path reported is the
 /// shortest of the most serious kind. Of equally short paths, the one whose sequence of edges comes
 /// first, in the order of [`Edge`], is reported.
-pub(super) fn search(
+fn search(
     steps: &[Step],
     is_target: impl Fn(PackageId) -> bool,
     kinds: &BTreeSet<PathKind>,
@@ -153,7 +203,7 @@ type WaysIn = BTreeMap<(PackageId, PackageId), EdgeKind>;
 ///
 /// It considers every path found by [`steps`] whose kind is in `kinds`, not just the one reported
 /// for each target by [`search`].
-pub(super) fn ways_in(
+fn ways_in(
     steps: &[Step],
     is_target: impl Fn(PackageId) -> bool,
     is_member: impl Fn(PackageId) -> bool,
