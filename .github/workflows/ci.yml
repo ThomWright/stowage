@@ -24,13 +24,21 @@ jobs:
       - run: cargo doc --workspace --no-deps --all-features
 
   test:
-    name: test (${{ matrix.toolchain }})
-    runs-on: ubuntu-latest
+    name: test (${{ matrix.os }}, ${{ matrix.toolchain }})
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         # `pinned` is the toolchain in rust-toolchain.toml; `msrv` is the workspace rust-version.
         toolchain: [pinned, msrv]
+        include:
+          # Paths, line endings and process handling differ on Windows.
+          - os: windows-latest
+            toolchain: pinned
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
       - name: Install toolchain
@@ -44,7 +52,7 @@ jobs:
           fi
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.toolchain }}
+          key: ${{ matrix.os }}-${{ matrix.toolchain }}
       - run: cargo test --workspace --all-features --locked
       # Integration tests load fixture workspaces through `Graph::load_from`, without `--locked`,
       # so a stale fixture lockfile is rewritten rather than failing them.
