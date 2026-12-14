@@ -311,13 +311,30 @@ mod examples {
     }
 
     #[test]
-    fn the_source_is_never_reported() {
+    fn a_path_back_to_the_source_is_reported() {
         // A dev-dependency of the source can depend on the source.
         let edges = [
             dev(on_target(S), on_target(A)),
             normal(on_target(A), on_target(S)),
         ];
-        assert_eq!(reports(&edges, &[S], Reach::Transitive), BTreeMap::new());
+        assert_eq!(
+            reports(&edges, &[S], Reach::Transitive),
+            BTreeMap::from([(id(S), path(PathKind::Dev, &edges))])
+        );
+    }
+
+    #[test]
+    fn a_path_ends_back_at_the_source() {
+        // `T` is reached from the source directly, not through the source again.
+        let edges = [
+            dev(on_target(S), on_target(A)),
+            normal(on_target(A), on_target(S)),
+            normal(on_target(S), on_target(T)),
+        ];
+        assert_eq!(
+            reports(&edges, &[T], Reach::Transitive),
+            BTreeMap::from([(id(T), path(PathKind::Normal, &edges[2..]))])
+        );
     }
 
     #[test]
@@ -698,14 +715,13 @@ mod properties {
                     if edge.kind == EdgeKind::Dev && node != start {
                         continue;
                     }
-                    if !seen.insert(edge.to) {
-                        continue;
-                    }
-                    if edge.to.package != id(SOURCE) && scenario.targets.contains(&edge.to.package)
-                    {
+                    if scenario.targets.contains(&edge.to.package) {
                         found.insert(edge.to.package);
                     }
-                    next.push(edge.to);
+                    // A path ends back at the source, which is in `seen` from the start.
+                    if seen.insert(edge.to) {
+                        next.push(edge.to);
+                    }
                 }
             }
             frontier = next;
@@ -734,11 +750,10 @@ mod properties {
             }
         }
 
-        /// Property 2: only targets are reported, never the source.
+        /// Property 2: only targets are reported.
         #[test]
         fn only_targets_are_reported(scenario in scenarios()) {
             for target in scenario.search().into_keys() {
-                prop_assert_ne!(target, id(SOURCE), "the source is reported as a target");
                 prop_assert!(
                     scenario.targets.contains(&target),
                     "{target:?} is reported, but isn't a target"
@@ -746,11 +761,14 @@ mod properties {
             }
         }
 
-        /// Property 3: no path visits a node twice.
+        /// Property 3: no path visits a node twice, except that it can end back at the source.
         #[test]
         fn no_path_visits_a_node_twice(scenario in scenarios()) {
             for path in scenario.search().values() {
-                let nodes = nodes(path);
+                let mut nodes = nodes(path);
+                if nodes.last() == Some(&on_target(SOURCE)) {
+                    nodes.pop();
+                }
                 let distinct: BTreeSet<_> = nodes.iter().collect();
                 prop_assert_eq!(distinct.len(), nodes.len(), "{:?} has a cycle", path);
             }

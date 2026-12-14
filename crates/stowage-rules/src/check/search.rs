@@ -83,7 +83,7 @@ type Step = (State, Edge, State);
 ///
 /// - Dev edges are followed only on the first hop.
 /// - Paths go on through targets, so a target hidden behind another is still found.
-/// - Paths back to the source crate aren't followed, so it's never a target.
+/// - A path back to the source crate ends there, so the source can be a target of its own rule.
 ///
 /// It searches (node, path kind) states, so that a node reached by a less serious path is still
 /// searched through by a more serious one. Each state is searched once, but every step into it is
@@ -112,16 +112,14 @@ fn steps(resolution: &Resolution, reach: Reach) -> Vec<Step> {
             if edge.kind == EdgeKind::Dev && !first_hop {
                 continue;
             }
-            // Anything reached through the source again is also reached from the start, by a
-            // shorter path of a kind at least as serious.
-            if edge.to.package == resolution.source {
-                continue;
-            }
             let next_kind =
                 kind.map_or(path_kind(edge.kind), |kind| kind.max(path_kind(edge.kind)));
             let next = (edge.to, Some(next_kind));
             steps.push((state, *edge, next));
-            if reach == Reach::Transitive && seen.insert(next) {
+            // Anything reached through the source again is also reached from the start, by a
+            // shorter path of a kind at least as serious.
+            let back_to_source = edge.to.package == resolution.source;
+            if !back_to_source && reach == Reach::Transitive && seen.insert(next) {
                 queue.push_back(next);
             }
         }

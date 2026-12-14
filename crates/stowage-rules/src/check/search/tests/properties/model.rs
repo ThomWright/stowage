@@ -9,18 +9,6 @@ use super::*;
 use crate::check::search::{RuleSearch, search_rule};
 use crate::rule::Target;
 
-/// Where the code doesn't match the definition yet. The model behaves like the code in each way
-/// switched on here, so the tests pass until the code is fixed.
-#[derive(Debug, Clone, Copy)]
-struct KnownGaps {
-    /// The source is never a target, so it can't be a violation of a rule forbidding it.
-    source_is_never_a_target: bool,
-}
-
-const KNOWN_GAPS: KnownGaps = KnownGaps {
-    source_is_never_a_target: true,
-};
-
 /// A scenario, plus the targets which have an exception, in the order of their indexes.
 #[derive(Debug)]
 struct RuleScenario {
@@ -30,9 +18,7 @@ struct RuleScenario {
 
 impl RuleScenario {
     fn target(&self, package: PackageId) -> Target {
-        if KNOWN_GAPS.source_is_never_a_target && package == id(SOURCE) {
-            Target::Unselected
-        } else if let Some(index) = self.excepted.iter().position(|&p| p == package) {
+        if let Some(index) = self.excepted.iter().position(|&p| p == package) {
             Target::Excepted(index)
         } else if self.scenario.targets.contains(&package) {
             Target::Forbidden
@@ -54,9 +40,7 @@ impl RuleScenario {
     /// The model's answer for the rule, with the exceptions in `excepted`.
     fn model(&self, excepted: &[PackageId]) -> Model {
         let forbidden = |package: PackageId| {
-            self.scenario.targets.contains(&package)
-                && !excepted.contains(&package)
-                && !(KNOWN_GAPS.source_is_never_a_target && package == id(SOURCE))
+            self.scenario.targets.contains(&package) && !excepted.contains(&package)
         };
         // A path violates the rule if it ends at a forbidden crate, its kind is checked by the
         // rule, and it's a single edge if the rule is direct.

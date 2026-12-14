@@ -21,6 +21,7 @@ static FEATURES: LazyLock<Graph> = LazyLock::new(|| common::fixture("features"))
 static VERSIONS: LazyLock<Graph> = LazyLock::new(|| common::fixture("versions"));
 static FEATURE_CHAINS: LazyLock<Graph> = LazyLock::new(|| common::fixture("feature-chains"));
 static KINDS: LazyLock<Graph> = LazyLock::new(|| common::fixture("kinds"));
+static DEV_CYCLE: LazyLock<Graph> = LazyLock::new(|| common::fixture("dev-cycle"));
 
 /// The `orders` rules: five rules for a service with a domain, adapters, entrypoints and a test
 /// harness. `orders` follows them and `orders-broken` breaks each one.
@@ -802,6 +803,52 @@ fn allowing_every_target_on_a_path_leaves_no_violations() {
     );
     assert_eq!(violations(&toml, &ORDERS_BROKEN), []);
     assert_eq!(unused(&toml, &ORDERS_BROKEN), []);
+}
+
+/// Nothing in the workspace may depend on `lib`, including `lib` itself.
+const NOTHING_DEPENDS_ON_LIB: &str = r#"
+    [[forbid]]
+    name = "nothing-depends-on-lib"
+    from = { workspace = true }
+    to = "lib"
+    reach = "transitive"
+    reason = "r"
+"#;
+
+#[test]
+fn a_crate_can_be_its_own_target() {
+    // `lib ┄┄(dev)┄┄► lib-testing ──► lib`.
+    assert_eq!(
+        violations(NOTHING_DEPENDS_ON_LIB, &DEV_CYCLE),
+        [
+            found("nothing-depends-on-lib", "lib", "lib", PathKind::Dev),
+            found(
+                "nothing-depends-on-lib",
+                "lib-testing",
+                "lib",
+                PathKind::Normal
+            ),
+        ]
+    );
+}
+
+#[test]
+fn an_allow_entry_from_a_crate_to_itself_allows_its_cycle() {
+    let toml = format!(
+        r#"{NOTHING_DEPENDS_ON_LIB}
+    allow = [{{ from = "lib", to = "lib", reason = "Its tests use lib-testing." }}]
+    "#
+    );
+    assert_eq!(
+        violations(&toml, &DEV_CYCLE),
+        [found(
+            "nothing-depends-on-lib",
+            "lib-testing",
+            "lib",
+            PathKind::Normal
+        )]
+    );
+    assert_eq!(unused(&toml, &DEV_CYCLE), []);
 }
 
 #[test]
