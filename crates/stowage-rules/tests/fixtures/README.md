@@ -12,5 +12,6 @@ A workspace's `stowage.toml`, where it has one, is the config that `assert_works
 - `orders`: five rules for a service with a domain, adapters, entrypoints and a test harness, and a workspace which follows them.
 - `orders-broken`: the same, which it breaks once for each rule.
 - `kinds`: no rules, so checking it passes with a warning.
+- `versions`: an `allow` entry for a dependency which doesn't exist, so checking it fails.
 - `bin-only`: invalid, with three errors.
 - The others have none, so checking them fails.
