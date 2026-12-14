@@ -35,6 +35,23 @@ pub(super) struct RuleSearch {
 /// Searches the resolution of a source crate for violations of a rule, and for the exceptions
 /// which are used. `target` says what each crate is to the rule, for this source, and
 /// `is_member` whether a crate is a workspace member.
+///
+/// # What a violation is
+///
+/// A path is a sequence of edges from the source crate `S` through its resolution, with no node
+/// twice, except that it can end back at `S`. Its kind is dev if it starts with a dev edge,
+/// otherwise build if it has a build edge, otherwise normal. A crate `T` is forbidden if it's a
+/// [`Target::Forbidden`], so a crate with an exception isn't, and `T` may be `S` itself.
+///
+/// - A path to `T` violates the rule if `T` is forbidden, the path's kind is in `kinds`, and the
+///   path is a single edge if `reach` is direct.
+/// - `T` is a violation if any path to it violates the rule. The path reported is the shortest of
+///   the most serious kind.
+/// - An exception for `T` is used if a path to `T` would violate the rule without it.
+///
+/// A path goes on through forbidden crates, so every forbidden crate reached is reported, not
+/// only the first on each path. That way an exception removes only its own violation, and
+/// forbidding another crate or checking another kind of path never removes one.
 pub(super) fn search_rule(
     resolution: &Resolution,
     target: impl Fn(PackageId) -> Target,

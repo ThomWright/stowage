@@ -1,5 +1,5 @@
-//! A reference model of the definition of a violation, and property tests comparing
-//! [`search_rule`] with it.
+//! A reference model of the definition of a violation, as described on [`search_rule`], and
+//! property tests comparing the search with it.
 //!
 //! The model applies the definition literally: it lists every path from the source, then checks
 //! each one clause by clause. It shares no code with the search, so a mistake in one is unlikely
