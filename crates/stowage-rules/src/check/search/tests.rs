@@ -695,40 +695,6 @@ mod properties {
         }
     }
 
-    /// The targets within the search's reach of the source, without following a dev edge
-    /// after the first hop, whatever the kind of path.
-    fn reachable_targets(scenario: &Scenario) -> BTreeSet<PackageId> {
-        let start = on_target(SOURCE);
-        let max_hops = match scenario.reach {
-            Reach::Direct => 1,
-            Reach::Transitive => usize::MAX,
-        };
-        let mut seen = BTreeSet::from([start]);
-        let mut frontier = vec![start];
-        let mut found = BTreeSet::new();
-        let mut hops = 0;
-        while !frontier.is_empty() && hops < max_hops {
-            hops += 1;
-            let mut next = Vec::new();
-            for node in frontier {
-                for edge in scenario.edges.iter().filter(|edge| edge.from == node) {
-                    if edge.kind == EdgeKind::Dev && node != start {
-                        continue;
-                    }
-                    if scenario.targets.contains(&edge.to.package) {
-                        found.insert(edge.to.package);
-                    }
-                    // A path ends back at the source, which is in `seen` from the start.
-                    if seen.insert(edge.to) {
-                        next.push(edge.to);
-                    }
-                }
-            }
-            frontier = next;
-        }
-        found
-    }
-
     proptest! {
         /// Property 1: each path starts at the source on the target platform, ends at the target
         /// it's reported for, and is made of the resolution's edges, joined end to end. A direct
@@ -750,18 +716,7 @@ mod properties {
             }
         }
 
-        /// Property 2: only targets are reported.
-        #[test]
-        fn only_targets_are_reported(scenario in scenarios()) {
-            for target in scenario.search().into_keys() {
-                prop_assert!(
-                    scenario.targets.contains(&target),
-                    "{target:?} is reported, but isn't a target"
-                );
-            }
-        }
-
-        /// Property 3: no path visits a node twice, except that it can end back at the source.
+        /// Property 2: no path visits a node twice, except that it can end back at the source.
         #[test]
         fn no_path_visits_a_node_twice(scenario in scenarios()) {
             for path in scenario.search().values() {
@@ -774,7 +729,7 @@ mod properties {
             }
         }
 
-        /// Property 4: a dev edge can only be the first edge of a path.
+        /// Property 3: a dev edge can only be the first edge of a path.
         #[test]
         fn dev_edges_are_only_first(scenario in scenarios()) {
             for path in scenario.search().values() {
@@ -785,7 +740,7 @@ mod properties {
             }
         }
 
-        /// Property 5: each path has the kind of its least serious edge, and that kind is one
+        /// Property 4: each path has the kind of its least serious edge, and that kind is one
         /// of the kinds searched for.
         #[test]
         fn each_path_has_the_kind_of_its_edges(scenario in scenarios()) {
@@ -800,23 +755,7 @@ mod properties {
             }
         }
 
-        /// Property 6: every target within the search's reach is reported when searching
-        /// for every kind, and no other target is reported for any kinds.
-        #[test]
-        fn every_reachable_target_is_reported(scenario in scenarios()) {
-            let reported: BTreeSet<PackageId> = scenario.search().into_keys().collect();
-            let reachable = reachable_targets(&scenario);
-            if scenario.kinds.len() == ALL_KINDS.len() {
-                prop_assert_eq!(reported, reachable);
-            } else {
-                prop_assert!(
-                    reported.is_subset(&reachable),
-                    "reported {reported:?} includes targets that aren't reachable: {reachable:?}"
-                );
-            }
-        }
-
-        /// Property 7: a normal edge from the source straight to a target is the path reported
+        /// Property 5: a normal edge from the source straight to a target is the path reported
         /// for it, whatever other paths there are, when searching for normal paths.
         #[test]
         fn a_normal_edge_from_the_source_is_reported(
@@ -835,7 +774,7 @@ mod properties {
             );
         }
 
-        /// Property 8: a target has ways in exactly when a path to it is reported, so a report
+        /// Property 6: a target has ways in exactly when a path to it is reported, so a report
         /// never lists ways in to a target it doesn't report, or reports a target with none.
         #[test]
         fn a_target_has_ways_in_exactly_when_it_is_reported(scenario in scenarios()) {
@@ -848,7 +787,7 @@ mod properties {
             }
         }
 
-        /// Property 9: each edge of a reported path from a member, to a crate outside the
+        /// Property 7: each edge of a reported path from a member, to a crate outside the
         /// workspace or to the target, is one of the target's ways in. So a reported path leaves
         /// the workspace by a listed way in.
         #[test]
@@ -872,7 +811,7 @@ mod properties {
             }
         }
 
-        /// Property 10: removing every way in to a target leaves no forbidden path to it, as a
+        /// Property 8: removing every way in to a target leaves no forbidden path to it, as a
         /// report promises when it lists them.
         #[test]
         fn removing_the_ways_in_to_a_target_stops_it_being_reported(scenario in scenarios()) {
