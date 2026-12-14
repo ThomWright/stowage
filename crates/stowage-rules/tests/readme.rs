@@ -1,7 +1,7 @@
-//! The README's TOML examples are valid, so they can't drift from the config format.
+//! The README's examples are valid, so they can't drift from the config format or the report.
 //!
 //! Configs are checked against the `orders` fixture workspace, whose crate names appear in the
-//! README.
+//! README, and the getting started report against `orders-broken`.
 
 mod common;
 
@@ -9,7 +9,7 @@ use stowage_rules::Config;
 
 const README: &str = include_str!("../README.md");
 
-/// The contents of each fenced block in `markdown` whose language is TOML.
+/// The contents of each fenced block in `markdown` whose language is `language`, ignoring case.
 ///
 /// Fences may be indented, use backticks or tildes, and have more after the language, such as
 /// `toml,ignore`. Every block is tracked, so a fence inside another language's block isn't
@@ -18,11 +18,11 @@ const README: &str = include_str!("../README.md");
 /// # Panics
 ///
 /// If a block is still open at the end.
-fn toml_blocks(markdown: &str) -> Vec<String> {
+fn blocks(markdown: &str, language: &str) -> Vec<String> {
     struct Open<'a> {
         /// The run of backticks or tildes which opened the block.
         fence: &'a str,
-        toml: bool,
+        wanted: bool,
         contents: String,
     }
 
@@ -42,10 +42,10 @@ fn toml_blocks(markdown: &str) -> Vec<String> {
                 let Some((fence, info)) = fence(trimmed) else {
                     continue;
                 };
-                let language = info.split([',', ' ']).next().unwrap_or_default();
+                let info = info.split([',', ' ']).next().unwrap_or_default();
                 open = Some(Open {
                     fence,
-                    toml: language.eq_ignore_ascii_case("toml"),
+                    wanted: info.eq_ignore_ascii_case(language),
                     contents: String::new(),
                 });
             }
@@ -55,7 +55,7 @@ fn toml_blocks(markdown: &str) -> Vec<String> {
                     rest.is_empty() && fence.starts_with(block.fence)
                 }) =>
             {
-                if block.toml {
+                if block.wanted {
                     blocks.push(std::mem::take(&mut block.contents));
                 }
                 open = None;
@@ -68,6 +68,11 @@ fn toml_blocks(markdown: &str) -> Vec<String> {
     }
     assert!(open.is_none(), "a fenced block is never closed");
     blocks
+}
+
+/// The contents of each fenced TOML block in `markdown`.
+fn toml_blocks(markdown: &str) -> Vec<String> {
+    blocks(markdown, "toml")
 }
 
 /// Whether `block` is part of a `Cargo.toml` rather than a Stowage config.
@@ -92,6 +97,23 @@ fn every_config_in_the_readme_is_valid() {
             panic!("invalid config in the README:\n{config}\n{errors}");
         }
     }
+}
+
+#[test]
+fn the_getting_started_report_is_the_real_one() {
+    let graph = common::fixture("orders-broken");
+    let config = toml_blocks(README)
+        .into_iter()
+        .find(|block| !is_manifest(block))
+        .expect("the README has a config");
+    let report = blocks(README, "text")
+        .into_iter()
+        .next()
+        .expect("the README has a report");
+
+    let config = Config::parse(&config, &graph).expect("the config is valid");
+
+    assert_eq!(config.check(&graph).to_string().trim(), report.trim());
 }
 
 #[test]
