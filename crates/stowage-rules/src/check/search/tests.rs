@@ -536,12 +536,14 @@ mod ways_in {
 mod properties {
     use super::*;
 
+    mod model;
+
     /// The most packages in a generated resolution. Small graphs still have every shape of path,
     /// and failures shrink to something readable.
     const MAX_PACKAGES: usize = 8;
 
     /// A search to run: a resolution, and the arguments to search it with.
-    #[derive(Debug)]
+    #[derive(Debug, Clone)]
     struct Scenario {
         edges: BTreeSet<Edge>,
         targets: BTreeSet<PackageId>,

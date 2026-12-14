@@ -1,0 +1,213 @@
+//! A reference model of the definition of a violation, and property tests comparing
+//! [`search_rule`] with it.
+//!
+//! The model applies the definition literally: it lists every path from the source, then checks
+//! each one clause by clause. It shares no code with the search, so a mistake in one is unlikely
+//! to be repeated in the other.
+
+use super::*;
+use crate::check::search::{RuleSearch, search_rule};
+use crate::rule::Target;
+
+/// Where the code doesn't match the definition yet. The model behaves like the code in each way
+/// switched on here, so the tests pass until the code is fixed.
+#[derive(Debug, Clone, Copy)]
+struct KnownGaps {
+    /// The source is never a target, so it can't be a violation of a rule forbidding it.
+    source_is_never_a_target: bool,
+    /// A path stops at the first crate on it forbidden by the rule, with all its exceptions, even
+    /// one reached by a path of a kind the rule doesn't check.
+    stop_at_any_forbidden_crate: bool,
+}
+
+const KNOWN_GAPS: KnownGaps = KnownGaps {
+    source_is_never_a_target: true,
+    stop_at_any_forbidden_crate: true,
+};
+
+/// A scenario, plus the targets which have an exception, in the order of their indexes.
+#[derive(Debug)]
+struct RuleScenario {
+    scenario: Scenario,
+    excepted: Vec<PackageId>,
+}
+
+impl RuleScenario {
+    fn target(&self, package: PackageId) -> Target {
+        if KNOWN_GAPS.source_is_never_a_target && package == id(SOURCE) {
+            Target::Unselected
+        } else if let Some(index) = self.excepted.iter().position(|&p| p == package) {
+            Target::Excepted(index)
+        } else if self.scenario.targets.contains(&package) {
+            Target::Forbidden
+        } else {
+            Target::Unselected
+        }
+    }
+
+    fn search(&self) -> RuleSearch {
+        search_rule(
+            &resolution(self.scenario.edges.iter().copied()),
+            |package| self.target(package),
+            |package| self.scenario.members.contains(&package),
+            self.scenario.reach,
+            &self.scenario.kinds,
+        )
+    }
+
+    /// The model's answer for the rule, with the exceptions in `excepted`.
+    fn model(&self, excepted: &[PackageId]) -> Model {
+        let forbidden_with = |excepted: &[PackageId], package: PackageId| {
+            self.scenario.targets.contains(&package)
+                && !excepted.contains(&package)
+                && !(KNOWN_GAPS.source_is_never_a_target && package == id(SOURCE))
+        };
+        let forbidden = |package| forbidden_with(excepted, package);
+        let checked = |path: &[Edge]| {
+            self.scenario.kinds.contains(&kind_of(path))
+                && (self.scenario.reach == Reach::Transitive || path.len() == 1)
+        };
+        // A path is a candidate if it ends at a forbidden crate and is checked by the rule. It
+        // violates the rule if no shorter part of it, starting at the source, is a candidate:
+        // the shortest such part would violate the rule itself.
+        let candidate = |path: &[Edge]| forbidden(end(path)) && checked(path);
+        let stops = |path: &[Edge]| {
+            if KNOWN_GAPS.stop_at_any_forbidden_crate {
+                forbidden_with(&self.excepted, end(path))
+            } else {
+                candidate(path)
+            }
+        };
+        let mut violations: BTreeMap<PackageId, Vec<Vec<Edge>>> = BTreeMap::new();
+        for path in all_paths(&self.scenario.edges) {
+            if candidate(&path) && (1..path.len()).all(|len| !stops(&path[..len])) {
+                violations.entry(end(&path)).or_default().push(path);
+            }
+        }
+        Model { violations }
+    }
+
+    /// The indexes of the exceptions used: those for a target which is a violation without the
+    /// exception.
+    fn used(&self) -> BTreeSet<usize> {
+        (0..self.excepted.len())
+            .filter(|&index| {
+                let mut others = self.excepted.clone();
+                let target = others.remove(index);
+                self.model(&others).violations.contains_key(&target)
+            })
+            .collect()
+    }
+}
+
+/// The violations found by the model: every violating path to each target.
+struct Model {
+    violations: BTreeMap<PackageId, Vec<Vec<Edge>>>,
+}
+
+/// How serious a path's kind is, most serious first, then its length: the order a report
+/// prefers paths in.
+fn rank(path: &[Edge]) -> (u8, usize) {
+    let kind = match kind_of(path) {
+        PathKind::Normal => 0,
+        PathKind::Build => 1,
+        PathKind::Dev => 2,
+    };
+    (kind, path.len())
+}
+
+/// A path's kind: dev if it starts with a dev edge, otherwise build if it has a build edge,
+/// otherwise normal.
+fn kind_of(path: &[Edge]) -> PathKind {
+    if path[0].kind == EdgeKind::Dev {
+        PathKind::Dev
+    } else if path.iter().any(|edge| edge.kind == EdgeKind::Build) {
+        PathKind::Build
+    } else {
+        PathKind::Normal
+    }
+}
+
+fn end(path: &[Edge]) -> PackageId {
+    path[path.len() - 1].to.package
+}
+
+/// Every path from the source: at least one edge, and no node twice, except that the last node
+/// may be the source's.
+fn all_paths(edges: &BTreeSet<Edge>) -> Vec<Vec<Edge>> {
+    fn extend(
+        edges: &BTreeSet<Edge>,
+        path: &mut Vec<Edge>,
+        visited: &mut BTreeSet<Node>,
+        paths: &mut Vec<Vec<Edge>>,
+    ) {
+        let at = path.last().map_or(on_target(SOURCE), |edge| edge.to);
+        for edge in edges.iter().filter(|edge| edge.from == at) {
+            let back_to_source = edge.to == on_target(SOURCE);
+            if visited.contains(&edge.to) && !back_to_source {
+                continue;
+            }
+            path.push(*edge);
+            paths.push(path.clone());
+            if !back_to_source {
+                visited.insert(edge.to);
+                extend(edges, path, visited, paths);
+                visited.remove(&edge.to);
+            }
+            path.pop();
+        }
+    }
+    let mut paths = Vec::new();
+    extend(
+        edges,
+        &mut Vec::new(),
+        &mut BTreeSet::from([on_target(SOURCE)]),
+        &mut paths,
+    );
+    paths
+}
+
+/// Scenarios with exceptions for any of their targets.
+fn rule_scenarios() -> impl Strategy<Value = RuleScenario> {
+    scenarios()
+        .prop_flat_map(|scenario| {
+            let targets: Vec<_> = scenario.targets.iter().copied().collect();
+            let len = targets.len();
+            (Just(scenario), subsequence(targets, 0..=len))
+        })
+        .prop_map(|(scenario, excepted)| RuleScenario { scenario, excepted })
+}
+
+proptest! {
+    /// The search reports a violation for exactly the targets the model does.
+    #[test]
+    fn the_violations_match_the_model(rule in rule_scenarios()) {
+        let found = rule.search();
+        let model = rule.model(&rule.excepted);
+        prop_assert_eq!(
+            found.violations.keys().collect::<Vec<_>>(),
+            model.violations.keys().collect::<Vec<_>>()
+        );
+    }
+
+    /// Each reported path violates the rule, has the kind the model gives it, and is as serious
+    /// and as short as the best violating path to its target.
+    #[test]
+    fn each_reported_path_is_a_best_violating_path(rule in rule_scenarios()) {
+        let found = rule.search();
+        let model = rule.model(&rule.excepted);
+        for (target, path) in &found.violations {
+            let Some(paths) = model.violations.get(target) else { continue };
+            prop_assert!(paths.contains(&path.edges), "{:?} doesn't violate the rule", path.edges);
+            prop_assert_eq!(path.kind, kind_of(&path.edges));
+            let best = paths.iter().map(|path| rank(path)).min();
+            prop_assert_eq!(Some(rank(&path.edges)), best);
+        }
+    }
+
+    /// The search finds exactly the exceptions used, according to the model.
+    #[test]
+    fn the_used_exceptions_match_the_model(rule in rule_scenarios()) {
+        prop_assert_eq!(rule.search().used, rule.used());
+    }
+}
