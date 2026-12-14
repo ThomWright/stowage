@@ -60,9 +60,14 @@ fn dev(from: Node, to: Node) -> Edge {
 }
 
 fn resolution(edges: impl IntoIterator<Item = Edge>) -> Resolution {
+    resolution_on(Platform::Target, edges)
+}
+
+/// A resolution of a source crate built for `platform`: the host for a proc macro.
+fn resolution_on(platform: Platform, edges: impl IntoIterator<Item = Edge>) -> Resolution {
     Resolution {
         source: id(SOURCE),
-        platform: Platform::Target,
+        platform,
         // The search doesn't read features.
         features: BTreeMap::new(),
         edges: edges.into_iter().collect(),
@@ -576,15 +581,25 @@ mod properties {
         members: BTreeSet<PackageId>,
         kinds: BTreeSet<PathKind>,
         reach: Reach,
+        /// The platform the source is built for: the host if it's a proc macro.
+        platform: Platform,
     }
 
     impl Scenario {
+        /// The node the search starts from.
+        fn source(&self) -> Node {
+            on(SOURCE, self.platform)
+        }
+
         fn is_target(&self, package: PackageId) -> bool {
             self.targets.contains(&package)
         }
 
         fn steps(&self) -> Vec<Step> {
-            steps(&resolution(self.edges.iter().copied()), self.reach)
+            steps(
+                &resolution_on(self.platform, self.edges.iter().copied()),
+                self.reach,
+            )
         }
 
         fn search(&self) -> BTreeMap<PackageId, Path> {
@@ -632,26 +647,48 @@ mod properties {
         Shape::BuildOnHost,
     ];
 
-    /// An edge of `shape` from package `from` to package `to`, or `None` if Cargo can't produce
-    /// it: a package depending on itself, or the source crate on the host, which would be a
-    /// cycle through a build dependency or a proc macro.
-    fn edge(shape: Shape, from: usize, to: usize) -> Option<Edge> {
+    /// A node of package `index` on `platform`.
+    fn on(index: usize, platform: Platform) -> Node {
+        match platform {
+            Platform::Target => on_target(index),
+            Platform::Host => on_host(index),
+        }
+    }
+
+    /// An edge of `shape` from package `from` to package `to`, for a source built for
+    /// `platform`, or `None` if Cargo can't produce it.
+    ///
+    /// Cargo allows a cycle only through a dev-dependency, so other than a dev edge, or one back
+    /// into the source, an edge goes from a lower-numbered package to a higher one, and no
+    /// package depends on itself. That still
+    /// gives every acyclic graph, with its packages numbered in order. An edge can't go into the
+    /// source built for the other platform, which would be a cycle through a build dependency or
+    /// a proc macro.
+    fn edge(shape: Shape, from: usize, to: usize, platform: Platform) -> Option<Edge> {
+        let source = on(SOURCE, platform);
         let edge = match shape {
             Shape::Normal => normal(on_target(from), on_target(to)),
-            Shape::Dev => dev(on_target(SOURCE), on_target(to)),
+            // A proc macro's dev-dependencies are built for the host, like the proc macro.
+            Shape::Dev => dev(source, on(to, platform)),
             Shape::Build => build(on_target(from), on_host(to)),
-            Shape::DevProcMacro => dev(on_target(SOURCE), on_host(to)),
+            Shape::DevProcMacro => dev(source, on_host(to)),
             Shape::NormalOnHost => normal(on_host(from), on_host(to)),
             Shape::BuildOnHost => build(on_host(from), on_host(to)),
         };
-        let well_formed = edge.from != edge.to && edge.to != on_host(SOURCE);
+        let other_source = match platform {
+            Platform::Target => on_host(SOURCE),
+            Platform::Host => on_target(SOURCE),
+        };
+        let acyclic = edge.kind == EdgeKind::Dev || to == SOURCE || from < to;
+        let well_formed = acyclic && edge.from != edge.to && edge.to != other_source;
         well_formed.then_some(edge)
     }
 
     /// Searches of well-formed resolutions: any edges possible in a resolution, including cycles
-    /// through the source's dev-dependencies. Any package can be a target, including the source,
-    /// and any can be a workspace member besides the source, which always is one. The search can
-    /// use any non-empty set of kinds, with either reach.
+    /// back to the source, from a source built for either platform. Any
+    /// package can be a target, including the source, and any can be a workspace member besides
+    /// the source, which always is one. The search can use any non-empty set of kinds, with
+    /// either reach.
     fn scenarios() -> impl Strategy<Value = Scenario> {
         (2..=MAX_PACKAGES)
             .prop_flat_map(|packages| {
@@ -664,18 +701,22 @@ mod properties {
                     subsequence((1..packages).collect::<Vec<_>>(), 0..packages),
                     subsequence(ALL_KINDS.to_vec(), 1..=ALL_KINDS.len()),
                     select(vec![Reach::Direct, Reach::Transitive]),
+                    select(vec![Platform::Target, Platform::Host]),
                 )
             })
-            .prop_map(|(edges, targets, members, kinds, reach)| Scenario {
-                edges: edges
-                    .into_iter()
-                    .filter_map(|(shape, from, to)| edge(shape, from, to))
-                    .collect(),
-                targets: targets.into_iter().map(id).collect(),
-                members: [SOURCE].into_iter().chain(members).map(id).collect(),
-                kinds: kinds.into_iter().collect(),
-                reach,
-            })
+            .prop_map(
+                |(edges, targets, members, kinds, reach, platform)| Scenario {
+                    edges: edges
+                        .into_iter()
+                        .filter_map(|(shape, from, to)| edge(shape, from, to, platform))
+                        .collect(),
+                    targets: targets.into_iter().map(id).collect(),
+                    members: [SOURCE].into_iter().chain(members).map(id).collect(),
+                    kinds: kinds.into_iter().collect(),
+                    reach,
+                    platform,
+                },
+            )
     }
 
     /// The nodes a path visits, in order, starting with the source.
@@ -702,7 +743,7 @@ mod properties {
         #[test]
         fn each_path_is_made_of_edges_from_the_source_to_its_target(scenario in scenarios()) {
             for (target, path) in scenario.search() {
-                prop_assert_eq!(path.edges.first().map(|edge| edge.from), Some(on_target(SOURCE)));
+                prop_assert_eq!(path.edges.first().map(|edge| edge.from), Some(scenario.source()));
                 prop_assert_eq!(path.edges.last().map(|edge| edge.to.package), Some(target));
                 for pair in path.edges.windows(2) {
                     prop_assert_eq!(pair[0].to, pair[1].from, "{:?} isn't joined end to end", path);
@@ -721,7 +762,7 @@ mod properties {
         fn no_path_visits_a_node_twice(scenario in scenarios()) {
             for path in scenario.search().values() {
                 let mut nodes = nodes(path);
-                if nodes.last() == Some(&on_target(SOURCE)) {
+                if nodes.last() == Some(&scenario.source()) {
                     nodes.pop();
                 }
                 let distinct: BTreeSet<_> = nodes.iter().collect();
@@ -766,7 +807,7 @@ mod properties {
             // where they aren't, which would discard about half of them.
             scenario.targets.insert(id(target));
             scenario.kinds.insert(PathKind::Normal);
-            let shortcut = normal(on_target(SOURCE), on_target(target));
+            let shortcut = normal(scenario.source(), on(target, scenario.platform));
             scenario.edges.insert(shortcut);
             prop_assert_eq!(
                 scenario.search().remove(&id(target)),
@@ -827,6 +868,7 @@ mod properties {
                     members: scenario.members.clone(),
                     kinds: scenario.kinds.clone(),
                     reach: scenario.reach,
+                    platform: scenario.platform,
                 };
                 prop_assert!(
                     !without.search().contains_key(&target),

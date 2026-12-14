@@ -29,7 +29,7 @@ impl RuleScenario {
 
     fn search(&self) -> RuleSearch {
         search_rule(
-            &resolution(self.scenario.edges.iter().copied()),
+            &resolution_on(self.scenario.platform, self.scenario.edges.iter().copied()),
             |package| self.target(package),
             |package| self.scenario.members.contains(&package),
             self.scenario.reach,
@@ -50,7 +50,7 @@ impl RuleScenario {
                 && (self.scenario.reach == Reach::Transitive || path.len() == 1)
         };
         let mut violations: BTreeMap<PackageId, Vec<Vec<Edge>>> = BTreeMap::new();
-        for path in all_paths(&self.scenario.edges) {
+        for path in all_paths(&self.scenario.edges, self.scenario.source()) {
             if violates(&path) {
                 violations.entry(end(&path)).or_default().push(path);
             }
@@ -105,16 +105,17 @@ fn end(path: &[Edge]) -> PackageId {
 
 /// Every path from the source: at least one edge, and no node twice, except that the last node
 /// may be the source's.
-fn all_paths(edges: &BTreeSet<Edge>) -> Vec<Vec<Edge>> {
+fn all_paths(edges: &BTreeSet<Edge>, source: Node) -> Vec<Vec<Edge>> {
     fn extend(
         edges: &BTreeSet<Edge>,
+        source: Node,
         path: &mut Vec<Edge>,
         visited: &mut BTreeSet<Node>,
         paths: &mut Vec<Vec<Edge>>,
     ) {
-        let at = path.last().map_or(on_target(SOURCE), |edge| edge.to);
+        let at = path.last().map_or(source, |edge| edge.to);
         for edge in edges.iter().filter(|edge| edge.from == at) {
-            let back_to_source = edge.to == on_target(SOURCE);
+            let back_to_source = edge.to == source;
             if visited.contains(&edge.to) && !back_to_source {
                 continue;
             }
@@ -122,7 +123,7 @@ fn all_paths(edges: &BTreeSet<Edge>) -> Vec<Vec<Edge>> {
             paths.push(path.clone());
             if !back_to_source {
                 visited.insert(edge.to);
-                extend(edges, path, visited, paths);
+                extend(edges, source, path, visited, paths);
                 visited.remove(&edge.to);
             }
             path.pop();
@@ -131,8 +132,9 @@ fn all_paths(edges: &BTreeSet<Edge>) -> Vec<Vec<Edge>> {
     let mut paths = Vec::new();
     extend(
         edges,
+        source,
         &mut Vec::new(),
-        &mut BTreeSet::from([on_target(SOURCE)]),
+        &mut BTreeSet::from([source]),
         &mut paths,
     );
     paths
