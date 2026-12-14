@@ -1107,7 +1107,7 @@ fn optional_hops_show_the_features_turning_them_on() {
 
 #[test]
 fn crate_names_with_several_versions_are_shown_with_their_version() {
-    insta::assert_snapshot!(report(CODEC, &VERSIONS), @r#"
+    insta::assert_snapshot!(report(CODEC, &VERSIONS), @"
     error[no-codec]: app depends on codec@1.0.0
       app → codec@1.0.0
       reason: Encoding belongs at the edges.
@@ -1116,11 +1116,11 @@ fn crate_names_with_several_versions_are_shown_with_their_version() {
       e.g. lib → codec@2.0.0
       brought in by:
       - app via codec-compat
-      - lib, and via codec-compat, codec-utils
+      - lib (directly), and via codec-compat, codec-utils
       reason: Encoding belongs at the edges.
 
     3 violations of 1 rule
-    "#);
+    ");
 }
 
 /// Every member but `orders-ids` depends on `sqlx-core`, through `db-pool`.
@@ -1162,8 +1162,8 @@ fn a_direct_rule_shares_a_block_between_members_depending_on_one_target() {
     error[no-db-pool]: 2 members depend on db-pool
       e.g. orders-db → db-pool
       brought in by:
-      - orders-db
-      - orders-domain
+      - orders-db (directly)
+      - orders-domain (directly)
       reason: Storage belongs in one crate.
 
     2 violations of 1 rule
@@ -1207,7 +1207,7 @@ fn a_block_labels_build_dependencies() {
         shared[sqlx] → sqlx-core (shared is checked with all of its features on)
       brought in by:
       - domain via dual (build)
-      - shared
+      - shared (directly)
       reason: Storage belongs in one crate.
 
     3 violations of 1 rule
@@ -1226,15 +1226,15 @@ fn a_target_in_the_workspace_is_brought_in_by_members_depending_on_it() {
         reach = "transitive"
         reason = "Entrypoints aren't libraries."
     "#;
-    insta::assert_snapshot!(report(toml, &ORDERS_BROKEN), @r#"
+    insta::assert_snapshot!(report(toml, &ORDERS_BROKEN), @"
     error[no-api]: 2 members depend on orders-api
       e.g. orders-tests → orders-api
       brought in by:
-      - orders-tests
+      - orders-tests (directly)
       reason: Entrypoints aren't libraries.
 
     2 violations of 1 rule
-    "#);
+    ");
 }
 
 #[test]

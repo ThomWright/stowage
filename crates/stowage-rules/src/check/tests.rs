@@ -84,12 +84,12 @@ fn a_dependency_on_the_target_is_labelled_with_its_kind() {
             &[("b", "t", EdgeKind::Build), ("b", "x", EdgeKind::Normal)],
         ),
     ];
-    insta::assert_snapshot!(report(violations), @r"
+    insta::assert_snapshot!(report(violations), @"
     error[r]: 2 members depend on t
       e.g. a → t (dev)
       brought in by:
-      - a (dev)
-      - b (build), and via x
+      - a (directly, dev)
+      - b (directly, build), and via x
       reason: Because.
 
     2 violations of 1 rule
@@ -156,8 +156,8 @@ fn blocks_are_ordered_by_their_first_source_then_target() {
     error[r]: 2 members depend on t2
       e.g. a → t2
       brought in by:
-      - a
-      - b
+      - a (directly)
+      - b (directly)
       reason: Because.
 
     error[r]: b depends on t1

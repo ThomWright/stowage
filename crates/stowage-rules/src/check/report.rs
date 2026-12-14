@@ -132,8 +132,8 @@ impl Report {
     }
 
     /// Writes one line of a block's ways in: `member`, which depends on each of `dependencies` by
-    /// an edge of the given kind. If one of them is the block's target, the line starts with just
-    /// the member, as in `- lib, and via codec-compat`.
+    /// an edge of the given kind. If one of them is the block's target, the member is marked as
+    /// depending on it directly, as in `- lib (directly), and via codec-compat`.
     fn fmt_ways_in(
         &self,
         example: &Violation,
@@ -153,7 +153,12 @@ impl Report {
             .filter(|(hop, _)| !is_target(hop))
             .peekable();
         if let Some((_, kind)) = dependencies.iter().find(|(hop, _)| is_target(hop)) {
-            f.write_str(edge_kind_label(*kind))?;
+            let kind = match path_kind(*kind) {
+                PathKind::Normal => "",
+                PathKind::Build => ", build",
+                PathKind::Dev => ", dev",
+            };
+            write!(f, " (directly{kind})")?;
             if via.peek().is_some() {
                 f.write_str(", and")?;
             }
