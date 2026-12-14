@@ -479,16 +479,14 @@ fn violations(
     let mut resolutions: Vec<_> = graph
         .resolutions()
         .iter()
-        // There's a resolution for each workspace member, and only for them, so only members are
-        // ever sources.
-        .filter(|resolution| rule.from.selects(groups, graph.package(resolution.source)))
+        .filter(|resolution| rule.is_source(groups, graph.package(resolution.source)))
         .collect();
     // Package IDs are ordered by name, then version.
     resolutions.sort_by_key(|resolution| resolution.source);
     let mut violations = Vec::new();
     for resolution in resolutions {
         let source = graph.package(resolution.source);
-        let is_target = |package| rule.to.selects(groups, graph.package(package));
+        let is_target = |package| rule.forbids(groups, graph.package(package));
         let steps = steps(resolution, is_target, rule.reach);
         let paths = search(&steps, is_target, &rule.kinds);
         let mut ways_in = ways_in(

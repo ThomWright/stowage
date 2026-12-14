@@ -11,7 +11,7 @@ use serde::Deserialize;
 
 use crate::config::ConfigError;
 use crate::graph::Package;
-use crate::group::is_valid_name;
+use crate::group::{Groups, is_valid_name};
 
 pub(crate) use def::{RuleDef, SelectorDef};
 pub(crate) use selector::Selector;
@@ -61,6 +61,16 @@ pub enum PathKind {
 }
 
 impl Rule {
+    /// Whether `package` is a source of the rule: a workspace member selected by `from`.
+    pub(crate) fn is_source(&self, groups: &Groups, package: &Package) -> bool {
+        package.workspace_member && self.from.selects(groups, package)
+    }
+
+    /// Whether the rule forbids sources from depending on `package`: whether `to` selects it.
+    pub(crate) fn forbids(&self, groups: &Groups, package: &Package) -> bool {
+        self.to.selects(groups, package)
+    }
+
     /// Validates a rule.
     ///
     /// `is_defined` says whether a group name was defined, even if its definition was invalid,
