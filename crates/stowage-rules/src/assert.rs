@@ -11,7 +11,8 @@ use std::sync::OnceLock;
 use crate::{Config, Graph, LoadConfigError, LoadError, Report};
 
 /// Checks the rules in `stowage.toml`, at the root of the workspace containing the current
-/// directory, and panics if any are broken.
+/// directory, and panics if any are broken. Violations listed in `stowage-violations.toml`, next
+/// to it, are known, so they don't fail the check.
 ///
 /// Call it from a test, which `cargo test` runs in the directory of the crate it belongs to:
 ///
@@ -30,8 +31,8 @@ use crate::{Config, Graph, LoadConfigError, LoadError, Report};
 ///
 /// # Panics
 ///
-/// If the workspace's graph can't be loaded, `stowage.toml` is missing or invalid, a rule is
-/// broken, or an exception matches no violation. The panic message says which, and lists every
+/// If the workspace's graph can't be loaded, `stowage.toml` is missing, a config file is invalid,
+/// a rule is broken, or an exception or known violation matches no violation. The panic message says which, and lists every
 /// violation, unused exception or config error.
 #[expect(clippy::panic, reason = "a broken rule fails the test that calls this")]
 // The panic then points at the test, not at this function.

@@ -1,12 +1,16 @@
 //! Exceptions to a rule: a source crate may depend on a target crate, despite the rule.
 
 use super::Rule;
-use super::def::AllowDef;
+use super::def::{AllowDef, KnownViolationDef};
 use crate::diagnostic::ConfigError;
 use crate::graph::Package;
 use crate::group::{Groups, normalise};
 
-/// A rule's exceptions, in the order they're written.
+/// The file of known violations, next to `stowage.toml`.
+pub(crate) const KNOWN_VIOLATIONS_FILE: &str = "stowage-violations.toml";
+
+/// A rule's exceptions: its `allow` entries in the order they're written, then its known
+/// violations in the order they're written.
 #[derive(Debug, Default)]
 pub(crate) struct Exceptions(Vec<Exception>);
 
@@ -18,8 +22,19 @@ pub(crate) struct Exception {
     pub(crate) from: String,
     /// The target crate's name as written.
     pub(crate) to: String,
+    pub(crate) location: ExceptionLocation,
     /// The source and target names, normalised as in groups.
     key: (String, String),
+}
+
+/// Where an exception is written, which says whether it's intended or debt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ExceptionLocation {
+    /// In the rule's `allow`, in `stowage.toml`: an intended part of the design.
+    Allow,
+    /// In `stowage-violations.toml`: debt, such as violations from before the rule was adopted.
+    KnownViolations,
 }
 
 /// Whether an exception's crates make sense for a rule: (whether `from` names one of the rule's
@@ -81,7 +96,7 @@ impl Exceptions {
                     to: to.clone(),
                 });
             }
-            let exception = Exception::new(from, to);
+            let exception = Exception::new(from, to, ExceptionLocation::Allow);
             if exceptions.find_key(&exception.key).is_some() {
                 errors.push(ConfigError::DuplicateAllow {
                     rule: rule_name(),
@@ -98,9 +113,73 @@ impl Exceptions {
         }
     }
 
-    /// The index of the exception for `source` depending on `target`, if there is one.
-    pub(crate) fn find(&self, source: &Package, target: &Package) -> Option<usize> {
-        self.find_key(&(normalise(&source.name), normalise(&target.name)))
+    /// Validates a known violation of `rule` against its sources, targets and other exceptions,
+    /// and adds it.
+    ///
+    /// # Errors
+    ///
+    /// Returns every problem found with the entry.
+    pub(super) fn add_known(
+        &mut self,
+        def: KnownViolationDef,
+        rule: &Rule,
+        groups: &Groups,
+        packages: &[Package],
+    ) -> Result<(), Vec<ConfigError>> {
+        let KnownViolationDef {
+            from, to, reason, ..
+        } = def;
+        let mut errors = Vec::new();
+        let rule_name = || rule.name.clone();
+        let (from_ok, to_ok) = names_make_sense(rule, groups, packages, &from, &to);
+        if !from_ok {
+            errors.push(ConfigError::KnownViolationFromNotSource {
+                rule: rule_name(),
+                from: from.clone(),
+                to: to.clone(),
+            });
+        }
+        if !to_ok {
+            errors.push(ConfigError::KnownViolationToNotTarget {
+                rule: rule_name(),
+                from: from.clone(),
+                to: to.clone(),
+            });
+        }
+        if reason.is_some_and(|reason| reason.trim().is_empty()) {
+            errors.push(ConfigError::EmptyKnownViolationReason {
+                rule: rule_name(),
+                from: from.clone(),
+                to: to.clone(),
+            });
+        }
+        let exception = Exception::new(from, to, ExceptionLocation::KnownViolations);
+        match self
+            .find_key(&exception.key)
+            .map(|index| self.0[index].location)
+        {
+            Some(ExceptionLocation::Allow) => {
+                errors.push(ConfigError::KnownViolationAlsoAllowed {
+                    rule: rule_name(),
+                    from: exception.from.clone(),
+                    to: exception.to.clone(),
+                });
+            }
+            Some(ExceptionLocation::KnownViolations) => {
+                errors.push(ConfigError::DuplicateKnownViolation {
+                    rule: rule_name(),
+                    from: exception.from.clone(),
+                    to: exception.to.clone(),
+                });
+            }
+            None => {}
+        }
+        self.0.push(exception);
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
     }
 
     /// The index of the first exception with `key`, if there is one.
@@ -108,15 +187,25 @@ impl Exceptions {
         self.0.iter().position(|exception| exception.key == *key)
     }
 
-    /// The exceptions, in the order they're written.
+    /// The index of the exception for `source` depending on `target`, if there is one.
+    pub(crate) fn find(&self, source: &Package, target: &Package) -> Option<usize> {
+        self.find_key(&(normalise(&source.name), normalise(&target.name)))
+    }
+
+    /// The exceptions, in order: `allow` entries, then known violations.
     pub(crate) fn iter(&self) -> impl Iterator<Item = &Exception> {
         self.0.iter()
     }
 }
 
 impl Exception {
-    fn new(from: String, to: String) -> Self {
+    fn new(from: String, to: String, location: ExceptionLocation) -> Self {
         let key = (normalise(&from), normalise(&to));
-        Self { from, to, key }
+        Self {
+            from,
+            to,
+            location,
+            key,
+        }
     }
 }

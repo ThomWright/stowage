@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::diagnostic::ConfigWarning;
 use crate::graph::{Edge, EdgeKind, FeatureChain, Graph, MemberFeatures, PackageId};
 use crate::group::Groups;
-use crate::rule::{PathKind, Rule};
+use crate::rule::{ExceptionLocation, PathKind, Rule};
 use report::{blocks, example};
 use search::{path_kind, search_rule};
 
@@ -64,11 +64,14 @@ use search::{path_kind, search_rule};
 ///   reason: The domain does no IO.
 /// ```
 ///
-/// An unused exception's block says which rule it's in:
+/// An unused exception's block says which rule it's in, and where the exception is written:
 ///
 /// ```text
 /// error[no-sql]: unused exception for orders-domain → sqlx-core
 ///   the `allow` entry matches no violation; remove it
+///
+/// error[no-sql]: unused known violation for orders-domain → sqlx-core
+///   the entry in stowage-violations.toml matches no violation; remove it
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
@@ -131,6 +134,7 @@ pub struct UnusedException {
     rule: String,
     source: String,
     target: String,
+    location: ExceptionLocation,
 }
 
 /// One step along the path of a [`Violation`]: a dependency of the previous crate, or of the
@@ -180,6 +184,11 @@ impl UnusedException {
     /// The exception's target crate, as written.
     pub fn target(&self) -> &str {
         &self.target
+    }
+
+    /// Where the exception is written.
+    pub fn location(&self) -> ExceptionLocation {
+        self.location
     }
 }
 
@@ -272,6 +281,7 @@ pub(crate) fn check(
                     rule: rule.name.clone(),
                     source: exception.from.clone(),
                     target: exception.to.clone(),
+                    location: exception.location,
                 }),
         );
     }

@@ -1,0 +1,9 @@
+# Passes `assert_workspace()` only because both violations are known, in
+# `stowage-violations.toml`.
+
+[[forbid]]
+name = "nothing-depends-on-lib"
+from = { workspace = true }
+to = "lib"
+reach = "transitive"
+reason = "lib is being split up, so nothing new should depend on it."

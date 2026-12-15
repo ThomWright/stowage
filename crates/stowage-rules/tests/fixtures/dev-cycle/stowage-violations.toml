@@ -1,0 +1,10 @@
+[[violation]]
+rule = "nothing-depends-on-lib"
+from = "lib"
+to = "lib"
+reason = "Its tests use lib-testing, which depends on lib."
+
+[[violation]]
+rule = "nothing-depends-on-lib"
+from = "lib-testing"
+to = "lib"

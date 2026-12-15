@@ -7,7 +7,7 @@ use std::fmt;
 use super::search::path_kind;
 use super::{Hop, OptionalHop, Report, Violation};
 use crate::graph::EdgeKind;
-use crate::rule::PathKind;
+use crate::rule::{ExceptionLocation, KNOWN_VIOLATIONS_FILE, PathKind};
 
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -27,10 +27,17 @@ impl fmt::Display for Report {
             separator = "\n\n";
         }
         for unused in &self.unused_exceptions {
+            let (kind, entry) = match unused.location {
+                ExceptionLocation::Allow => ("exception", "the `allow` entry".to_owned()),
+                ExceptionLocation::KnownViolations => (
+                    "known violation",
+                    format!("the entry in {KNOWN_VIOLATIONS_FILE}"),
+                ),
+            };
             write!(
                 f,
-                "{separator}error[{}]: unused exception for {} → {}\n  \
-                 the `allow` entry matches no violation; remove it",
+                "{separator}error[{}]: unused {kind} for {} → {}\n  \
+                 {entry} matches no violation; remove it",
                 unused.rule, unused.source, unused.target,
             )?;
             separator = "\n\n";

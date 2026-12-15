@@ -204,6 +204,80 @@ pub enum ConfigError {
         to: String,
     },
 
+    /// A known violation names a rule the config doesn't have.
+    #[error("known violation `{from}` → `{to}` is for an unknown rule, `{rule}`")]
+    KnownViolationUnknownRule {
+        /// The rule's name, as written.
+        rule: String,
+        /// The entry's `from`, as written.
+        from: String,
+        /// The entry's `to`, as written.
+        to: String,
+    },
+
+    /// A known violation's `from` isn't a workspace member checked by its rule.
+    #[error(
+        "rule `{rule}`: known violation `{from}` → `{to}`: `{from}` isn't one of the rule's sources"
+    )]
+    KnownViolationFromNotSource {
+        /// The rule's name.
+        rule: String,
+        /// The entry's `from`, as written.
+        from: String,
+        /// The entry's `to`, as written.
+        to: String,
+    },
+
+    /// A known violation's `to` isn't a crate forbidden by its rule.
+    #[error("rule `{rule}`: known violation `{from}` → `{to}`: `{to}` isn't forbidden by the rule")]
+    KnownViolationToNotTarget {
+        /// The rule's name.
+        rule: String,
+        /// The entry's `from`, as written.
+        from: String,
+        /// The entry's `to`, as written.
+        to: String,
+    },
+
+    /// A known violation is also in its rule's `allow`. An exception is either intended or debt,
+    /// not both.
+    #[error(
+        "rule `{rule}`: known violation `{from}` → `{to}` is also in the rule's `allow`; keep it in one: `allow` if it's intended, or here if it's debt"
+    )]
+    KnownViolationAlsoAllowed {
+        /// The rule's name.
+        rule: String,
+        /// The entry's `from`, as written.
+        from: String,
+        /// The entry's `to`, as written.
+        to: String,
+    },
+
+    /// Two known violations are for the same rule, source and target, comparing names as groups
+    /// do. Reported for each entry after the first.
+    #[error("rule `{rule}`: more than one known violation for `{from}` → `{to}`")]
+    DuplicateKnownViolation {
+        /// The rule's name.
+        rule: String,
+        /// The entry's `from`, as written.
+        from: String,
+        /// The entry's `to`, as written.
+        to: String,
+    },
+
+    /// A known violation's `reason` is given, but empty or only whitespace.
+    #[error(
+        "rule `{rule}`: known violation `{from}` → `{to}` has an empty `reason`; say why, or leave it out"
+    )]
+    EmptyKnownViolationReason {
+        /// The rule's name.
+        rule: String,
+        /// The entry's `from`, as written.
+        from: String,
+        /// The entry's `to`, as written.
+        to: String,
+    },
+
     /// Two of a rule's `allow` entries are for the same source and target, comparing names as
     /// groups do. Reported for each entry after the first.
     #[error("rule `{rule}`: `allow` has more than one entry for `{from}` → `{to}`")]
@@ -291,7 +365,13 @@ impl ConfigError {
             | Self::AllowFromNotSource { .. }
             | Self::AllowToNotTarget { .. }
             | Self::EmptyAllowReason { .. }
-            | Self::DuplicateAllow { .. } => None,
+            | Self::DuplicateAllow { .. }
+            | Self::KnownViolationUnknownRule { .. }
+            | Self::KnownViolationFromNotSource { .. }
+            | Self::KnownViolationToNotTarget { .. }
+            | Self::KnownViolationAlsoAllowed { .. }
+            | Self::DuplicateKnownViolation { .. }
+            | Self::EmptyKnownViolationReason { .. } => None,
         }
     }
 }

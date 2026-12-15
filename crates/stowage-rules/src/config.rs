@@ -1,7 +1,7 @@
 //! A Stowage config (`stowage.toml`): its groups and rules, validated against a workspace.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use serde::Deserialize;
@@ -10,7 +10,7 @@ use crate::check::{self, Report};
 use crate::diagnostic::{ConfigError, ConfigErrors, ConfigWarning, GroupId, SchemaError};
 use crate::graph::{Graph, Package};
 use crate::group::{GroupDef, Groups};
-use crate::rule::{Rule, RuleDef};
+use crate::rule::{KNOWN_VIOLATIONS_FILE, KnownViolationDef, Rule, RuleDef};
 
 /// The groups and rules of a config, validated against a workspace.
 #[derive(Debug)]
@@ -19,6 +19,9 @@ pub struct Config {
     rules: Vec<Rule>,
     warnings: Vec<ConfigWarning>,
 }
+
+#[cfg(test)]
+mod tests;
 
 /// The config file, at the workspace root.
 const CONFIG_FILE: &str = "stowage.toml";
@@ -33,22 +36,30 @@ pub enum LoadConfigError {
         /// The workspace root.
         root: PathBuf,
     },
-    /// `stowage.toml` exists, but couldn't be read.
-    #[error("couldn't read {CONFIG_FILE} at {}: {error}", root.display())]
+    /// A config file exists, but couldn't be read.
+    #[error("couldn't read {}: {error}", path.display())]
     Read {
-        /// The workspace root.
-        root: PathBuf,
+        /// The file.
+        path: PathBuf,
         /// Why it couldn't be read.
         error: io::Error,
     },
-    /// `stowage.toml` isn't a valid config for the workspace.
-    #[error("{CONFIG_FILE} at {} is invalid:\n{errors}", root.display())]
+    /// A config file isn't valid for the workspace.
+    #[error("{} is invalid:\n{errors}", path.display())]
     Invalid {
-        /// The workspace root.
-        root: PathBuf,
-        /// Every problem found in the config.
+        /// The file.
+        path: PathBuf,
+        /// Every problem found in the file.
         errors: ConfigErrors,
     },
+}
+
+/// A known violations file as written, before validation.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KnownViolationsDef {
+    #[serde(default)]
+    violation: Vec<KnownViolationDef>,
 }
 
 /// A config file as written, before validation.
@@ -62,32 +73,77 @@ struct ConfigDef {
 }
 
 impl Config {
-    /// Reads the config in `stowage.toml`, at the root of `graph`'s workspace, and validates it
-    /// against `graph`, as [`parse`](Self::parse) does.
+    /// Reads the config at the root of `graph`'s workspace, and validates it against `graph`, as
+    /// [`parse`](Self::parse) does. The config is in `stowage.toml`, plus any known violations of
+    /// its rules in `stowage-violations.toml`, which may be left out.
     ///
     /// # Errors
     ///
-    /// If there's no `stowage.toml`, it can't be read, or it isn't valid.
+    /// If there's no `stowage.toml`, a file can't be read, or a file isn't valid. Problems with
+    /// `stowage.toml` are reported before its known violations are read.
     pub fn load(graph: &Graph) -> Result<Self, LoadConfigError> {
         let root = graph.workspace_root();
-        let source = match fs::read_to_string(root.join(CONFIG_FILE)) {
-            Ok(source) => source,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                return Err(LoadConfigError::Missing {
-                    root: root.to_owned(),
-                });
-            }
-            Err(error) => {
-                return Err(LoadConfigError::Read {
-                    root: root.to_owned(),
-                    error,
-                });
-            }
-        };
-        Self::parse(&source, graph).map_err(|errors| LoadConfigError::Invalid {
+        let config = read(&root.join(CONFIG_FILE))?.ok_or_else(|| LoadConfigError::Missing {
             root: root.to_owned(),
+        })?;
+        let known_violations = read(&root.join(KNOWN_VIOLATIONS_FILE))?;
+        Self::from_sources(root, &config, known_violations.as_deref(), graph)
+    }
+
+    /// Validates the text of a config's files against `graph`, as described on
+    /// [`load`](Self::load). `root` is where the files are, to say which one has a problem.
+    pub(crate) fn from_sources(
+        root: &Path,
+        config: &str,
+        known_violations: Option<&str>,
+        graph: &Graph,
+    ) -> Result<Self, LoadConfigError> {
+        let mut parsed = Self::parse(config, graph).map_err(|errors| LoadConfigError::Invalid {
+            path: root.join(CONFIG_FILE),
             errors,
-        })
+        })?;
+        if let Some(known_violations) = known_violations {
+            parsed
+                .add_known_violations(known_violations, graph)
+                .map_err(|errors| LoadConfigError::Invalid {
+                    path: root.join(KNOWN_VIOLATIONS_FILE),
+                    errors,
+                })?;
+        }
+        Ok(parsed)
+    }
+
+    /// Adds the known violations in `source`, the text of a known violations file, to their
+    /// rules.
+    ///
+    /// # Errors
+    ///
+    /// If the file isn't valid TOML or doesn't have the structure of a known violations file,
+    /// returns that one error. Otherwise returns every problem found, in the order of the entries.
+    fn add_known_violations(&mut self, source: &str, graph: &Graph) -> Result<(), ConfigErrors> {
+        let KnownViolationsDef { violation } = toml::from_str(source)
+            .map_err(|error| ConfigErrors(vec![ConfigError::Schema(SchemaError(error))]))?;
+        let mut errors = Vec::new();
+        for def in violation {
+            let Some(rule) = self.rules.iter_mut().find(|rule| rule.name == def.rule) else {
+                errors.push(ConfigError::KnownViolationUnknownRule {
+                    rule: def.rule,
+                    from: def.from,
+                    to: def.to,
+                });
+                continue;
+            };
+            if let Err(mut entry_errors) =
+                rule.add_known_violation(def, &self.groups, graph.packages())
+            {
+                errors.append(&mut entry_errors);
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(ConfigErrors(errors))
+        }
     }
 
     /// Parses a config and validates it against `graph`.
@@ -161,6 +217,18 @@ impl Config {
     /// features on, as described on [`Graph`].
     pub fn check(&self, graph: &Graph) -> Report {
         check::check(&self.groups, &self.rules, &self.warnings, graph)
+    }
+}
+
+/// The text of the file at `path`, or `None` if there's no such file.
+fn read(path: &Path) -> Result<Option<String>, LoadConfigError> {
+    match fs::read_to_string(path) {
+        Ok(source) => Ok(Some(source)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(LoadConfigError::Read {
+            path: path.to_owned(),
+            error,
+        }),
     }
 }
 

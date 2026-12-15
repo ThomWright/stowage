@@ -14,8 +14,9 @@ use crate::diagnostic::ConfigError;
 use crate::graph::Package;
 use crate::group::{Groups, is_valid_name};
 
-pub(crate) use def::{RuleDef, SelectorDef};
-pub(crate) use exception::Exceptions;
+pub(crate) use def::{KnownViolationDef, RuleDef, SelectorDef};
+pub use exception::ExceptionLocation;
+pub(crate) use exception::{Exceptions, KNOWN_VIOLATIONS_FILE};
 pub(crate) use selector::Selector;
 
 /// No crate in `from` may depend on a crate in `to`.
@@ -164,5 +165,22 @@ impl Rule {
         } else {
             Err(errors)
         }
+    }
+    /// Adds a known violation of this rule, after checking it against the rule's sources,
+    /// targets and other exceptions among `packages`.
+    ///
+    /// # Errors
+    ///
+    /// Returns every problem found with the entry.
+    pub(crate) fn add_known_violation(
+        &mut self,
+        def: KnownViolationDef,
+        groups: &Groups,
+        packages: &[Package],
+    ) -> Result<(), Vec<ConfigError>> {
+        let mut exceptions = std::mem::take(&mut self.exceptions);
+        let added = exceptions.add_known(def, self, groups, packages);
+        self.exceptions = exceptions;
+        added
     }
 }

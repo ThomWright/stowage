@@ -62,6 +62,17 @@ fn an_unused_exception_fails_the_check() {
 }
 
 #[test]
+fn known_violations_are_read_from_their_file() {
+    // Both of the workspace's violations are known, in its `stowage-violations.toml`.
+    let graph = Ok(fixture("dev-cycle"));
+
+    let report = check_workspace(&graph).expect("the workspace should pass");
+
+    assert_eq!(report.violations(), []);
+    assert_eq!(report.unused_exceptions(), []);
+}
+
+#[test]
 fn a_missing_config_fails_the_check() {
     let graph = Ok(fixture("features"));
 
@@ -84,17 +95,24 @@ fn an_invalid_config_fails_the_check_with_every_error() {
 
     let failure = check_workspace(&graph).expect_err("the workspace should fail");
 
-    let Failure::Config(LoadConfigError::Invalid { root, errors }) = failure else {
+    let Failure::Config(LoadConfigError::Invalid { path, errors }) = failure else {
         panic!("expected an invalid config, got {failure:?}");
     };
-    assert_eq!(root, graph.as_ref().unwrap().workspace_root());
-    // The message, with a root which reads the same on every platform.
+    assert_eq!(
+        path,
+        graph
+            .as_ref()
+            .unwrap()
+            .workspace_root()
+            .join("stowage.toml")
+    );
+    // The message, with a path which reads the same on every platform.
     let failure = Failure::Config(LoadConfigError::Invalid {
-        root: PathBuf::from("/workspace"),
+        path: PathBuf::from("/workspace/stowage.toml"),
         errors,
     });
     insta::assert_snapshot!(failure.to_string(), @"
-    stowage.toml at /workspace is invalid:
+    /workspace/stowage.toml is invalid:
     rule name `no tools` may only contain letters, digits, `-` and `_`
     rule `no tools` refers to unknown group `tools`
     rule `no tools` has an empty `reason`; say why the dependency is forbidden

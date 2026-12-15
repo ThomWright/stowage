@@ -7,3 +7,5 @@ lib ──(dev)──► lib-testing ──► lib
 ```
 
 Cargo allows a cycle like this only through a dev-dependency.
+
+Its [`stowage.toml`](stowage.toml) forbids depending on `lib`, which both crates do. Both violations are listed in [`stowage-violations.toml`](stowage-violations.toml), so checking it passes.

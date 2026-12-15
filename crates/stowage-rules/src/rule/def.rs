@@ -46,6 +46,21 @@ pub(crate) struct AllowDef {
     pub(super) reason: String,
 }
 
+/// A known violation as written, in the known violations file. Deserialising checks only its
+/// shape. [`Rule::add_known_violation`](super::Rule::add_known_violation) checks that it makes
+/// sense.
+#[derive(Debug, Deserialize)]
+#[serde(
+    deny_unknown_fields,
+    expecting = "a table with `rule`, `from`, `to` and an optional `reason`"
+)]
+pub(crate) struct KnownViolationDef {
+    pub(crate) rule: String,
+    pub(crate) from: String,
+    pub(crate) to: String,
+    pub(crate) reason: Option<String>,
+}
+
 /// A rule's `from` or `to` as written: a crate name or a list of them (shorthand for an inline
 /// group with just `name`), `{ group = ... }`, or an inline group.
 #[derive(Debug)]

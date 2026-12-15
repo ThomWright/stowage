@@ -144,6 +144,22 @@ allow = [
 
 An entry matching no violation fails the test, so an exception can't outlive the dependency it was for.
 
+### Adopting a rule
+
+A new rule may already be broken in many places. To adopt it without fixing them all first, list its violations in `stowage-violations.toml`, next to `stowage.toml`:
+
+```toml
+[[violation]]
+rule = "domain-is-independent-of-sql"
+from = "orders-domain"
+to = "sqlx-core"
+reason = "Being moved into orders-db."
+```
+
+Known violations aren't reported, but new ones are. Once one is fixed, its entry matches nothing and fails the test, so the list can only shrink. `reason` is optional.
+
+Known violations are debt, to be fixed. For a dependency which is meant to stay, use `allow` instead.
+
 ## Which dependencies are checked
 
 ### Path kinds

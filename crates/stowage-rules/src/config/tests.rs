@@ -1,0 +1,315 @@
+//! Tests of loading a config from the text of its files: known violations, and how they're
+//! checked.
+//!
+//! Parsing a single `stowage.toml` is tested through [`Config::parse`], in `tests/config.rs`.
+
+use std::path::Path;
+use std::sync::LazyLock;
+
+use super::{Config, LoadConfigError};
+use crate::diagnostic::ConfigError;
+use crate::graph::Graph;
+use crate::graph::fixtures::fixture;
+use crate::{ExceptionLocation, UnusedException};
+
+static ORDERS: LazyLock<Graph> = LazyLock::new(|| fixture("orders"));
+static ORDERS_BROKEN: LazyLock<Graph> = LazyLock::new(|| fixture("orders-broken"));
+
+/// The `orders` rules, broken once each by `orders-broken`.
+const ORDERS_RULES: &str = include_str!("../../tests/fixtures/orders/stowage.toml");
+
+/// Loads a config from the text of its files, at a root which reads the same on every platform.
+fn load(
+    config: &str,
+    known_violations: Option<&str>,
+    graph: &Graph,
+) -> Result<Config, LoadConfigError> {
+    Config::from_sources(Path::new("/workspace"), config, known_violations, graph)
+}
+
+/// The errors in a known violations file, which must be the file reported as invalid.
+fn errors(config: &str, known_violations: &str, graph: &Graph) -> Vec<ConfigError> {
+    match load(config, Some(known_violations), graph) {
+        Err(LoadConfigError::Invalid { path, errors }) => {
+            assert_eq!(
+                path.file_name(),
+                Some("stowage-violations.toml".as_ref()),
+                "the known violations file should be the invalid one"
+            );
+            errors.0
+        }
+        other => panic!("expected an invalid known violations file, got {other:?}"),
+    }
+}
+
+/// The (source, target) of each violation reported.
+fn reported(config: &str, known_violations: Option<&str>, graph: &Graph) -> Vec<(String, String)> {
+    load(config, known_violations, graph)
+        .expect("the config loads")
+        .check(graph)
+        .violations()
+        .iter()
+        .map(|v| (v.source().to_owned(), v.target().to_owned()))
+        .collect()
+}
+
+fn pair(source: &str, target: &str) -> (String, String) {
+    (source.to_owned(), target.to_owned())
+}
+
+mod loading {
+    use super::*;
+
+    #[test]
+    fn no_known_violations_file_is_fine() {
+        assert!(load(ORDERS_RULES, None, &ORDERS).is_ok());
+    }
+
+    #[test]
+    fn an_empty_known_violations_file_is_valid() {
+        assert!(load(ORDERS_RULES, Some(""), &ORDERS).is_ok());
+    }
+
+    #[test]
+    fn a_known_violation_needs_no_reason() {
+        let known = r#"
+            [[violation]]
+            rule = "domain-is-the-bottom-layer"
+            from = "orders-domain"
+            to = "orders-ids"
+        "#;
+        assert!(load(ORDERS_RULES, Some(known), &ORDERS_BROKEN).is_ok());
+    }
+
+    #[test]
+    fn a_misspelt_key_is_a_schema_error_in_the_known_violations_file() {
+        let known = r#"
+            [[violation]]
+            rule = "domain-is-the-bottom-layer"
+            from = "orders-domain"
+            to = "orders-ids"
+            reasons = "misspelt"
+        "#;
+        assert!(matches!(
+            errors(ORDERS_RULES, known, &ORDERS_BROKEN)[..],
+            [ConfigError::Schema(_)]
+        ));
+    }
+
+    #[test]
+    fn an_invalid_config_is_reported_before_its_known_violations() {
+        let config = "[[forbid]]\nname = \"r\"";
+        let known = "not toml";
+        let Err(LoadConfigError::Invalid { path, .. }) = load(config, Some(known), &ORDERS) else {
+            panic!("expected an invalid config");
+        };
+        assert_eq!(path.file_name(), Some("stowage.toml".as_ref()));
+    }
+
+    #[test]
+    fn every_problem_with_known_violations_is_reported() {
+        let config = r#"
+            [[forbid]]
+            name = "r"
+            from = "orders-domain"
+            to = { workspace = true }
+            reason = "r"
+            allow = [{ from = "orders-domain", to = "orders-ids", reason = "r" }]
+        "#;
+        let known = r#"
+            [[violation]]
+            rule = "nope"
+            from = "orders-domain"
+            to = "orders-db"
+
+            [[violation]]
+            rule = "r"
+            from = "orders-api"
+            to = "orders-db"
+
+            [[violation]]
+            rule = "r"
+            from = "orders-domain"
+            to = "tokio"
+
+            [[violation]]
+            rule = "r"
+            from = "orders-domain"
+            to = "orders-ids"
+
+            [[violation]]
+            rule = "r"
+            from = "orders-domain"
+            to = "orders-db"
+
+            [[violation]]
+            rule = "r"
+            from = "orders_domain"
+            to = "orders-db"
+
+            [[violation]]
+            rule = "r"
+            from = "orders-domain"
+            to = "orders-api"
+            reason = "  "
+        "#;
+        let errors = errors(config, known, &ORDERS_BROKEN);
+        let entry = |from: &str, to: &str| ("r".to_owned(), from.to_owned(), to.to_owned());
+        let (rule, from, to) = entry("orders-api", "orders-db");
+        let from_not_source = ConfigError::KnownViolationFromNotSource { rule, from, to };
+        let (rule, from, to) = entry("orders-domain", "tokio");
+        let to_not_target = ConfigError::KnownViolationToNotTarget { rule, from, to };
+        let (rule, from, to) = entry("orders-domain", "orders-ids");
+        let also_allowed = ConfigError::KnownViolationAlsoAllowed { rule, from, to };
+        let (rule, from, to) = entry("orders_domain", "orders-db");
+        let duplicate = ConfigError::DuplicateKnownViolation { rule, from, to };
+        let (rule, from, to) = entry("orders-domain", "orders-api");
+        let empty_reason = ConfigError::EmptyKnownViolationReason { rule, from, to };
+        assert_eq!(
+            errors,
+            [
+                ConfigError::KnownViolationUnknownRule {
+                    rule: "nope".to_owned(),
+                    from: "orders-domain".to_owned(),
+                    to: "orders-db".to_owned(),
+                },
+                from_not_source,
+                to_not_target,
+                also_allowed,
+                duplicate,
+                empty_reason,
+            ]
+        );
+        let messages: Vec<String> = errors.iter().map(ToString::to_string).collect();
+        insta::assert_snapshot!(messages.join("\n"), @"
+        known violation `orders-domain` → `orders-db` is for an unknown rule, `nope`
+        rule `r`: known violation `orders-api` → `orders-db`: `orders-api` isn't one of the rule's sources
+        rule `r`: known violation `orders-domain` → `tokio`: `tokio` isn't forbidden by the rule
+        rule `r`: known violation `orders-domain` → `orders-ids` is also in the rule's `allow`; keep it in one: `allow` if it's intended, or here if it's debt
+        rule `r`: more than one known violation for `orders_domain` → `orders-db`
+        rule `r`: known violation `orders-domain` → `orders-api` has an empty `reason`; say why, or leave it out
+        ");
+    }
+}
+
+mod checking {
+    use super::*;
+
+    #[test]
+    fn a_known_violation_is_not_reported() {
+        let known = r#"
+            [[violation]]
+            rule = "domain-is-the-bottom-layer"
+            from = "orders-domain"
+            to = "orders-ids"
+        "#;
+        let all = reported(ORDERS_RULES, None, &ORDERS_BROKEN);
+        let with_known = reported(ORDERS_RULES, Some(known), &ORDERS_BROKEN);
+        let expected: Vec<_> = all
+            .into_iter()
+            .filter(|violation| *violation != pair("orders-domain", "orders-ids"))
+            .collect();
+        assert_eq!(with_known, expected);
+        assert_eq!(with_known.len(), 4, "the other rules' violations remain");
+    }
+
+    #[test]
+    fn a_known_transitive_violation_matches_its_source_and_target() {
+        // `orders-domain` reaches `sqlx-core` through `db-pool`.
+        let known = r#"
+            [[violation]]
+            rule = "domain-is-independent-of-infrastructure"
+            from = "orders-domain"
+            to = "sqlx-core"
+        "#;
+        let reported = reported(ORDERS_RULES, Some(known), &ORDERS_BROKEN);
+        assert!(!reported.contains(&pair("orders-domain", "sqlx-core")));
+        assert_eq!(reported.len(), 4);
+    }
+
+    #[test]
+    fn a_workspace_whose_violations_are_all_known_passes() {
+        let known = r#"
+            [[violation]]
+            rule = "domain-is-the-bottom-layer"
+            from = "orders-domain"
+            to = "orders-ids"
+
+            [[violation]]
+            rule = "only-test-harnesses-depend-on-entrypoints"
+            from = "orders-api"
+            to = "orders-worker"
+
+            [[violation]]
+            rule = "nothing-depends-on-test-harnesses"
+            from = "orders-worker"
+            to = "orders-tests"
+
+            [[violation]]
+            rule = "domain-is-independent-of-infrastructure"
+            from = "orders-domain"
+            to = "sqlx-core"
+
+            [[violation]]
+            rule = "domain-does-not-serialise"
+            from = "orders-domain"
+            to = "serde"
+        "#;
+        let config = load(ORDERS_RULES, Some(known), &ORDERS_BROKEN).expect("the config loads");
+        assert!(config.check(&ORDERS_BROKEN).passed());
+    }
+
+    #[test]
+    fn an_unused_known_violation_fails_the_check() {
+        let known = r#"
+            [[violation]]
+            rule = "domain-is-the-bottom-layer"
+            from = "orders-domain"
+            to = "orders-db"
+        "#;
+        let config = load(ORDERS_RULES, Some(known), &ORDERS).expect("the config loads");
+        let report = config.check(&ORDERS);
+        assert!(!report.passed());
+        let unused: Vec<_> = report
+            .unused_exceptions()
+            .iter()
+            .map(|u| (u.rule(), u.source(), u.target(), u.location()))
+            .collect();
+        assert_eq!(
+            unused,
+            [(
+                "domain-is-the-bottom-layer",
+                "orders-domain",
+                "orders-db",
+                ExceptionLocation::KnownViolations
+            )]
+        );
+        insta::assert_snapshot!(report.to_string(), @"
+        error[domain-is-the-bottom-layer]: unused known violation for orders-domain → orders-db
+          the entry in stowage-violations.toml matches no violation; remove it
+
+        1 unused exception
+        ");
+    }
+
+    #[test]
+    fn an_unused_allow_entry_is_in_allow() {
+        let config = r#"
+            [[forbid]]
+            name = "r"
+            from = "orders-domain"
+            to = { workspace = true }
+            reason = "r"
+            allow = [{ from = "orders-domain", to = "orders-db", reason = "r" }]
+        "#;
+        let report = load(config, None, &ORDERS)
+            .expect("the config loads")
+            .check(&ORDERS);
+        let locations: Vec<_> = report
+            .unused_exceptions()
+            .iter()
+            .map(UnusedException::location)
+            .collect();
+        assert_eq!(locations, [ExceptionLocation::Allow]);
+    }
+}
