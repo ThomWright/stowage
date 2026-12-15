@@ -1316,3 +1316,105 @@ fn the_report_shows_unused_exceptions_after_the_violations() {
     1 violation of 1 rule, 1 unused exception
     ");
 }
+
+#[test]
+fn a_violation_reached_only_through_another_is_folded_under_it() {
+    // Both members reach `sqlx-core` only through `orders-db`, so removing `orders-db` removes it.
+    let toml = r#"
+        [[forbid]]
+        name = "r"
+        from = ["orders-api", "orders-worker"]
+        to = ["orders-db", "sqlx-core"]
+        reach = "transitive"
+        reason = "r"
+    "#;
+    let config = Config::parse(toml, &ORDERS).expect("config is valid");
+    let report = config.check(&ORDERS);
+    let caused_by: Vec<_> = report
+        .violations()
+        .iter()
+        .map(|v| (v.source(), v.target(), v.caused_by()))
+        .collect();
+    assert_eq!(
+        caused_by,
+        [
+            ("orders-api", "orders-db", None),
+            ("orders-api", "sqlx-core", Some("orders-db")),
+            ("orders-worker", "orders-db", None),
+            ("orders-worker", "sqlx-core", Some("orders-db")),
+        ]
+    );
+    insta::assert_snapshot!(report.to_string(), @"
+    error[r]: 2 members depend on orders-db
+      e.g. orders-api → orders-db
+      brought in by:
+      - orders-api (directly)
+      - orders-worker (directly)
+      also brings in: sqlx-core
+      reason: r
+
+    4 violations of 1 rule
+    ");
+}
+
+#[test]
+fn a_violation_is_folded_only_if_it_is_for_every_member_of_the_block() {
+    // `orders-db` reaches `sqlx-core` itself, not through `orders-db`, so removing `orders-db`
+    // wouldn't remove `sqlx-core` for every member.
+    let toml = r#"
+        [[forbid]]
+        name = "r"
+        from = { workspace = true }
+        to = ["orders-db", "sqlx-core"]
+        reach = "transitive"
+        reason = "r"
+    "#;
+    let config = Config::parse(toml, &ORDERS).expect("config is valid");
+    let report = config.check(&ORDERS);
+    assert!(report.violations().iter().all(|v| v.caused_by().is_none()));
+    insta::assert_snapshot!(report.to_string(), @"
+    error[r]: 3 members depend on orders-db
+      e.g. orders-api → orders-db
+      brought in by:
+      - orders-api (directly)
+      - orders-worker (directly)
+      reason: r
+
+    error[r]: 4 members depend on sqlx-core
+      e.g. orders-db → db-pool → sqlx-core
+      brought in by:
+      - orders-db via db-pool
+      reason: r
+
+    7 violations of 1 rule
+    ");
+}
+
+#[test]
+fn several_violations_can_be_folded_under_one() {
+    // `orders-db` brings in both `sqlx-core`, through `db-pool`, and `serde`.
+    let toml = r#"
+        [groups]
+        db = { name = "orders-db" }
+        sql = { name = "sqlx-core" }
+        serialisation = { name = "serde" }
+
+        [[forbid]]
+        name = "r"
+        from = ["orders-api", "orders-worker"]
+        to = { group = ["db", "sql", "serialisation"] }
+        reach = "transitive"
+        reason = "r"
+    "#;
+    insta::assert_snapshot!(report(toml, &ORDERS), @"
+    error[r]: 2 members depend on orders-db (db)
+      e.g. orders-api → orders-db
+      brought in by:
+      - orders-api (directly)
+      - orders-worker (directly)
+      also brings in: serde (serialisation), sqlx-core (sql)
+      reason: r
+
+    6 violations of 1 rule
+    ");
+}

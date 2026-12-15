@@ -54,6 +54,16 @@ use search::{path_kind, search_rule};
 /// A block with one violation names its source in the header instead. If it also has only one
 /// way in, its path already shows that way in, so the list is left out.
 ///
+/// A block whose violations are all [caused by](Violation::caused_by) the same other violation is
+/// folded into that violation's block, which lists its target instead:
+///
+/// ```text
+/// error[domain-does-no-io]: orders-domain depends on tonic (grpc)
+///   orders-domain → tonic
+///   also brings in: hyper (http), tokio (async-runtime)
+///   reason: The domain does no IO.
+/// ```
+///
 /// An unused exception's block says which rule it's in:
 ///
 /// ```text
@@ -89,6 +99,8 @@ pub struct Violation {
     /// for a violation shown as its block's example, and empty for the others.
     optional_hops: Vec<OptionalHop>,
     ways_in: Vec<WayIn>,
+    /// The violation this one is folded under, as described on [`Violation::caused_by`].
+    caused_by: Option<Hop>,
 }
 
 /// A hop on the path of a [`Violation`] to an optional dependency, with the features turning it on.
@@ -212,6 +224,16 @@ impl Violation {
     pub fn path(&self) -> &[Hop] {
         &self.path
     }
+
+    /// The target of another violation which causes this one, so removing that dependency removes
+    /// this one too. It's another violation of the same rule with the same source, on every
+    /// forbidden path to this violation's target, and not caused by another itself.
+    ///
+    /// Only set when that holds for every member with this violation, and those members are
+    /// exactly the members with the other violation, so the report can show the two together.
+    pub fn caused_by(&self) -> Option<&str> {
+        self.caused_by.as_ref().map(|hop| hop.name.as_str())
+    }
 }
 
 impl Hop {
@@ -255,12 +277,58 @@ pub(crate) fn check(
     }
     let (mut violations, paths): (Vec<Violation>, Vec<(PackageId, Vec<Edge>)>) =
         found.into_iter().unzip();
+    fold_only_whole_blocks(&mut violations);
     add_optional_hops(&mut violations, &paths, graph);
     Report {
         violations,
         unused_exceptions,
         warnings: warnings.to_vec(),
         ambiguous_names: ambiguous_names(graph),
+    }
+}
+
+/// Unsets [`Violation::caused_by`] for a block's violations unless they're all caused by the same
+/// violation, and its block has exactly the same sources. Otherwise removing that dependency
+/// wouldn't remove the block for every member listed in it.
+fn fold_only_whole_blocks(violations: &mut [Violation]) {
+    type Key<'a> = (&'a str, &'a str, &'a str);
+    let mut sources: BTreeMap<Key<'_>, BTreeSet<(&str, &str)>> = BTreeMap::new();
+    let mut causes: BTreeMap<Key<'_>, BTreeSet<Option<&Hop>>> = BTreeMap::new();
+    for violation in violations.iter() {
+        let key = (
+            violation.rule.as_str(),
+            violation.target.as_str(),
+            violation.target_version.as_str(),
+        );
+        sources
+            .entry(key)
+            .or_default()
+            .insert((&violation.source, &violation.source_version));
+        causes
+            .entry(key)
+            .or_default()
+            .insert(violation.caused_by.as_ref());
+    }
+    let folded: BTreeSet<(String, String, String)> = causes
+        .iter()
+        .filter(|(key, causes)| {
+            let [Some(cause)] = causes.iter().collect::<Vec<_>>()[..] else {
+                return false;
+            };
+            let cause_key = (key.0, cause.name.as_str(), cause.version.as_str());
+            sources.get(&cause_key) == sources.get(*key)
+        })
+        .map(|(key, _)| (key.0.to_owned(), key.1.to_owned(), key.2.to_owned()))
+        .collect();
+    for violation in violations {
+        let key = (
+            violation.rule.clone(),
+            violation.target.clone(),
+            violation.target_version.clone(),
+        );
+        if !folded.contains(&key) {
+            violation.caused_by = None;
+        }
     }
 }
 
@@ -371,6 +439,7 @@ fn check_rule(groups: &Groups, rule: &Rule, graph: &Graph) -> RuleResult {
                         kind,
                     })
                     .collect(),
+                caused_by: found.folded.get(&package).map(|&cause| hop(graph, cause)),
             };
             violations.push((violation, (resolution.source, path.edges)));
         }

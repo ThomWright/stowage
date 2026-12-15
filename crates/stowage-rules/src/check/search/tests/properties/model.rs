@@ -76,6 +76,41 @@ impl RuleScenario {
         }
     }
 
+    /// Each violation folded under another, by the definition on [`RuleSearch::folded`]: `T`
+    /// is folded under `U` if `U` is another violation, and every violating path to `T` goes
+    /// through `U`. Of several such `U`, it's the one which isn't folded itself.
+    fn folded(&self) -> BTreeMap<PackageId, PackageId> {
+        let violations = self.model(&self.excepted).violations;
+        // The other violations on every violating path to each target.
+        let on_every_path: BTreeMap<PackageId, BTreeSet<PackageId>> = violations
+            .iter()
+            .map(|(&target, paths)| {
+                let through = |path: &Vec<Edge>| -> BTreeSet<PackageId> {
+                    path[..path.len() - 1]
+                        .iter()
+                        .map(|edge| edge.to.package)
+                        .filter(|package| *package != target && violations.contains_key(package))
+                        .collect()
+                };
+                let mut common = through(&paths[0]);
+                for path in &paths[1..] {
+                    common = common.intersection(&through(path)).copied().collect();
+                }
+                (target, common)
+            })
+            .collect();
+        on_every_path
+            .iter()
+            .filter_map(|(&target, under)| {
+                let outermost = under
+                    .iter()
+                    .copied()
+                    .find(|candidate| on_every_path[candidate].is_empty())?;
+                Some((target, outermost))
+            })
+            .collect()
+    }
+
     /// The indexes of the exceptions used: those for a target which is a violation without the
     /// exception.
     fn used(&self) -> BTreeSet<usize> {
@@ -219,6 +254,12 @@ proptest! {
     #[test]
     fn the_ways_in_match_the_model(rule in rule_scenarios()) {
         prop_assert_eq!(rule.search().ways_in, rule.model(&rule.excepted).ways_in);
+    }
+
+    /// The search folds exactly the violations folded by the model, under the same violation.
+    #[test]
+    fn the_folded_violations_match_the_model(rule in rule_scenarios()) {
+        prop_assert_eq!(rule.search().folded, rule.folded());
     }
 
     /// The search finds exactly the exceptions used, according to the model.

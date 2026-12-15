@@ -563,6 +563,113 @@ mod ways_in {
     }
 }
 
+mod folding {
+    use super::*;
+    use crate::check::search::search_rule;
+    use crate::rule::Target;
+
+    const S: usize = SOURCE;
+    const A: usize = 1;
+    const T: usize = 2;
+    const U: usize = 3;
+    const V: usize = 4;
+
+    /// Each violation folded under another, as (target, violation it's folded under), for a
+    /// transitive rule forbidding `forbidden` and with exceptions for `excepted`.
+    fn folded_of_kinds(
+        edges: &[Edge],
+        forbidden: &[usize],
+        excepted: &[usize],
+        kinds: &[PathKind],
+    ) -> Vec<(PackageId, PackageId)> {
+        let target = |package: PackageId| {
+            if let Some(index) = excepted.iter().position(|&e| id(e) == package) {
+                Target::Excepted(index)
+            } else if forbidden.iter().any(|&f| id(f) == package) {
+                Target::Forbidden
+            } else {
+                Target::Unselected
+            }
+        };
+        search_rule(
+            &resolution(edges.iter().copied()),
+            target,
+            |package| package == id(SOURCE),
+            Reach::Transitive,
+            &kinds.iter().copied().collect(),
+        )
+        .folded
+        .into_iter()
+        .collect()
+    }
+
+    fn folded(
+        edges: &[Edge],
+        forbidden: &[usize],
+        excepted: &[usize],
+    ) -> Vec<(PackageId, PackageId)> {
+        folded_of_kinds(edges, forbidden, excepted, &ALL_KINDS)
+    }
+
+    #[test]
+    fn a_violation_reached_only_through_another_is_folded_under_it() {
+        let edges = [
+            normal(on_target(S), on_target(U)),
+            normal(on_target(U), on_target(T)),
+        ];
+        assert_eq!(folded(&edges, &[U, T], &[]), [(id(T), id(U))]);
+    }
+
+    #[test]
+    fn a_violation_with_a_route_around_the_other_is_not_folded() {
+        let edges = [
+            normal(on_target(S), on_target(U)),
+            normal(on_target(U), on_target(T)),
+            normal(on_target(S), on_target(A)),
+            normal(on_target(A), on_target(T)),
+        ];
+        assert_eq!(folded(&edges, &[U, T], &[]), []);
+    }
+
+    #[test]
+    fn a_violation_is_folded_under_the_outermost_of_a_chain() {
+        // `V` comes after `U` in package order, but it's the outermost.
+        let edges = [
+            normal(on_target(S), on_target(V)),
+            normal(on_target(V), on_target(U)),
+            normal(on_target(U), on_target(T)),
+        ];
+        assert_eq!(
+            folded(&edges, &[U, V, T], &[]),
+            [(id(T), id(V)), (id(U), id(V))]
+        );
+    }
+
+    #[test]
+    fn nothing_is_folded_under_a_crate_with_an_exception() {
+        let edges = [
+            normal(on_target(S), on_target(U)),
+            normal(on_target(U), on_target(T)),
+        ];
+        assert_eq!(folded(&edges, &[U, T], &[U]), []);
+    }
+
+    #[test]
+    fn only_paths_of_the_rules_kinds_can_route_around() {
+        // A dev path to `T` routes around `U` only when the rule checks dev paths.
+        let edges = [
+            normal(on_target(S), on_target(U)),
+            normal(on_target(U), on_target(T)),
+            dev(on_target(S), on_target(T)),
+        ];
+        assert_eq!(folded(&edges, &[U, T], &[]), []);
+        assert_eq!(
+            folded_of_kinds(&edges, &[U, T], &[], &[PathKind::Normal, PathKind::Build]),
+            [(id(T), id(U))]
+        );
+    }
+}
+
 mod properties {
     use super::*;
 

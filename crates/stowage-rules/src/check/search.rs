@@ -30,6 +30,9 @@ pub(super) struct RuleSearch {
     pub(super) ways_in: BTreeMap<PackageId, WaysIn>,
     /// The indexes of the rule's exceptions for a target which would otherwise be a violation.
     pub(super) used: BTreeSet<usize>,
+    /// Each target of `violations` folded under another, as found by [`folded`]: removing the
+    /// other removes it too.
+    pub(super) folded: BTreeMap<PackageId, PackageId>,
 }
 
 /// Searches the resolution of a source crate for violations of a rule, and for the exceptions
@@ -82,6 +85,8 @@ pub(super) fn search_rule(
             Target::Unselected => unreachable!("only selected targets are reported"),
         }
     }
+    let violations: BTreeSet<PackageId> = found.violations.keys().copied().collect();
+    found.folded = folded(&steps, &violations, kinds);
     found
 }
 
@@ -261,6 +266,129 @@ fn ways_in(
         found.insert(target, ways);
     }
     found
+}
+
+/// Each of `violations` folded under another: `T` is folded under `U` if `U` is another of
+/// `violations`, and every path to `T` found by [`steps`] whose kind is in `kinds` goes through
+/// `U`. Of several such `U`, `T` is folded under the first, in package order, which isn't folded
+/// itself: the outermost.
+fn folded(
+    steps: &[Step],
+    violations: &BTreeSet<PackageId>,
+    kinds: &BTreeSet<PathKind>,
+) -> BTreeMap<PackageId, PackageId> {
+    // A violation can only be folded under another.
+    let Some(&(start, _, _)) = steps.first().filter(|_| violations.len() > 1) else {
+        return BTreeMap::new();
+    };
+    let violations: Vec<PackageId> = violations.iter().copied().collect();
+    let index = |package| violations.binary_search(&package).ok();
+    // The steps out of each state, and the states in an order where each comes after every state
+    // with a step into it, so one pass over them is enough. Steps only go back to the source, from
+    // which the search goes no further, so there's always such an order.
+    let mut steps_out: BTreeMap<State, Vec<State>> = BTreeMap::new();
+    let mut steps_in: BTreeMap<State, usize> = BTreeMap::new();
+    for &(from, _, to) in steps {
+        steps_out.entry(from).or_default().push(to);
+        *steps_in.entry(to).or_default() += 1;
+    }
+    let mut order = Vec::new();
+    let mut ready = VecDeque::from([start]);
+    while let Some(state) = ready.pop_front() {
+        order.push(state);
+        for to in steps_out.get(&state).into_iter().flatten() {
+            if let Some(left) = steps_in.get_mut(to) {
+                *left -= 1;
+                if *left == 0 {
+                    ready.push_back(*to);
+                }
+            }
+        }
+    }
+    // The violations on every path to each state, before the state itself, as sets of indexes into
+    // `violations`.
+    let mut on_every_path: BTreeMap<State, Violations> =
+        BTreeMap::from([(start, Violations::none(violations.len()))]);
+    for state in order {
+        let Some(before) = on_every_path.get(&state) else {
+            continue;
+        };
+        let mut through = before.clone();
+        if let Some(index) = index(state.0.package).filter(|_| state != start) {
+            through.insert(index);
+        }
+        for to in steps_out.get(&state).into_iter().flatten() {
+            match on_every_path.entry(*to) {
+                Entry::Vacant(entry) => {
+                    entry.insert(through.clone());
+                }
+                Entry::Occupied(mut entry) => entry.get_mut().keep_only(&through),
+            }
+        }
+    }
+    // The other violations on every violating path to each violation.
+    let mut under: BTreeMap<usize, Violations> = BTreeMap::new();
+    for (&(node, kind), through) in &on_every_path {
+        let violating = kind.is_some_and(|kind| kinds.contains(&kind));
+        let Some(target) = index(node.package).filter(|_| violating) else {
+            continue;
+        };
+        let mut through = through.clone();
+        through.remove(target);
+        match under.entry(target) {
+            Entry::Vacant(entry) => {
+                entry.insert(through);
+            }
+            Entry::Occupied(mut entry) => entry.get_mut().keep_only(&through),
+        }
+    }
+    under
+        .iter()
+        .filter_map(|(&target, candidates)| {
+            let outermost = candidates
+                .iter()
+                .find(|candidate| under.get(candidate).is_some_and(Violations::is_empty))?;
+            Some((violations[target], violations[outermost]))
+        })
+        .collect()
+}
+
+/// A set of indexes into a list of violations, as a bitset.
+#[derive(Clone)]
+struct Violations(Vec<u64>);
+
+impl Violations {
+    fn none(len: usize) -> Self {
+        Violations(vec![0; len.div_ceil(64)])
+    }
+
+    fn insert(&mut self, index: usize) {
+        self.0[index / 64] |= 1 << (index % 64);
+    }
+
+    fn remove(&mut self, index: usize) {
+        self.0[index / 64] &= !(1 << (index % 64));
+    }
+
+    /// Removes every index not in `other`.
+    fn keep_only(&mut self, other: &Violations) {
+        for (word, other) in self.0.iter_mut().zip(&other.0) {
+            *word &= other;
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.iter().all(|&word| word == 0)
+    }
+
+    /// The indexes in the set, in order.
+    fn iter(&self) -> impl Iterator<Item = usize> + '_ {
+        self.0.iter().enumerate().flat_map(|(word_index, &word)| {
+            (0..64)
+                .filter(move |bit| word & (1 << bit) != 0)
+                .map(move |bit| word_index * 64 + bit)
+        })
+    }
 }
 
 /// The kind of a path made of just one edge of `kind`.

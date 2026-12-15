@@ -59,6 +59,7 @@ fn violation_of(
                 kind,
             })
             .collect(),
+        caused_by: None,
     }
 }
 

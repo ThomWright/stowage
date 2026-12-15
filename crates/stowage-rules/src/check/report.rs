@@ -20,9 +20,10 @@ impl fmt::Display for Report {
             }
             separator = "\n\n";
         }
+        let caused = self.caused();
         for block in blocks(&self.violations) {
             f.write_str(separator)?;
-            self.fmt_block(&block, f)?;
+            self.fmt_block(&block, &caused, f)?;
             separator = "\n\n";
         }
         for unused in &self.unused_exceptions {
@@ -55,13 +56,17 @@ impl fmt::Display for Report {
 
 /// `violations` grouped into blocks, as described on [`Report`], each a list of indexes into
 /// `violations`. Blocks are ordered by rule, then by their first source, then by target, and each
-/// block's violations by source.
+/// block's violations by source. A violation [caused by](Violation::caused_by) another is in no
+/// block, since it's listed in the other's.
 pub(super) fn blocks(violations: &[Violation]) -> Vec<Vec<usize>> {
     // The violations are ordered by rule, then source, then target, so the blocks are in order of
     // their first violation.
     let mut blocks: Vec<Vec<usize>> = Vec::new();
     let mut indexes = BTreeMap::new();
     for (index, violation) in violations.iter().enumerate() {
+        if violation.caused_by.is_some() {
+            continue;
+        }
         let key = (
             violation.rule.as_str(),
             violation.target.as_str(),
@@ -88,9 +93,19 @@ pub(super) fn example(violations: &[Violation], block: &[usize]) -> Option<usize
         .min_by_key(|&index| violations[index].path.len())
 }
 
+/// The targets of the violations caused by each violation, as (name, version, group), keyed by
+/// the rule and the causing violation's target, as (rule, name, version).
+type Caused<'a> =
+    BTreeMap<(&'a str, &'a str, &'a str), BTreeSet<(&'a str, &'a str, Option<&'a str>)>>;
+
 impl Report {
     /// Writes a block of violations, as made by [`blocks`], which is never empty.
-    fn fmt_block(&self, block: &[usize], f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt_block(
+        &self,
+        block: &[usize],
+        caused: &Caused<'_>,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
         let Some(example) = example(&self.violations, block) else {
             return Ok(());
         };
@@ -128,7 +143,52 @@ impl Report {
                 self.fmt_ways_in(example, member, &dependencies, f)?;
             }
         }
+        self.fmt_also_brings_in(example, caused, f)?;
         write!(f, "\n  reason: {}", example.reason)
+    }
+
+    /// The targets of the violations [caused by](Violation::caused_by) each violation.
+    fn caused(&self) -> Caused<'_> {
+        let mut caused = Caused::new();
+        for violation in &self.violations {
+            if let Some(cause) = &violation.caused_by {
+                caused
+                    .entry((&violation.rule, &cause.name, &cause.version))
+                    .or_default()
+                    .insert((
+                        &violation.target,
+                        &violation.target_version,
+                        violation.target_group.as_deref(),
+                    ));
+            }
+        }
+        caused
+    }
+
+    /// Writes the targets of the violations caused by `example`'s, if there are any, by name.
+    fn fmt_also_brings_in(
+        &self,
+        example: &Violation,
+        caused: &Caused<'_>,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        let key = (
+            example.rule.as_str(),
+            example.target.as_str(),
+            example.target_version.as_str(),
+        );
+        let Some(caused) = caused.get(&key) else {
+            return Ok(());
+        };
+        let mut separator = "\n  also brings in: ";
+        for &(name, version, group) in caused {
+            write!(f, "{separator}{}", self.crate_name(name, version))?;
+            if let Some(group) = group {
+                write!(f, " ({group})")?;
+            }
+            separator = ", ";
+        }
+        Ok(())
     }
 
     /// Writes one line of a block's ways in: `member`, which depends on each of `dependencies` by
