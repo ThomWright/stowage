@@ -1,7 +1,5 @@
 //! Exceptions to a rule: a source crate may depend on a target crate, despite the rule.
 
-use std::collections::BTreeSet;
-
 use super::Rule;
 use super::def::AllowDef;
 use crate::diagnostic::ConfigError;
@@ -24,6 +22,27 @@ pub(crate) struct Exception {
     key: (String, String),
 }
 
+/// Whether an exception's crates make sense for a rule: (whether `from` names one of the rule's
+/// sources, whether `to` names one of its targets), among `packages`.
+fn names_make_sense(
+    rule: &Rule,
+    groups: &Groups,
+    packages: &[Package],
+    from: &str,
+    to: &str,
+) -> (bool, bool) {
+    let named = |name: &str| {
+        let name = normalise(name);
+        packages
+            .iter()
+            .filter(move |package| normalise(&package.name) == name)
+    };
+    (
+        named(from).any(|package| rule.is_source(groups, package)),
+        named(to).any(|package| rule.to.selects(groups, package)),
+    )
+}
+
 impl Exceptions {
     /// Validates a rule's `allow` entries against its sources and targets among `packages`.
     ///
@@ -36,25 +55,19 @@ impl Exceptions {
         groups: &Groups,
         packages: &[Package],
     ) -> Result<Self, Vec<ConfigError>> {
-        let named = |name: &str| {
-            let name = normalise(name);
-            packages
-                .iter()
-                .filter(move |package| normalise(&package.name) == name)
-        };
         let mut errors = Vec::new();
-        let mut exceptions = Vec::new();
-        let mut seen = BTreeSet::new();
+        let mut exceptions = Self::default();
         for AllowDef { from, to, reason } in defs {
             let rule_name = || rule.name.clone();
-            if !named(&from).any(|package| rule.is_source(groups, package)) {
+            let (from_ok, to_ok) = names_make_sense(rule, groups, packages, &from, &to);
+            if !from_ok {
                 errors.push(ConfigError::AllowFromNotSource {
                     rule: rule_name(),
                     from: from.clone(),
                     to: to.clone(),
                 });
             }
-            if !named(&to).any(|package| rule.to.selects(groups, package)) {
+            if !to_ok {
                 errors.push(ConfigError::AllowToNotTarget {
                     rule: rule_name(),
                     from: from.clone(),
@@ -68,18 +81,18 @@ impl Exceptions {
                     to: to.clone(),
                 });
             }
-            let key = (normalise(&from), normalise(&to));
-            if !seen.insert(key.clone()) {
+            let exception = Exception::new(from, to);
+            if exceptions.find_key(&exception.key).is_some() {
                 errors.push(ConfigError::DuplicateAllow {
                     rule: rule_name(),
-                    from: from.clone(),
-                    to: to.clone(),
+                    from: exception.from.clone(),
+                    to: exception.to.clone(),
                 });
             }
-            exceptions.push(Exception { from, to, key });
+            exceptions.0.push(exception);
         }
         if errors.is_empty() {
-            Ok(Self(exceptions))
+            Ok(exceptions)
         } else {
             Err(errors)
         }
@@ -87,12 +100,23 @@ impl Exceptions {
 
     /// The index of the exception for `source` depending on `target`, if there is one.
     pub(crate) fn find(&self, source: &Package, target: &Package) -> Option<usize> {
-        let key = (normalise(&source.name), normalise(&target.name));
-        self.0.iter().position(|exception| exception.key == key)
+        self.find_key(&(normalise(&source.name), normalise(&target.name)))
+    }
+
+    /// The index of the first exception with `key`, if there is one.
+    fn find_key(&self, key: &(String, String)) -> Option<usize> {
+        self.0.iter().position(|exception| exception.key == *key)
     }
 
     /// The exceptions, in the order they're written.
     pub(crate) fn iter(&self) -> impl Iterator<Item = &Exception> {
         self.0.iter()
+    }
+}
+
+impl Exception {
+    fn new(from: String, to: String) -> Self {
+        let key = (normalise(&from), normalise(&to));
+        Self { from, to, key }
     }
 }
