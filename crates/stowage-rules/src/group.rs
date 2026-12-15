@@ -5,6 +5,7 @@
 mod tests;
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use serde::{Deserialize, Deserializer};
 use wildmatch::WildMatch;
@@ -87,8 +88,10 @@ struct NamePattern {
 }
 
 /// The groups defined in a config's `[groups]` table.
+///
+/// Each is shared, so a rule can hold the groups it refers to.
 #[derive(Debug)]
-pub(crate) struct Groups(BTreeMap<String, Group>);
+pub(crate) struct Groups(BTreeMap<String, Arc<Group>>);
 
 impl Groups {
     /// Validates the definitions from a `[groups]` table, keyed by group name.
@@ -105,7 +108,7 @@ impl Groups {
             }
             match Group::new(&GroupId::Named(name.clone()), def) {
                 Ok(group) => {
-                    groups.insert(name, group);
+                    groups.insert(name, Arc::new(group));
                 }
                 Err(mut group_errors) => errors.append(&mut group_errors),
             }
@@ -113,13 +116,13 @@ impl Groups {
         (Self(groups), errors)
     }
 
-    pub(crate) fn get(&self, name: &str) -> Option<&Group> {
+    pub(crate) fn get(&self, name: &str) -> Option<&Arc<Group>> {
         self.0.get(name)
     }
 
     /// Every group, ordered by name.
     pub(crate) fn iter(&self) -> impl Iterator<Item = (&str, &Group)> {
-        self.0.iter().map(|(name, group)| (name.as_str(), group))
+        self.0.iter().map(|(name, group)| (name.as_str(), &**group))
     }
 }
 

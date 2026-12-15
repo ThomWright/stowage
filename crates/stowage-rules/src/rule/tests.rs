@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::{PathKind, Reach, Rule, RuleDef, Selector};
 use crate::graph::Package;
-use crate::group::Groups;
+use crate::group::{GroupDef, Groups};
 
 /// A workspace member called `name`, with only a lib target.
 fn member(name: &str) -> Package {
@@ -14,22 +14,33 @@ fn member(name: &str) -> Package {
     }
 }
 
-/// Parses a rule in a workspace whose members are `a`, `domain` and `shared`, where every group
-/// name is defined.
+/// Parses a rule in a workspace whose members are `a`, `domain` and `shared`, where the groups
+/// `sql` and `amqp` are defined.
 fn rule(toml: &str) -> Rule {
     let def: RuleDef = toml::from_str(toml).expect("rule has the right shape");
     let packages = [member("a"), member("domain"), member("shared")];
     let members: Vec<&Package> = packages.iter().collect();
-    let (groups, _) = Groups::new(BTreeMap::new());
-    Rule::new(
+    let defs: BTreeMap<String, GroupDef> = toml::from_str(
+        r#"
+        sql = { name = "sqlx-core" }
+        amqp = { name = "lapin" }
+        "#,
+    )
+    .expect("groups have the right shape");
+    let (groups, errors) = Groups::new(defs);
+    assert_eq!(errors, [], "groups are valid");
+    let mut errors = Vec::new();
+    let rule = Rule::new(
         def,
         |_| true,
         &groups,
         &members,
         &packages,
         &mut BTreeSet::new(),
-    )
-    .expect("rule is valid")
+        &mut errors,
+    );
+    assert_eq!(errors, [], "rule is valid");
+    rule.expect("rule refers only to valid groups")
 }
 
 /// The names of `candidates` in the inline group `selector`.
@@ -148,5 +159,6 @@ fn named_groups_are_kept_separate() {
     let Selector::Groups(groups) = &rule.to else {
         panic!("expected named groups, got {:?}", rule.to);
     };
-    assert_eq!(groups, &["sql", "amqp"]);
+    let names: Vec<&str> = groups.iter().map(|group| group.name.as_str()).collect();
+    assert_eq!(names, ["sql", "amqp"]);
 }

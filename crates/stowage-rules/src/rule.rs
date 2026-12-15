@@ -79,13 +79,13 @@ pub enum PathKind {
 
 impl Rule {
     /// Whether `package` is a source of the rule: a workspace member selected by `from`.
-    pub(crate) fn is_source(&self, groups: &Groups, package: &Package) -> bool {
-        package.workspace_member && self.from.selects(groups, package)
+    pub(crate) fn is_source(&self, package: &Package) -> bool {
+        package.workspace_member && self.from.selects(package)
     }
 
     /// What the rule says about `source` depending on `package`.
-    pub(crate) fn target(&self, groups: &Groups, source: &Package, package: &Package) -> Target {
-        if !self.to.selects(groups, package) {
+    pub(crate) fn target(&self, source: &Package, package: &Package) -> Target {
+        if !self.to.selects(package) {
             Target::Unselected
         } else if let Some(index) = self.exceptions.find(source, package) {
             Target::Excepted(index)
@@ -94,7 +94,9 @@ impl Rule {
         }
     }
 
-    /// Validates a rule.
+    /// Validates a rule, adding each problem to `errors` in the order of the rule's keys. Returns
+    /// the rule if it's valid, or `None` if it isn't, or refers to an invalid named group, whose
+    /// errors are reported with the group.
     ///
     /// `is_defined` says whether a group name was defined, even if its definition was invalid,
     /// so that an invalid group doesn't also cause an unknown-group error. `groups` holds the
@@ -104,10 +106,6 @@ impl Rule {
     ///
     /// `allow` entries are checked only if the rule's sources and targets are known: if `from`
     /// and `to` are valid, and refer only to valid named groups.
-    ///
-    /// # Errors
-    ///
-    /// Returns every problem found, in the order of the rule's keys.
     pub(crate) fn new(
         def: RuleDef,
         is_defined: impl Fn(&str) -> bool,
@@ -115,7 +113,8 @@ impl Rule {
         members: &[&Package],
         packages: &[Package],
         seen: &mut BTreeSet<String>,
-    ) -> Result<Self, Vec<ConfigError>> {
+        errors: &mut Vec<ConfigError>,
+    ) -> Option<Self> {
         let RuleDef {
             name,
             from,
@@ -125,7 +124,7 @@ impl Rule {
             reason,
             allow,
         } = def;
-        let mut errors = Vec::new();
+        let errors_before = errors.len();
         if !is_valid_name(&name) {
             errors.push(ConfigError::InvalidRuleName { rule: name.clone() });
         }
@@ -133,7 +132,7 @@ impl Rule {
             errors.push(ConfigError::DuplicateRuleName { rule: name.clone() });
         }
         let mut selector =
-            |def, key| Selector::new(def, &name, key, &is_defined, members, &mut errors);
+            |def, key| Selector::new(def, &name, key, &is_defined, groups, members, errors);
         let from = selector(from, "from");
         let to = selector(to, "to");
         if kinds.is_empty() {
@@ -143,7 +142,7 @@ impl Rule {
             errors.push(ConfigError::EmptyReason { rule: name.clone() });
         }
         let (Some(from), Some(to)) = (from, to) else {
-            return Err(errors);
+            return None;
         };
         let mut rule = Self {
             name,
@@ -154,18 +153,13 @@ impl Rule {
             reason,
             exceptions: Exceptions::default(),
         };
-        if rule.from.is_known(groups) && rule.to.is_known(groups) {
-            match Exceptions::new(allow, &rule, groups, packages) {
-                Ok(exceptions) => rule.exceptions = exceptions,
-                Err(mut allow_errors) => errors.append(&mut allow_errors),
-            }
+        match Exceptions::new(allow, &rule, packages) {
+            Ok(exceptions) => rule.exceptions = exceptions,
+            Err(mut allow_errors) => errors.append(&mut allow_errors),
         }
-        if errors.is_empty() {
-            Ok(rule)
-        } else {
-            Err(errors)
-        }
+        (errors.len() == errors_before).then_some(rule)
     }
+
     /// Adds a known violation of this rule, after checking it against the rule's sources,
     /// targets and other exceptions among `packages`.
     ///
@@ -175,11 +169,10 @@ impl Rule {
     pub(crate) fn add_known_violation(
         &mut self,
         def: KnownViolationDef,
-        groups: &Groups,
         packages: &[Package],
     ) -> Result<(), Vec<ConfigError>> {
         let mut exceptions = std::mem::take(&mut self.exceptions);
-        let added = exceptions.add_known(def, self, groups, packages);
+        let added = exceptions.add_known(def, self, packages);
         self.exceptions = exceptions;
         added
     }

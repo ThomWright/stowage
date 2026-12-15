@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostic::ConfigWarning;
 use crate::graph::{Edge, EdgeKind, FeatureChain, Graph, MemberFeatures, PackageId};
-use crate::group::Groups;
 use crate::rule::{ExceptionLocation, PathKind, Rule};
 use report::{blocks, example};
 use search::{path_kind, search_rule};
@@ -258,19 +257,14 @@ impl Hop {
 }
 
 /// Checks every rule, as described on [`crate::Config::check`].
-pub(crate) fn check(
-    groups: &Groups,
-    rules: &[Rule],
-    warnings: &[ConfigWarning],
-    graph: &Graph,
-) -> Report {
+pub(crate) fn check(rules: &[Rule], warnings: &[ConfigWarning], graph: &Graph) -> Report {
     let mut found = Vec::new();
     let mut unused_exceptions = Vec::new();
     for rule in rules {
         let RuleResult {
             violations: mut rule_found,
             used,
-        } = check_rule(groups, rule, graph);
+        } = check_rule(rule, graph);
         found.append(&mut rule_found);
         unused_exceptions.extend(
             rule.exceptions
@@ -391,11 +385,11 @@ struct RuleResult {
 }
 
 /// Checks a rule from each of its source members.
-fn check_rule(groups: &Groups, rule: &Rule, graph: &Graph) -> RuleResult {
+fn check_rule(rule: &Rule, graph: &Graph) -> RuleResult {
     let mut resolutions: Vec<_> = graph
         .resolutions()
         .iter()
-        .filter(|resolution| rule.is_source(groups, graph.package(resolution.source)))
+        .filter(|resolution| rule.is_source(graph.package(resolution.source)))
         .collect();
     // Package IDs are ordered by name, then version.
     resolutions.sort_by_key(|resolution| resolution.source);
@@ -405,7 +399,7 @@ fn check_rule(groups: &Groups, rule: &Rule, graph: &Graph) -> RuleResult {
         let source = graph.package(resolution.source);
         let mut found = search_rule(
             resolution,
-            |package| rule.target(groups, source, graph.package(package)),
+            |package| rule.target(source, graph.package(package)),
             |package| graph.package(package).workspace_member,
             rule.reach,
             &rule.kinds,
@@ -420,10 +414,7 @@ fn check_rule(groups: &Groups, rule: &Rule, graph: &Graph) -> RuleResult {
                 source_version: source.version.clone(),
                 target: target_package.name.clone(),
                 target_version: target_package.version.clone(),
-                target_group: rule
-                    .to
-                    .target_group(groups, target_package)
-                    .map(str::to_owned),
+                target_group: rule.to.target_group(target_package).map(str::to_owned),
                 kind: path.kind,
                 path: path
                     .edges

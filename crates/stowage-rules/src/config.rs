@@ -15,7 +15,6 @@ use crate::rule::{KNOWN_VIOLATIONS_FILE, KnownViolationDef, Rule, RuleDef};
 /// The groups and rules of a config, validated against a workspace.
 #[derive(Debug)]
 pub struct Config {
-    groups: Groups,
     rules: Vec<Rule>,
     warnings: Vec<ConfigWarning>,
 }
@@ -157,9 +156,7 @@ impl Config {
                 });
                 continue;
             };
-            if let Err(mut entry_errors) =
-                rule.add_known_violation(def, &self.groups, graph.packages())
-            {
+            if let Err(mut entry_errors) = rule.add_known_violation(def, graph.packages()) {
                 errors.append(&mut entry_errors);
             }
         }
@@ -204,29 +201,22 @@ impl Config {
         let mut rules = Vec::new();
         let mut seen = BTreeSet::new();
         for def in forbid {
-            let rule = Rule::new(
+            rules.extend(Rule::new(
                 def,
                 |group| defined.contains(group),
                 &groups,
                 &members,
                 graph.packages(),
                 &mut seen,
-            );
-            match rule {
-                Ok(rule) => rules.push(rule),
-                Err(mut rule_errors) => errors.append(&mut rule_errors),
-            }
+                &mut errors,
+            ));
         }
         if !errors.is_empty() {
             return Err(ConfigErrors(errors));
         }
 
         let warnings = warnings(&groups, &rules, &references);
-        Ok(Self {
-            groups,
-            rules,
-            warnings,
-        })
+        Ok(Self { rules, warnings })
     }
 
     /// Things in the config that are probably mistakes.
@@ -240,7 +230,7 @@ impl Config {
     /// Each rule is checked from each of its source crates in turn, with all of the source's own
     /// features on, as described on [`Graph`].
     pub fn check(&self, graph: &Graph) -> Report {
-        check::check(&self.groups, &self.rules, &self.warnings, graph)
+        check::check(&self.rules, &self.warnings, graph)
     }
 }
 

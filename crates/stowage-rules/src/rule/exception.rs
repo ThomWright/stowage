@@ -4,7 +4,7 @@ use super::Rule;
 use super::def::{AllowDef, KnownViolationDef};
 use crate::diagnostic::ConfigError;
 use crate::graph::Package;
-use crate::group::{Groups, normalise};
+use crate::group::normalise;
 
 /// The file of known violations, next to `stowage.toml`.
 pub(crate) const KNOWN_VIOLATIONS_FILE: &str = "stowage-violations.toml";
@@ -39,13 +39,7 @@ pub enum ExceptionLocation {
 
 /// Whether an exception's crates make sense for a rule: (whether `from` names one of the rule's
 /// sources, whether `to` names one of its targets), among `packages`.
-fn names_make_sense(
-    rule: &Rule,
-    groups: &Groups,
-    packages: &[Package],
-    from: &str,
-    to: &str,
-) -> (bool, bool) {
+fn names_make_sense(rule: &Rule, packages: &[Package], from: &str, to: &str) -> (bool, bool) {
     let named = |name: &str| {
         let name = normalise(name);
         packages
@@ -53,8 +47,8 @@ fn names_make_sense(
             .filter(move |package| normalise(&package.name) == name)
     };
     (
-        named(from).any(|package| rule.is_source(groups, package)),
-        named(to).any(|package| rule.to.selects(groups, package)),
+        named(from).any(|package| rule.is_source(package)),
+        named(to).any(|package| rule.to.selects(package)),
     )
 }
 
@@ -67,14 +61,13 @@ impl Exceptions {
     pub(super) fn new(
         defs: Vec<AllowDef>,
         rule: &Rule,
-        groups: &Groups,
         packages: &[Package],
     ) -> Result<Self, Vec<ConfigError>> {
         let mut errors = Vec::new();
         let mut exceptions = Self::default();
         for AllowDef { from, to, reason } in defs {
             let rule_name = || rule.name.clone();
-            let (from_ok, to_ok) = names_make_sense(rule, groups, packages, &from, &to);
+            let (from_ok, to_ok) = names_make_sense(rule, packages, &from, &to);
             if !from_ok {
                 errors.push(ConfigError::AllowFromNotSource {
                     rule: rule_name(),
@@ -123,7 +116,6 @@ impl Exceptions {
         &mut self,
         def: KnownViolationDef,
         rule: &Rule,
-        groups: &Groups,
         packages: &[Package],
     ) -> Result<(), Vec<ConfigError>> {
         let KnownViolationDef {
@@ -131,7 +123,7 @@ impl Exceptions {
         } = def;
         let mut errors = Vec::new();
         let rule_name = || rule.name.clone();
-        let (from_ok, to_ok) = names_make_sense(rule, groups, packages, &from, &to);
+        let (from_ok, to_ok) = names_make_sense(rule, packages, &from, &to);
         if !from_ok {
             errors.push(ConfigError::KnownViolationFromNotSource {
                 rule: rule_name(),

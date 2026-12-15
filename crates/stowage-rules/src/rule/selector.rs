@@ -1,5 +1,7 @@
 //! The crates selected by a rule's `from` or `to`.
 
+use std::sync::Arc;
+
 use super::SelectorDef;
 use crate::diagnostic::{ConfigError, GroupId};
 use crate::graph::Package;
@@ -10,38 +12,60 @@ use crate::group::{Group, Groups};
 pub(crate) enum Selector {
     /// The crates in any of these named groups. Each is kept separate, so the group containing a
     /// target can be named.
-    Groups(Vec<String>),
+    Groups(Vec<NamedGroup>),
     Inline(Group),
+}
+
+/// A named group referred to by a rule.
+#[derive(Debug)]
+pub(crate) struct NamedGroup {
+    pub(crate) name: String,
+    group: Arc<Group>,
 }
 
 impl Selector {
     /// Validates the rule's `key`, adding each problem to `errors`. Returns `None` if it's
-    /// invalid.
+    /// invalid, or refers to a named group which isn't in `groups`.
+    ///
+    /// `is_defined` says whether a group name was defined, even if its definition was invalid,
+    /// so that an invalid group doesn't also cause an unknown-group error. `groups` holds the
+    /// valid named groups.
     pub(super) fn new(
         def: SelectorDef,
         rule: &str,
         key: &'static str,
         is_defined: impl Fn(&str) -> bool,
+        groups: &Groups,
         members: &[&Package],
         errors: &mut Vec<ConfigError>,
     ) -> Option<Self> {
         match def {
-            SelectorDef::Groups(groups) => {
-                if groups.is_empty() {
+            SelectorDef::Groups(names) => {
+                if names.is_empty() {
                     errors.push(ConfigError::EmptyGroupList {
                         rule: rule.to_owned(),
                         key,
                     });
                 }
-                for group in &groups {
-                    if !is_defined(group) {
-                        errors.push(ConfigError::UnknownGroup {
-                            rule: rule.to_owned(),
-                            group: group.clone(),
-                        });
-                    }
+                let mut referred = Vec::new();
+                let mut resolved = true;
+                for name in names {
+                    let Some(group) = groups.get(&name) else {
+                        resolved = false;
+                        if !is_defined(&name) {
+                            errors.push(ConfigError::UnknownGroup {
+                                rule: rule.to_owned(),
+                                group: name,
+                            });
+                        }
+                        continue;
+                    };
+                    referred.push(NamedGroup {
+                        name,
+                        group: Arc::clone(group),
+                    });
                 }
-                Some(Self::Groups(groups))
+                resolved.then_some(Self::Groups(referred))
             }
             SelectorDef::Inline(def) => {
                 let id = GroupId::Inline {
@@ -62,32 +86,22 @@ impl Selector {
         }
     }
 
-    /// Whether every named group referred to is valid, so the crates selected are known.
-    pub(crate) fn is_known(&self, groups: &Groups) -> bool {
-        match self {
-            Self::Groups(names) => names.iter().all(|name| groups.get(name).is_some()),
-            Self::Inline(_) => true,
-        }
-    }
-
     /// Whether `package` is one of the crates selected.
-    pub(crate) fn selects(&self, groups: &Groups, package: &Package) -> bool {
+    pub(crate) fn selects(&self, package: &Package) -> bool {
         match self {
-            Self::Groups(names) => names
-                .iter()
-                .any(|name| groups.get(name).is_some_and(|group| group.matches(package))),
+            Self::Groups(named) => named.iter().any(|named| named.group.matches(package)),
             Self::Inline(group) => group.matches(package),
         }
     }
 
     /// The first of the named groups containing `package`, if the selector refers to named
     /// groups.
-    pub(crate) fn target_group(&self, groups: &Groups, package: &Package) -> Option<&str> {
+    pub(crate) fn target_group(&self, package: &Package) -> Option<&str> {
         match self {
-            Self::Groups(names) => names
+            Self::Groups(named) => named
                 .iter()
-                .find(|name| groups.get(name).is_some_and(|group| group.matches(package)))
-                .map(String::as_str),
+                .find(|named| named.group.matches(package))
+                .map(|named| named.name.as_str()),
             Self::Inline(_) => None,
         }
     }
