@@ -15,7 +15,7 @@ Add Stowage as a dev-dependency of any crate in the workspace:
 stowage-rules = { git = "https://github.com/ThomWright/stowage" }
 ```
 
-Write the rules in `stowage.toml`, next to the workspace's root `Cargo.toml`:
+Write the rules in `stowage.toml`, next to the workspace's root `Cargo.toml`, or in its `.config` directory:
 
 ```toml
 [[forbid]]

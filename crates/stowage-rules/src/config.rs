@@ -23,16 +23,30 @@ pub struct Config {
 #[cfg(test)]
 mod tests;
 
-/// The config file, at the workspace root.
+/// The config file, at the workspace root or in its `.config` directory.
 const CONFIG_FILE: &str = "stowage.toml";
+
+/// The directory, under the workspace root, for tools' config files.
+const CONFIG_DIR: &str = ".config";
 
 /// Why a workspace's config couldn't be loaded.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum LoadConfigError {
-    /// There's no `stowage.toml` at the workspace root.
-    #[error("no {CONFIG_FILE} at {}", root.display())]
+    /// There's no `stowage.toml` at the workspace root, or in its `.config` directory.
+    #[error("no {CONFIG_FILE} at {}, or in its {CONFIG_DIR} directory", root.display())]
     Missing {
+        /// The workspace root.
+        root: PathBuf,
+    },
+    /// There's a `stowage.toml` at the workspace root and in its `.config` directory, so it isn't
+    /// clear which is meant.
+    #[error(
+        "there's a {CONFIG_FILE} at {} and in its {CONFIG_DIR} directory; remove one, so it's \
+         clear which is used",
+        root.display()
+    )]
+    InBothPlaces {
         /// The workspace root.
         root: PathBuf,
     },
@@ -73,40 +87,50 @@ struct ConfigDef {
 }
 
 impl Config {
-    /// Reads the config at the root of `graph`'s workspace, and validates it against `graph`, as
-    /// [`parse`](Self::parse) does. The config is in `stowage.toml`, plus any known violations of
-    /// its rules in `stowage-violations.toml`, which may be left out.
+    /// Reads the config of `graph`'s workspace, and validates it against `graph`, as
+    /// [`parse`](Self::parse) does. The config is in `stowage.toml`, at the workspace root or in
+    /// its `.config` directory, plus any known violations of its rules in
+    /// `stowage-violations.toml` next to it, which may be left out.
     ///
     /// # Errors
     ///
-    /// If there's no `stowage.toml`, a file can't be read, or a file isn't valid. Problems with
-    /// `stowage.toml` are reported before its known violations are read.
+    /// If there's no `stowage.toml`, or one in both places, a file can't be read, or a file isn't
+    /// valid. Problems with `stowage.toml` are reported before its known violations are read.
     pub fn load(graph: &Graph) -> Result<Self, LoadConfigError> {
         let root = graph.workspace_root();
-        let config = read(&root.join(CONFIG_FILE))?.ok_or_else(|| LoadConfigError::Missing {
+        let mut found = Vec::new();
+        for candidate in config_candidates(root) {
+            if exists(&candidate)? {
+                found.push(candidate);
+            }
+        }
+        let path = choose_config(root, &found)?;
+        let dir = path.parent().unwrap_or(root);
+        // The file can only be missing here if it was removed since it was found.
+        let config = read(&path)?.ok_or_else(|| LoadConfigError::Missing {
             root: root.to_owned(),
         })?;
-        let known_violations = read(&root.join(KNOWN_VIOLATIONS_FILE))?;
-        Self::from_sources(root, &config, known_violations.as_deref(), graph)
+        let known_violations = read(&dir.join(KNOWN_VIOLATIONS_FILE))?;
+        Self::from_sources(dir, &config, known_violations.as_deref(), graph)
     }
 
     /// Validates the text of a config's files against `graph`, as described on
-    /// [`load`](Self::load). `root` is where the files are, to say which one has a problem.
+    /// [`load`](Self::load). `dir` is where the files are, to say which one has a problem.
     pub(crate) fn from_sources(
-        root: &Path,
+        dir: &Path,
         config: &str,
         known_violations: Option<&str>,
         graph: &Graph,
     ) -> Result<Self, LoadConfigError> {
         let mut parsed = Self::parse(config, graph).map_err(|errors| LoadConfigError::Invalid {
-            path: root.join(CONFIG_FILE),
+            path: dir.join(CONFIG_FILE),
             errors,
         })?;
         if let Some(known_violations) = known_violations {
             parsed
                 .add_known_violations(known_violations, graph)
                 .map_err(|errors| LoadConfigError::Invalid {
-                    path: root.join(KNOWN_VIOLATIONS_FILE),
+                    path: dir.join(KNOWN_VIOLATIONS_FILE),
                     errors,
                 })?;
         }
@@ -218,6 +242,39 @@ impl Config {
     pub fn check(&self, graph: &Graph) -> Report {
         check::check(&self.groups, &self.rules, &self.warnings, graph)
     }
+}
+
+/// Where a workspace's config may be, in the order they're looked at.
+pub(crate) fn config_candidates(root: &Path) -> [PathBuf; 2] {
+    [
+        root.join(CONFIG_FILE),
+        root.join(CONFIG_DIR).join(CONFIG_FILE),
+    ]
+}
+
+/// The config to use, out of the [candidates](config_candidates) `found` to exist.
+///
+/// # Errors
+///
+/// If none was found, or more than one, so it isn't clear which is meant.
+pub(crate) fn choose_config(root: &Path, found: &[PathBuf]) -> Result<PathBuf, LoadConfigError> {
+    match found {
+        [] => Err(LoadConfigError::Missing {
+            root: root.to_owned(),
+        }),
+        [path] => Ok(path.clone()),
+        _ => Err(LoadConfigError::InBothPlaces {
+            root: root.to_owned(),
+        }),
+    }
+}
+
+/// Whether there's a file at `path`.
+fn exists(path: &Path) -> Result<bool, LoadConfigError> {
+    path.try_exists().map_err(|error| LoadConfigError::Read {
+        path: path.to_owned(),
+        error,
+    })
 }
 
 /// The text of the file at `path`, or `None` if there's no such file.

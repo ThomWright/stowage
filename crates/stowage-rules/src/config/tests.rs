@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::sync::LazyLock;
 
-use super::{Config, LoadConfigError};
+use super::{Config, LoadConfigError, choose_config, config_candidates};
 use crate::diagnostic::ConfigError;
 use crate::graph::Graph;
 use crate::graph::fixtures::fixture;
@@ -55,6 +55,50 @@ fn reported(config: &str, known_violations: Option<&str>, graph: &Graph) -> Vec<
 
 fn pair(source: &str, target: &str) -> (String, String) {
     (source.to_owned(), target.to_owned())
+}
+
+mod finding {
+    use super::*;
+
+    fn root() -> &'static Path {
+        Path::new("/workspace")
+    }
+
+    #[test]
+    fn the_config_is_looked_for_at_the_root_then_in_dot_config() {
+        assert_eq!(
+            config_candidates(root()),
+            [
+                root().join("stowage.toml"),
+                root().join(".config").join("stowage.toml"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_config_found_in_either_place_is_used() {
+        for candidate in config_candidates(root()) {
+            let found = [candidate.clone()];
+            assert_eq!(choose_config(root(), &found).ok(), Some(candidate));
+        }
+    }
+
+    #[test]
+    fn no_config_found_is_missing() {
+        assert!(matches!(
+            choose_config(root(), &[]),
+            Err(LoadConfigError::Missing { .. })
+        ));
+    }
+
+    #[test]
+    fn a_config_in_both_places_is_an_error() {
+        // Otherwise someone could edit the one which is ignored.
+        let found = config_candidates(root());
+        let error = choose_config(root(), &found).expect_err("two configs is an error");
+        assert!(matches!(error, LoadConfigError::InBothPlaces { .. }));
+        insta::assert_snapshot!(error.to_string(), @"there's a stowage.toml at /workspace and in its .config directory; remove one, so it's clear which is used");
+    }
 }
 
 mod loading {

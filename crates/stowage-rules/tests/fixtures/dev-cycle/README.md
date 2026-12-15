@@ -8,4 +8,4 @@ lib ──(dev)──► lib-testing ──► lib
 
 Cargo allows a cycle like this only through a dev-dependency.
 
-Its [`stowage.toml`](stowage.toml) forbids depending on `lib`, which both crates do. Both violations are listed in [`stowage-violations.toml`](stowage-violations.toml), so checking it passes.
+Its [`stowage.toml`](.config/stowage.toml), in `.config/` rather than at the root, forbids depending on `lib`, which both crates do. Both violations are listed in [`stowage-violations.toml`](.config/stowage-violations.toml), next to it, so checking it passes.

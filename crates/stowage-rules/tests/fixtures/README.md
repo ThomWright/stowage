@@ -9,12 +9,12 @@ Small Cargo workspaces, loaded by tests with real `cargo metadata`. Each directo
   Unit tests load fixtures with `--locked --offline`, so a stale lockfile fails them. Integration tests load them through `Graph::load_from`, which rewrites a stale lockfile, so CI fails if the tests leave a lockfile changed. After changing a fixture's manifests, regenerate its lockfile with `cargo generate-lockfile --offline` in its directory.
 - The Stowage workspace excludes this directory, so Cargo never treats fixture crates as Stowage's own members.
 
-A workspace's `stowage.toml`, where it has one, is the config that `assert_workspace()` finds at its root:
+A workspace's `stowage.toml`, where it has one, is the config that `assert_workspace()` finds at its root, or in `.config/`:
 
 - `orders`: five rules for a service with a domain, adapters, entrypoints and a test harness, and a workspace which follows them.
 - `orders-broken`: the same five rules, and a workspace which breaks each once.
 - `kinds`: no rules, so checking it passes with a warning.
 - `versions`: an `allow` entry for a dependency which doesn't exist, so checking it fails.
-- `dev-cycle`: one rule, broken twice, with both violations known in its `stowage-violations.toml`, so checking it passes.
+- `dev-cycle`: in `.config/`, one rule, broken twice, with both violations known in its `stowage-violations.toml`, so checking it passes.
 - `bin-only`: invalid, with three errors.
 - The others have none, so checking them fails.

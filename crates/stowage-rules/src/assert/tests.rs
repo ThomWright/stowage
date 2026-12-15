@@ -62,8 +62,9 @@ fn an_unused_exception_fails_the_check() {
 }
 
 #[test]
-fn known_violations_are_read_from_their_file() {
-    // Both of the workspace's violations are known, in its `stowage-violations.toml`.
+fn a_config_and_its_known_violations_are_found_in_dot_config() {
+    // Both of the workspace's violations are known, in the `stowage-violations.toml` next to its
+    // `.config/stowage.toml`.
     let graph = Ok(fixture("dev-cycle"));
 
     let report = check_workspace(&graph).expect("the workspace should pass");
@@ -86,7 +87,7 @@ fn a_missing_config_fails_the_check() {
     let failure = Failure::Config(LoadConfigError::Missing {
         root: PathBuf::from("/workspace"),
     });
-    insta::assert_snapshot!(failure.to_string(), @"no stowage.toml at /workspace");
+    insta::assert_snapshot!(failure.to_string(), @"no stowage.toml at /workspace, or in its .config directory");
 }
 
 #[test]

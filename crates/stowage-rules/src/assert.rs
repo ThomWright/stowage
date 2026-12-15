@@ -11,8 +11,8 @@ use std::sync::OnceLock;
 use crate::{Config, Graph, LoadConfigError, LoadError, Report};
 
 /// Checks the rules in `stowage.toml`, at the root of the workspace containing the current
-/// directory, and panics if any are broken. Violations listed in `stowage-violations.toml`, next
-/// to it, are known, so they don't fail the check.
+/// directory or in the root's `.config` directory, and panics if any are broken. Violations
+/// listed in `stowage-violations.toml`, next to it, are known, so they don't fail the check.
 ///
 /// Call it from a test, which `cargo test` runs in the directory of the crate it belongs to:
 ///
@@ -67,7 +67,7 @@ enum Failure<'a> {
     Report(Report),
 }
 
-/// Checks the rules in the `stowage.toml` at the root of `graph`'s workspace, as described on
+/// Checks the rules in the `stowage.toml` of `graph`'s workspace, as described on
 /// [`assert_workspace`]. A report which [passed](Report::passed), but may still have warnings, is
 /// a pass.
 fn check_workspace(graph: &Result<Graph, LoadError>) -> Result<Report, Failure<'_>> {
