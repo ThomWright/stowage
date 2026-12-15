@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{PathKind, Reach, Rule, RuleDef, Selector};
+use super::{PathKind, Reach, Rule, RuleDef};
 use crate::graph::Package;
-use crate::group::{GroupDef, Groups};
+use crate::group::{Group, GroupDef, Groups};
 
 /// A workspace member called `name`, with only a lib target.
 fn member(name: &str) -> Package {
@@ -11,6 +11,14 @@ fn member(name: &str) -> Package {
         version: "0.1.0".to_owned(),
         workspace_member: true,
         has_bin: false,
+    }
+}
+
+/// A crate from outside the workspace called `name`, with only a lib target.
+fn external(name: &str) -> Package {
+    Package {
+        workspace_member: false,
+        ..member(name)
     }
 }
 
@@ -32,7 +40,6 @@ fn rule(toml: &str) -> Rule {
     let mut errors = Vec::new();
     let rule = Rule::new(
         def,
-        |_| true,
         &groups,
         &members,
         &packages,
@@ -43,11 +50,8 @@ fn rule(toml: &str) -> Rule {
     rule.expect("rule refers only to valid groups")
 }
 
-/// The names of `candidates` in the inline group `selector`.
-fn selected<'a>(selector: &Selector, candidates: &[&'a str]) -> Vec<&'a str> {
-    let Selector::Inline(group) = selector else {
-        panic!("expected an inline group, got {selector:?}");
-    };
+/// The names of `candidates` in `group`.
+fn selected<'a>(group: &Group, candidates: &[&'a str]) -> Vec<&'a str> {
     candidates
         .iter()
         .copied()
@@ -156,9 +160,6 @@ fn named_groups_are_kept_separate() {
         reason = "r"
         "#,
     );
-    let Selector::Groups(groups) = &rule.to else {
-        panic!("expected named groups, got {:?}", rule.to);
-    };
-    let names: Vec<&str> = groups.iter().map(|group| group.name.as_str()).collect();
-    assert_eq!(names, ["sql", "amqp"]);
+    assert_eq!(rule.to.group_chain(&external("sqlx-core")), ["sql"]);
+    assert_eq!(rule.to.group_chain(&external("lapin")), ["amqp"]);
 }

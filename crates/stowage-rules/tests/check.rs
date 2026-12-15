@@ -24,8 +24,8 @@ static DEV_CYCLE: LazyLock<Graph> = LazyLock::new(|| common::fixture("dev-cycle"
 /// harness. `orders` follows them and `orders-broken` breaks each one.
 const ORDERS_RULES: &str = include_str!("fixtures/orders/stowage.toml");
 
-/// A violation as (rule, source, target, target group, path kind).
-type Found = (String, String, String, Option<String>, PathKind);
+/// A violation as (rule, source, target, target groups, path kind).
+type Found = (String, String, String, Vec<String>, PathKind);
 
 fn violations(toml: &str, graph: &Graph) -> Vec<Found> {
     let config = Config::parse(toml, graph).expect("config is valid");
@@ -38,7 +38,7 @@ fn violations(toml: &str, graph: &Graph) -> Vec<Found> {
                 v.rule().to_owned(),
                 v.source().to_owned(),
                 v.target().to_owned(),
-                v.target_group().map(str::to_owned),
+                v.target_groups().to_vec(),
                 v.kind(),
             )
         })
@@ -73,22 +73,16 @@ fn paths(toml: &str, graph: &Graph) -> Vec<(String, Vec<String>)> {
 /// A violation whose target was named in a rule directly or by an inline group, so it isn't in a
 /// named group.
 fn found(rule: &str, source: &str, target: &str, kind: PathKind) -> Found {
-    (
-        rule.to_owned(),
-        source.to_owned(),
-        target.to_owned(),
-        None,
-        kind,
-    )
+    found_in(rule, source, target, &[], kind)
 }
 
-/// A violation whose target is in the named group `group`.
-fn found_in(rule: &str, source: &str, target: &str, group: &str, kind: PathKind) -> Found {
+/// A violation whose target is in the named groups `groups`, outermost first.
+fn found_in(rule: &str, source: &str, target: &str, groups: &[&str], kind: PathKind) -> Found {
     (
         rule.to_owned(),
         source.to_owned(),
         target.to_owned(),
-        Some(group.to_owned()),
+        groups.iter().map(|&group| group.to_owned()).collect(),
         kind,
     )
 }
@@ -129,7 +123,7 @@ fn orders_rules_catch_each_violation() {
                 "domain-is-independent-of-infrastructure",
                 "orders-domain",
                 "sqlx-core",
-                "sql",
+                &["sql"],
                 PathKind::Normal
             ),
             // Only `orders-domain`'s own `serde` feature turns this dependency on.
@@ -137,7 +131,7 @@ fn orders_rules_catch_each_violation() {
                 "domain-does-not-serialise",
                 "orders-domain",
                 "serde",
-                "serialisation",
+                &["serialisation"],
                 PathKind::Normal
             ),
         ]
@@ -238,7 +232,7 @@ fn a_target_in_a_named_group_is_labelled_with_it() {
             "r",
             "domain",
             "serde",
-            "serialisation",
+            &["serialisation"],
             PathKind::Normal
         )]
     );
@@ -260,9 +254,72 @@ fn a_target_in_several_groups_is_labelled_with_the_first() {
     assert_eq!(
         violations(toml, &FEATURES),
         [
-            found_in("r", "domain", "dual", "external", PathKind::Normal),
-            found_in("r", "domain", "serde", "serialisation", PathKind::Normal),
+            found_in("r", "domain", "dual", &["external"], PathKind::Normal),
+            found_in("r", "domain", "serde", &["serialisation"], PathKind::Normal),
         ]
+    );
+}
+
+#[test]
+fn a_target_in_a_nested_group_is_labelled_with_each_group_down_to_it() {
+    let toml = r#"
+        [groups]
+        sql = { name = "sqlx-core" }
+        serialisation = { name = "serde" }
+        infrastructure = { group = ["sql", "serialisation"] }
+
+        [[forbid]]
+        name = "r"
+        from = "domain"
+        to = { group = "infrastructure" }
+        reach = "transitive"
+        reason = "r"
+    "#;
+    assert_eq!(
+        violations(toml, &FEATURES),
+        [
+            found_in(
+                "r",
+                "domain",
+                "serde",
+                &["infrastructure", "serialisation"],
+                PathKind::Normal
+            ),
+            found_in(
+                "r",
+                "domain",
+                "sqlx-core",
+                &["infrastructure", "sql"],
+                PathKind::Build
+            ),
+        ]
+    );
+}
+
+#[test]
+fn an_inline_group_may_leave_crates_out_of_a_named_group() {
+    let toml = r#"
+        [groups]
+        sql = { name = "sqlx-core" }
+        serialisation = { name = "serde" }
+        infrastructure = { group = ["sql", "serialisation"] }
+
+        [[forbid]]
+        name = "r"
+        from = "domain"
+        to = { group = "infrastructure", except = "serde" }
+        reach = "transitive"
+        reason = "r"
+    "#;
+    assert_eq!(
+        violations(toml, &FEATURES),
+        [found_in(
+            "r",
+            "domain",
+            "sqlx-core",
+            &["infrastructure", "sql"],
+            PathKind::Build
+        )]
     );
 }
 
@@ -302,8 +359,8 @@ fn except_leaves_crates_out_of_the_targets() {
     assert_eq!(
         violations(toml, &FEATURES),
         [
-            found_in("r", "domain", "dual", "external", PathKind::Normal),
-            found_in("r", "shared", "sqlx-core", "external", PathKind::Normal),
+            found_in("r", "domain", "dual", &["external"], PathKind::Normal),
+            found_in("r", "shared", "sqlx-core", &["external"], PathKind::Normal),
             found("s", "domain", "serde", PathKind::Normal),
         ]
     );
@@ -1049,6 +1106,31 @@ fn build_paths_are_labelled() {
       dual's optional dependency on sqlx-core is turned on by:
         domain → dual[sqlx] → sqlx-core
       reason: The domain is tested without a database.
+
+    1 violation of 1 rule
+    ");
+}
+
+#[test]
+fn a_target_in_a_nested_group_is_shown_with_each_group_down_to_it() {
+    let toml = r#"
+        [groups]
+        sql = { name = "sqlx-core" }
+        infrastructure = { group = "sql" }
+
+        [[forbid]]
+        name = "domain-avoids-infrastructure"
+        from = "domain"
+        to = { group = "infrastructure" }
+        reach = "transitive"
+        reason = "The domain is tested without infrastructure."
+    "#;
+    insta::assert_snapshot!(report(toml, &FEATURES), @"
+    error[domain-avoids-infrastructure]: domain depends on sqlx-core (infrastructure › sql)
+      domain → dual (build) → sqlx-core
+      dual's optional dependency on sqlx-core is turned on by:
+        domain → dual[sqlx] → sqlx-core
+      reason: The domain is tested without infrastructure.
 
     1 violation of 1 rule
     ");

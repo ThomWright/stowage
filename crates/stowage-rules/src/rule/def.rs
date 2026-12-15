@@ -9,7 +9,7 @@ use serde::{Deserialize, Deserializer};
 
 use super::{PathKind, Reach};
 use crate::de::{self, Expected};
-use crate::group::{self, GroupDef};
+use crate::group::GroupDef;
 
 /// A rule as written in a `[[forbid]]` table.
 ///
@@ -22,8 +22,10 @@ use crate::group::{self, GroupDef};
 )]
 pub(crate) struct RuleDef {
     pub(super) name: String,
-    pub(super) from: SelectorDef,
-    pub(super) to: SelectorDef,
+    #[serde(deserialize_with = "selector")]
+    pub(super) from: GroupDef,
+    #[serde(deserialize_with = "selector")]
+    pub(super) to: GroupDef,
     #[serde(default)]
     pub(super) reach: Reach,
     #[serde(default = "all_kinds")]
@@ -61,76 +63,39 @@ pub(crate) struct KnownViolationDef {
     pub(crate) reason: Option<String>,
 }
 
-/// A rule's `from` or `to` as written: a crate name or a list of them (shorthand for an inline
-/// group with just `name`), `{ group = ... }`, or an inline group.
-#[derive(Debug)]
-pub(crate) enum SelectorDef {
-    /// `{ group = "x" }` or `{ group = ["x", "y"] }`.
-    Groups(Vec<String>),
-    Inline(GroupDef),
-}
-
 fn all_kinds() -> BTreeSet<PathKind> {
     BTreeSet::from([PathKind::Normal, PathKind::Build, PathKind::Dev])
 }
 
-/// A table in a rule's `from` or `to`: either `group` alone, or an inline group's keys.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct TableDef {
-    #[serde(default, deserialize_with = "group_names")]
-    group: Option<Vec<String>>,
-    #[serde(default, deserialize_with = "group::names")]
-    name: Option<Vec<String>>,
-    workspace: Option<bool>,
-    bin: Option<bool>,
-    #[serde(default, deserialize_with = "group::except")]
-    except: Option<Vec<String>>,
-}
-
-fn group_names<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Vec<String>>, D::Error> {
-    de::strings(
-        deserializer,
-        Expected {
-            item: "a group name",
-            value: "a group name or a list of them",
-            table: "`group` takes a group name or a list of them",
-        },
-    )
-    .map(Some)
-}
-
-impl<'de> Deserialize<'de> for SelectorDef {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        deserializer.deserialize_any(SelectorVisitor)
-    }
+/// Deserialises a rule's `from` or `to`: a crate name or a list of them (shorthand for a group
+/// with just `name`), or a table with a group's keys.
+fn selector<'de, D: Deserializer<'de>>(deserializer: D) -> Result<GroupDef, D::Error> {
+    deserializer.deserialize_any(SelectorVisitor)
 }
 
 struct SelectorVisitor;
 
 impl SelectorVisitor {
-    fn crates(names: Vec<String>) -> SelectorDef {
-        SelectorDef::Inline(GroupDef {
+    fn crates(names: Vec<String>) -> GroupDef {
+        GroupDef {
             name: Some(names),
             ..GroupDef::default()
-        })
+        }
     }
 }
 
 impl<'de> Visitor<'de> for SelectorVisitor {
-    type Value = SelectorDef;
+    type Value = GroupDef;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("a crate name, a list of them, or a table")
     }
 
-    fn visit_str<E: Error>(self, name: &str) -> Result<SelectorDef, E> {
+    fn visit_str<E: Error>(self, name: &str) -> Result<GroupDef, E> {
         Ok(Self::crates(vec![name.to_owned()]))
     }
 
-    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<SelectorDef, A::Error> {
+    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<GroupDef, A::Error> {
         let names = de::strings(
             SeqAccessDeserializer::new(seq),
             Expected {
@@ -142,49 +107,17 @@ impl<'de> Visitor<'de> for SelectorVisitor {
         Ok(Self::crates(names))
     }
 
-    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<SelectorDef, A::Error> {
-        let TableDef {
-            group,
-            name,
-            workspace,
-            bin,
-            except,
-        } = TableDef::deserialize(MapAccessDeserializer::new(map))?;
-        match group {
-            Some(_)
-                if name.is_some() || workspace.is_some() || bin.is_some() || except.is_some() =>
-            {
-                Err(Error::custom(
-                    "a table with `group` refers to named groups, so it can't also have `name`, `workspace`, `bin` or `except`",
-                ))
-            }
-            Some(groups) => Ok(SelectorDef::Groups(groups)),
-            None => Ok(SelectorDef::Inline(GroupDef {
-                name,
-                workspace,
-                bin,
-                except,
-            })),
-        }
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<GroupDef, A::Error> {
+        GroupDef::deserialize(MapAccessDeserializer::new(map))
     }
 }
 
 impl RuleDef {
-    pub(crate) fn from(&self) -> &SelectorDef {
+    pub(crate) fn from(&self) -> &GroupDef {
         &self.from
     }
 
-    pub(crate) fn to(&self) -> &SelectorDef {
+    pub(crate) fn to(&self) -> &GroupDef {
         &self.to
-    }
-}
-
-impl SelectorDef {
-    /// The named groups referred to.
-    pub(crate) fn groups(&self) -> &[String] {
-        match self {
-            Self::Groups(groups) => groups,
-            Self::Inline(_) => &[],
-        }
     }
 }

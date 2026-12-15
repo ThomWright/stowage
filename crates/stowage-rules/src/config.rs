@@ -7,7 +7,7 @@ use std::{fs, io};
 use serde::Deserialize;
 
 use crate::check::{self, Report};
-use crate::diagnostic::{ConfigError, ConfigErrors, ConfigWarning, GroupId, SchemaError};
+use crate::diagnostic::{ConfigError, ConfigErrors, ConfigWarning, SchemaError};
 use crate::graph::{Graph, Package};
 use crate::group::{GroupDef, Groups};
 use crate::rule::{KNOWN_VIOLATIONS_FILE, KnownViolationDef, Rule, RuleDef};
@@ -183,18 +183,9 @@ impl Config {
             .iter()
             .filter(|package| package.workspace_member)
             .collect();
-        // Invalid groups are still treated as defined, so rules using them don't get a second
-        // error.
-        let defined: BTreeSet<String> = groups.keys().cloned().collect();
-        let references = References::of(&forbid);
-        let (groups, mut errors) = Groups::new(groups);
-        for (name, group) in groups.iter() {
-            errors.extend(group.member_errors(
-                &GroupId::Named(name.to_owned()),
-                references.sources.contains(name),
-                &members,
-            ));
-        }
+        let referred = referred_groups(&groups, &forbid);
+        let (mut groups, mut errors) = Groups::new(groups);
+        errors.extend(groups.check_members(&members));
         // Stable, so each group's own errors stay in order.
         errors.sort_by(|a, b| a.group().cmp(&b.group()));
 
@@ -203,7 +194,6 @@ impl Config {
         for def in forbid {
             rules.extend(Rule::new(
                 def,
-                |group| defined.contains(group),
                 &groups,
                 &members,
                 graph.packages(),
@@ -215,7 +205,7 @@ impl Config {
             return Err(ConfigErrors(errors));
         }
 
-        let warnings = warnings(&groups, &rules, &references);
+        let warnings = warnings(&groups, &rules, &referred);
         Ok(Self { rules, warnings })
     }
 
@@ -279,36 +269,24 @@ fn read(path: &Path) -> Result<Option<String>, LoadConfigError> {
     }
 }
 
-/// The named groups used by a config's rules.
-struct References {
-    /// Used in a `from`.
-    sources: BTreeSet<String>,
-    /// Used in a `from` or a `to`.
-    used: BTreeSet<String>,
+/// The names of the groups referred to by a rule or by another group.
+fn referred_groups(groups: &BTreeMap<String, GroupDef>, rules: &[RuleDef]) -> BTreeSet<String> {
+    let rule_references = rules.iter().flat_map(|rule| [rule.from(), rule.to()]);
+    groups
+        .values()
+        .chain(rule_references)
+        .flat_map(|def| def.group.iter().flatten())
+        .cloned()
+        .collect()
 }
 
-impl References {
-    fn of(rules: &[RuleDef]) -> Self {
-        let mut references = Self {
-            sources: BTreeSet::new(),
-            used: BTreeSet::new(),
-        };
-        for rule in rules {
-            references
-                .sources
-                .extend(rule.from().groups().iter().cloned());
-            references.used.extend(rule.from().groups().iter().cloned());
-            references.used.extend(rule.to().groups().iter().cloned());
-        }
-        references
-    }
-}
-
-fn warnings(groups: &Groups, rules: &[Rule], references: &References) -> Vec<ConfigWarning> {
+/// Warnings about a config: a group referred to by no rule and no group, and a config without
+/// rules. An unused group's warning covers the groups it refers to.
+fn warnings(groups: &Groups, rules: &[Rule], referred: &BTreeSet<String>) -> Vec<ConfigWarning> {
     let mut warnings: Vec<ConfigWarning> = groups
-        .iter()
-        .filter(|(name, _)| !references.used.contains(*name))
-        .map(|(name, _)| ConfigWarning::UnusedGroup {
+        .names()
+        .filter(|name| !referred.contains(*name))
+        .map(|name| ConfigWarning::UnusedGroup {
             group: name.to_owned(),
         })
         .collect();

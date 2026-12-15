@@ -120,6 +120,76 @@ fn except_leaves_matching_names_out() {
 }
 
 #[test]
+fn a_group_may_refer_to_groups() {
+    let groups = r#"
+        grpc = { name = ["tonic", "prost"] }
+        sql = { name = "sqlx-core" }
+        infrastructure = { group = ["grpc", "sql"] }
+    "#;
+    assert!(matches(groups, "infrastructure", &external("tonic")));
+    assert!(matches(groups, "infrastructure", &external("sqlx-core")));
+    assert!(!matches(groups, "infrastructure", &external("serde")));
+}
+
+#[test]
+fn a_reference_is_one_of_a_groups_conditions() {
+    let groups = r#"
+        orders = { name = "orders-*" }
+        order-libraries = { group = "orders", bin = false, except = "orders-tests" }
+    "#;
+    assert!(matches(groups, "order-libraries", &member("orders-domain")));
+    assert!(!matches(
+        groups,
+        "order-libraries",
+        &member("orders-cli").with_bin()
+    ));
+    assert!(!matches(groups, "order-libraries", &member("orders-tests")));
+    assert!(!matches(
+        groups,
+        "order-libraries",
+        &member("billing-domain")
+    ));
+}
+
+#[test]
+fn references_may_be_nested() {
+    let groups = r#"
+        grpc = { name = "tonic" }
+        transport = { group = "grpc" }
+        infrastructure = { group = "transport" }
+    "#;
+    assert!(matches(groups, "infrastructure", &external("tonic")));
+    assert!(!matches(groups, "infrastructure", &external("serde")));
+}
+
+/// The chain runs from the groups the group refers to, down to the innermost named group
+/// containing the crate, taking the first group in written order at each step.
+#[test]
+fn the_group_chain_names_each_group_down_to_the_crate() {
+    let groups = parse(
+        r#"
+        grpc = { name = "tonic" }
+        rpc = { name = ["tonic", "tarpc"] }
+        sql = { name = "sqlx-core" }
+        transport = { group = ["grpc", "rpc"] }
+        infrastructure = { group = ["transport", "sql"] }
+        "#,
+    );
+    let infrastructure = groups.get("infrastructure").expect("group exists");
+    assert_eq!(
+        infrastructure.group_chain(&external("tonic")),
+        ["transport", "grpc"]
+    );
+    assert_eq!(
+        infrastructure.group_chain(&external("tarpc")),
+        ["transport", "rpc"]
+    );
+    assert_eq!(infrastructure.group_chain(&external("sqlx-core")), ["sql"]);
+    let grpc = groups.get("grpc").expect("group exists");
+    assert_eq!(grpc.group_chain(&external("tonic")), Vec::<&str>::new());
+}
+
+#[test]
 fn name_patterns_are_checked_against_members_meeting_the_other_conditions() {
     let groups = parse(
         r#"cli = { name = ["orders-cli", "orders-tool", "orders-domain", "orders-typo"], bin = true, except = "orders-cli" }"#,
@@ -136,7 +206,7 @@ fn name_patterns_are_checked_against_members_meeting_the_other_conditions() {
         pattern: pattern.to_owned(),
     };
     assert_eq!(
-        group.member_errors(&id, true, &[&cli, &tool, &domain]),
+        group.member_errors(&id, &[&cli, &tool, &domain]),
         [pattern("orders-domain"), pattern("orders-typo")]
     );
 }
@@ -150,7 +220,7 @@ fn except_patterns_are_checked_against_members_meeting_the_conditions() {
     let id = GroupId::Named("cli".to_owned());
     let group = groups.get("cli").expect("group exists");
     assert_eq!(
-        group.member_errors(&id, true, &[&cli, &tool, &domain]),
+        group.member_errors(&id, &[&cli, &tool, &domain]),
         [ConfigError::ExceptMatchesNoMembers {
             group: id.clone(),
             pattern: "orders-domain".to_owned()
@@ -159,13 +229,17 @@ fn except_patterns_are_checked_against_members_meeting_the_conditions() {
 }
 
 #[test]
-fn only_groups_selecting_members_are_checked_against_them() {
-    let groups = parse(r#"sql = { name = "sqlx-core" }"#);
-    let id = GroupId::Named("sql".to_owned());
-    let group = groups.get("sql").expect("group exists");
-    assert_eq!(group.member_errors(&id, false, &[&member("app")]), []);
+fn only_groups_with_workspace_true_are_checked_against_the_members() {
+    let mut groups = parse(
+        r#"
+        sql = { name = "sqlx-core" }
+        renamed = { name = "orders-domain", workspace = true }
+        "#,
+    );
     assert_eq!(
-        group.member_errors(&id, true, &[&member("app")]),
-        [ConfigError::GroupMatchesNoMembers { group: id.clone() }]
+        groups.check_members(&[&member("app")]),
+        [ConfigError::GroupMatchesNoMembers {
+            group: GroupId::Named("renamed".to_owned())
+        }]
     );
 }

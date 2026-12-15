@@ -75,26 +75,41 @@ pub enum ConfigError {
         group: GroupId,
     },
 
-    /// A group has none of `name`, `workspace` and `bin`, so it would match every package.
+    /// A group has none of `name`, `group`, `workspace` and `bin`, so it would match every
+    /// package.
     #[error(
-        "{group} has no `name`, `workspace` or `bin`, so it would match every package; for every workspace member, write `{{ workspace = true }}`"
+        "{group} has no `name`, `group`, `workspace` or `bin`, so it would match every package; for every workspace member, write `{{ workspace = true }}`"
     )]
     GroupHasNoConditions {
         /// The group.
         group: GroupId,
     },
 
-    /// A group which selects workspace members matches none. A group selects members if it has
-    /// `workspace = true`, or a rule uses it in `from`.
+    /// A group with `workspace = true`, or a rule's `from`, matches no workspace member.
     #[error("{group} matches no workspace member; was a crate renamed?")]
     GroupMatchesNoMembers {
         /// The group.
         group: GroupId,
     },
 
-    /// A name pattern in a group which selects workspace members matches none of the members
-    /// meeting the group's `workspace` and `bin` conditions, so it has no effect. It's most
-    /// likely misspelt. Reported only when the group as a whole matches at least one member.
+    /// A named group referred to by a group with `workspace = true`, or by a rule's `from`,
+    /// holds none of the members meeting the referring group's `workspace` and `bin`
+    /// conditions, so it has no effect. Reported only when the referring group as a whole
+    /// matches at least one member.
+    #[error(
+        "{group}: group `{name}` holds no workspace member in the group; is it the right group?"
+    )]
+    ReferenceMatchesNoMembers {
+        /// The group with the reference.
+        group: GroupId,
+        /// The name of the group referred to.
+        name: String,
+    },
+
+    /// A name pattern in a group with `workspace = true`, or in a rule's `from`, matches none of
+    /// the members meeting the group's `workspace` and `bin` conditions, so it has no effect.
+    /// It's most likely misspelt. Reported only when the group as a whole matches at least one
+    /// member.
     #[error(
         "{group}: name pattern `{pattern}` matches no workspace member in the group; is it misspelt?"
     )]
@@ -105,7 +120,7 @@ pub enum ConfigError {
         pattern: String,
     },
 
-    /// An `except` pattern in a group which selects workspace members matches none of the
+    /// An `except` pattern in a group with `workspace = true`, or in a rule's `from`, matches none of the
     /// members meeting the group's other conditions, so it leaves nothing out. It's most likely
     /// misspelt. Reported only when the group as a whole matches at least one member.
     #[error(
@@ -132,23 +147,29 @@ pub enum ConfigError {
         rule: String,
     },
 
-    /// A rule refers to a group that isn't defined.
-    #[error("rule `{rule}` refers to unknown group `{group}`")]
+    /// A group, or a rule's `from` or `to`, refers to a group which isn't defined.
+    #[error("{group} refers to unknown group `{name}`")]
     UnknownGroup {
-        /// The rule's name.
-        rule: String,
+        /// The group with the reference.
+        group: GroupId,
         /// The group name as referred to.
-        group: String,
+        name: String,
     },
 
-    /// A rule's `from` or `to` refers to an empty list of named groups, so the rule would check
-    /// nothing.
-    #[error("rule `{rule}`: `{key}` is an empty list of groups, so the rule would check nothing")]
+    /// A group's `group`, or a rule's `from` or `to`, is an empty list of named groups, so it
+    /// would match nothing.
+    #[error("{group}: the list of groups is empty, so it would match nothing")]
     EmptyGroupList {
-        /// The rule's name.
-        rule: String,
-        /// `from` or `to`.
-        key: &'static str,
+        /// The group.
+        group: GroupId,
+    },
+
+    /// Named groups refer to each other in a cycle, or a group refers to itself, so what they
+    /// match is undefined.
+    #[error("{}", cycle_message(groups))]
+    GroupCycle {
+        /// The groups on the cycle, in name order.
+        groups: Vec<String>,
     },
 
     /// A rule's `kinds` is empty, so the rule would check nothing.
@@ -337,6 +358,16 @@ pub enum ConfigWarning {
     NoRules,
 }
 
+/// The message for a [`ConfigError::GroupCycle`] on `groups`.
+fn cycle_message(groups: &[String]) -> String {
+    let names: Vec<String> = groups.iter().map(|group| format!("`{group}`")).collect();
+    match names.as_slice() {
+        [] => "groups refer to each other in a cycle".to_owned(),
+        [group] => format!("group {group} refers to itself"),
+        [init @ .., last] => format!("groups {} and {last} refer to each other", init.join(", ")),
+    }
+}
+
 impl ConfigError {
     /// The name of the `[groups]` group containing the error, if any.
     /// Errors in a rule have none, even if they're about a group in the rule.
@@ -350,16 +381,18 @@ impl ConfigError {
             | Self::EmptyExceptList { group }
             | Self::GroupHasNoConditions { group }
             | Self::GroupMatchesNoMembers { group }
+            | Self::ReferenceMatchesNoMembers { group, .. }
             | Self::PatternMatchesNoMembers { group, .. }
-            | Self::ExceptMatchesNoMembers { group, .. } => match group {
+            | Self::ExceptMatchesNoMembers { group, .. }
+            | Self::UnknownGroup { group, .. }
+            | Self::EmptyGroupList { group } => match group {
                 GroupId::Named(name) => Some(name),
                 GroupId::Inline { .. } => None,
             },
+            Self::GroupCycle { groups } => groups.first().map(String::as_str),
             Self::Schema(_)
             | Self::InvalidRuleName { .. }
             | Self::DuplicateRuleName { .. }
-            | Self::UnknownGroup { .. }
-            | Self::EmptyGroupList { .. }
             | Self::EmptyKinds { .. }
             | Self::EmptyReason { .. }
             | Self::AllowFromNotSource { .. }

@@ -100,10 +100,19 @@ pub(super) fn example(violations: &[Violation], block: &[usize]) -> Option<usize
         .min_by_key(|&index| violations[index].path.len())
 }
 
-/// The targets of the violations caused by each violation, as (name, version, group), keyed by
+/// The targets of the violations caused by each violation, as (name, version, groups), keyed by
 /// the rule and the causing violation's target, as (rule, name, version).
-type Caused<'a> =
-    BTreeMap<(&'a str, &'a str, &'a str), BTreeSet<(&'a str, &'a str, Option<&'a str>)>>;
+type Caused<'a> = BTreeMap<(&'a str, &'a str, &'a str), BTreeSet<(&'a str, &'a str, &'a [String])>>;
+
+/// Writes a target's named groups, outermost first, such as ` (infrastructure › sql)`, or nothing
+/// if it's in none.
+fn fmt_groups(groups: &[String], f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    if groups.is_empty() {
+        Ok(())
+    } else {
+        write!(f, " ({})", groups.join(" › "))
+    }
+}
 
 impl Report {
     /// Writes a block of violations, as made by [`blocks`], which is never empty.
@@ -127,9 +136,7 @@ impl Report {
         } else {
             write!(f, "{} depend on {target}", count(block.len(), "member"))?;
         }
-        if let Some(group) = &example.target_group {
-            write!(f, " ({group})")?;
-        }
+        fmt_groups(&example.target_groups, f)?;
         let ways_in = ways_in_by_member(block);
         let several_ways = ways_in.values().map(BTreeMap::len).sum::<usize>() > 1;
         let show_ways = block.len() > 1 || several_ways;
@@ -165,7 +172,7 @@ impl Report {
                     .insert((
                         &violation.target,
                         &violation.target_version,
-                        violation.target_group.as_deref(),
+                        violation.target_groups.as_slice(),
                     ));
             }
         }
@@ -188,11 +195,9 @@ impl Report {
             return Ok(());
         };
         let mut separator = "\n  also brings in: ";
-        for &(name, version, group) in caused {
+        for &(name, version, groups) in caused {
             write!(f, "{separator}{}", self.crate_name(name, version))?;
-            if let Some(group) = group {
-                write!(f, " ({group})")?;
-            }
+            fmt_groups(groups, f)?;
             separator = ", ";
         }
         Ok(())

@@ -91,7 +91,7 @@ pub struct Violation {
     source_version: String,
     target: String,
     target_version: String,
-    target_group: Option<String>,
+    target_groups: Vec<String>,
     kind: PathKind,
     path: Vec<Hop>,
     /// The index in `path` of the first hop by an edge of the path's kind, which is where the path
@@ -212,11 +212,12 @@ impl Violation {
         &self.target
     }
 
-    /// The named group containing the target, if the rule's `to` refers to named groups: the
-    /// first of them containing the target. `None` if the rule names the target's crate directly
-    /// or by an inline group.
-    pub fn target_group(&self) -> Option<&str> {
-        self.target_group.as_deref()
+    /// The named groups containing the target, from one referred to by the rule's `to` down to
+    /// the innermost, taking the first in written order at each step: `["infrastructure",
+    /// "sql"]` if `to` refers to `infrastructure`, which refers to `sql`. Empty if `to` refers to
+    /// no named group containing the target.
+    pub fn target_groups(&self) -> &[String] {
+        &self.target_groups
     }
 
     /// The kind of the path from the source to the target. When the source reaches the target
@@ -414,7 +415,12 @@ fn check_rule(rule: &Rule, graph: &Graph) -> RuleResult {
                 source_version: source.version.clone(),
                 target: target_package.name.clone(),
                 target_version: target_package.version.clone(),
-                target_group: rule.to.target_group(target_package).map(str::to_owned),
+                target_groups: rule
+                    .to
+                    .group_chain(target_package)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect(),
                 kind: path.kind,
                 path: path
                     .edges

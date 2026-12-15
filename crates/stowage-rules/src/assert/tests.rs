@@ -115,7 +115,7 @@ fn an_invalid_config_fails_the_check_with_every_error() {
     insta::assert_snapshot!(failure.to_string(), @"
     /workspace/stowage.toml is invalid:
     rule name `no tools` may only contain letters, digits, `-` and `_`
-    rule `no tools` refers to unknown group `tools`
+    `to` of rule `no tools` refers to unknown group `tools`
     rule `no tools` has an empty `reason`; say why the dependency is forbidden
     ");
 }

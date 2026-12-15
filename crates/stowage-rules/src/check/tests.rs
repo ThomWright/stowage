@@ -47,7 +47,7 @@ fn violation_of(
         source_version: "1.0.0".to_owned(),
         target: target.to_owned(),
         target_version: "1.0.0".to_owned(),
-        target_group: None,
+        target_groups: Vec::new(),
         kind,
         path: path.iter().map(|name| hop(name)).collect(),
         optional_hops: Vec::new(),

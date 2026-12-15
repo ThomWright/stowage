@@ -84,6 +84,7 @@ A crate name can use `*` to match any run of characters and `?` to match exactly
 An inline group is a table of conditions, and selects the packages which meet all of them:
 
 - `name`: a crate name, or a list of them.
+- `group`: a named group, or a list of them, of which the package is in at least one.
 - `workspace`: `true` for workspace members, `false` for external crates.
 - `bin`: `true` for packages with a bin target, `false` for those without.
 - `except`: crate names to leave out, even if they meet the other conditions.
@@ -123,6 +124,22 @@ name = "ids-do-not-serialise"
 from = "orders-ids"
 to = { group = "serialisation" }
 reason = "A serialised form is a contract owned by another crate."
+```
+
+A named group can refer to other groups with `group`, as an inline group can, but groups can't refer to each other in a cycle. Reports name each group down to the one with the forbidden crate, such as `sqlx-core (infrastructure › sql)`:
+
+```toml
+[groups]
+sql = { name = ["sqlx-*", "tokio-postgres"] }
+messaging = { name = "lapin" }
+infrastructure = { group = ["sql", "messaging"] }
+
+[[forbid]]
+name = "domain-is-independent-of-infrastructure"
+from = "orders-domain"
+to = { group = "infrastructure" }
+reach = "transitive"
+reason = "The domain's logic is tested without infrastructure."
 ```
 
 ## Exceptions

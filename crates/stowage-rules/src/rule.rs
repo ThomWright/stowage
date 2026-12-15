@@ -2,7 +2,6 @@
 
 mod def;
 mod exception;
-mod selector;
 #[cfg(test)]
 mod tests;
 
@@ -10,14 +9,13 @@ use std::collections::BTreeSet;
 
 use serde::Deserialize;
 
-use crate::diagnostic::ConfigError;
+use crate::diagnostic::{ConfigError, GroupId};
 use crate::graph::Package;
-use crate::group::{Groups, is_valid_name};
+use crate::group::{Group, Groups, is_valid_name};
 
-pub(crate) use def::{KnownViolationDef, RuleDef, SelectorDef};
+pub(crate) use def::{KnownViolationDef, RuleDef};
 pub use exception::ExceptionLocation;
 pub(crate) use exception::{Exceptions, KNOWN_VIOLATIONS_FILE};
-pub(crate) use selector::Selector;
 
 /// No crate in `from` may depend on a crate in `to`.
 #[derive(Debug)]
@@ -25,9 +23,9 @@ pub(crate) struct Rule {
     /// Identifies the rule in errors.
     pub(crate) name: String,
     /// The source crates. Only workspace members in it are checked.
-    pub(crate) from: Selector,
+    pub(crate) from: Group,
     /// The forbidden targets.
-    pub(crate) to: Selector,
+    pub(crate) to: Group,
     pub(crate) reach: Reach,
     /// The kinds of path forbidden by the rule. Paths of other kinds are allowed.
     pub(crate) kinds: BTreeSet<PathKind>,
@@ -80,12 +78,12 @@ pub enum PathKind {
 impl Rule {
     /// Whether `package` is a source of the rule: a workspace member selected by `from`.
     pub(crate) fn is_source(&self, package: &Package) -> bool {
-        package.workspace_member && self.from.selects(package)
+        package.workspace_member && self.from.matches(package)
     }
 
     /// What the rule says about `source` depending on `package`.
     pub(crate) fn target(&self, source: &Package, package: &Package) -> Target {
-        if !self.to.selects(package) {
+        if !self.to.matches(package) {
             Target::Unselected
         } else if let Some(index) = self.exceptions.find(source, package) {
             Target::Excepted(index)
@@ -98,9 +96,7 @@ impl Rule {
     /// the rule if it's valid, or `None` if it isn't, or refers to an invalid named group, whose
     /// errors are reported with the group.
     ///
-    /// `is_defined` says whether a group name was defined, even if its definition was invalid,
-    /// so that an invalid group doesn't also cause an unknown-group error. `groups` holds the
-    /// valid named groups. Inline groups are checked against the workspace's `members`, and
+    /// `groups` holds the named groups. `from` is checked against the workspace's `members`, and
     /// `allow` entries against its `packages`. `seen` holds the names of the rules before this
     /// one, and this rule's name is added to it.
     ///
@@ -108,7 +104,6 @@ impl Rule {
     /// and `to` are valid, and refer only to valid named groups.
     pub(crate) fn new(
         def: RuleDef,
-        is_defined: impl Fn(&str) -> bool,
         groups: &Groups,
         members: &[&Package],
         packages: &[Package],
@@ -131,8 +126,17 @@ impl Rule {
         if !seen.insert(name.clone()) {
             errors.push(ConfigError::DuplicateRuleName { rule: name.clone() });
         }
-        let mut selector =
-            |def, key| Selector::new(def, &name, key, &is_defined, groups, members, errors);
+        let mut selector = |def, key| {
+            let id = GroupId::Inline {
+                rule: name.clone(),
+                key,
+            };
+            let group = Group::new(&id, def, |name| groups.resolve(name), errors)?;
+            if key == "from" || group.claims_members() {
+                errors.extend(group.member_errors(&id, members));
+            }
+            Some(group)
+        };
         let from = selector(from, "from");
         let to = selector(to, "to");
         if kinds.is_empty() {

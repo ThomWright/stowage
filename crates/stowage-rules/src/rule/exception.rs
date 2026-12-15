@@ -48,7 +48,7 @@ fn names_make_sense(rule: &Rule, packages: &[Package], from: &str, to: &str) -> 
     };
     (
         named(from).any(|package| rule.is_source(package)),
-        named(to).any(|package| rule.to.selects(package)),
+        named(to).any(|package| rule.to.matches(package)),
     )
 }
 

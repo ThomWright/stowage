@@ -182,6 +182,31 @@ fn groups_may_leave_crates_out_with_except() {
 }
 
 #[test]
+fn groups_may_refer_to_other_groups() {
+    let toml = r#"
+        [groups]
+        sql = { name = "sqlx-core" }
+        serialisation = { name = "serde" }
+        infrastructure = { group = ["sql", "serialisation"] }
+        core = { name = ["domain", "shared"], workspace = true }
+        core-libraries = { group = "core", bin = false }
+
+        [[forbid]]
+        name = "a-chain"
+        from = { group = "core-libraries" }
+        to = { group = "infrastructure" }
+        reason = "r"
+
+        [[forbid]]
+        name = "inline-groups-may-mix-group-with-other-keys"
+        from = { group = "core", except = "shared" }
+        to = { group = "infrastructure", workspace = false }
+        reason = "r"
+    "#;
+    assert_eq!(warnings(toml), []);
+}
+
+#[test]
 fn a_group_may_be_called_workspace() {
     let toml = r#"
         [groups]
@@ -274,33 +299,6 @@ fn schema_errors_point_at_the_problem() {
 
 #[test]
 fn rule_schema_errors_point_at_the_problem() {
-    // A table refers to named groups, or is an inline group, but not both.
-    insta::assert_snapshot!(schema_error(r#"
-        [[forbid]]
-        name = "r"
-        from = { group = "core", bin = false }
-        to = "serde"
-        reason = "r"
-    "#), @r#"
-    TOML parse error at line 4, column 16
-      |
-    4 |         from = { group = "core", bin = false }
-      |                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    a table with `group` refers to named groups, so it can't also have `name`, `workspace`, `bin` or `except`
-    "#);
-    insta::assert_snapshot!(schema_error(r#"
-        [[forbid]]
-        name = "r"
-        from = "domain"
-        to = { except = "serde", group = "external" }
-        reason = "r"
-    "#), @r#"
-    TOML parse error at line 5, column 14
-      |
-    5 |         to = { except = "serde", group = "external" }
-      |              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    a table with `group` refers to named groups, so it can't also have `name`, `workspace`, `bin` or `except`
-    "#);
     // A list is of crate names only.
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
@@ -403,16 +401,15 @@ fn group_schema_errors_point_at_the_problem() {
       |
     2 |         domain = { name = "orders-domain", tag = "domain" }
       |                                            ^^^
-    unknown field `tag`, expected one of `name`, `workspace`, `bin`, `except`
+    unknown field `tag`, expected one of `group`, `name`, `workspace`, `bin`, `except`
     "#);
-    // A group can't refer to other groups.
     insta::assert_snapshot!(schema_error(r#"[groups]
-        infrastructure = { group = ["sql", "amqp"] }"#), @r#"
-    TOML parse error at line 2, column 28
+        infrastructure = { group = ["sql", 5] }"#), @r#"
+    TOML parse error at line 2, column 44
       |
-    2 |         infrastructure = { group = ["sql", "amqp"] }
-      |                            ^^^^^
-    unknown field `group`, expected one of `name`, `workspace`, `bin`, `except`
+    2 |         infrastructure = { group = ["sql", 5] }
+      |                                            ^
+    invalid type: integer `5`, expected a group name
     "#);
     insta::assert_snapshot!(schema_error(r#"[groups]
         a = { workspace = "yes" }"#), @r#"
@@ -671,11 +668,11 @@ fn groups_of_members_must_match_a_member() {
         errors(
             r#"
             [groups]
-            # Unused, but selects members.
+            # Unused, but claims to hold members.
             renamed = { name = "orders-domain", workspace = true }
             # No member has a bin target.
             entrypoints = { workspace = true, bin = true }
-            # Used as a source, but only matches an external crate.
+            # Only matches an external crate, which is fine on its own.
             serialisation = { name = "serde" }
 
             [[forbid]]
@@ -692,10 +689,93 @@ fn groups_of_members_must_match_a_member() {
             ConfigError::GroupMatchesNoMembers {
                 group: named("renamed")
             },
+            // Using it as a source is the mistake.
             ConfigError::GroupMatchesNoMembers {
-                group: named("serialisation")
+                group: inline("r", "from")
             },
         ]
+    );
+}
+
+/// Each group referred to by a group of members, or by a rule's `from`, must hold a member, as
+/// each name pattern must. A group used in `from` isn't itself checked against the members:
+/// without `workspace = true`, it doesn't claim to hold any.
+#[test]
+fn each_group_referred_to_by_a_group_of_members_must_hold_a_member() {
+    assert_eq!(
+        errors(
+            r#"
+            [groups]
+            core = { name = "domain", workspace = true }
+            serialisation = { name = "serde" }
+            sql = { name = "sqlx-core" }
+            sources = { group = ["core", "serialisation"], workspace = true }
+            sql-members = { group = "sql", workspace = true }
+            unclaimed = { group = ["core", "serialisation"] }
+
+            [[forbid]]
+            name = "r"
+            from = { group = "sources" }
+            to = { group = "sql-members" }
+            reason = "r"
+
+            [[forbid]]
+            name = "s"
+            from = { group = "unclaimed" }
+            to = "sqlx-core"
+            reason = "r"
+
+            [[forbid]]
+            name = "t"
+            from = { group = ["core", "serialisation"] }
+            to = "sqlx-core"
+            reason = "r"
+            "#
+        ),
+        [
+            ConfigError::ReferenceMatchesNoMembers {
+                group: named("sources"),
+                name: s("serialisation")
+            },
+            // Only the whole group is reported when it matches no member.
+            ConfigError::GroupMatchesNoMembers {
+                group: named("sql-members")
+            },
+            ConfigError::ReferenceMatchesNoMembers {
+                group: inline("t", "from"),
+                name: s("serialisation")
+            },
+        ]
+    );
+}
+
+/// A failed member check makes a group invalid, so rules and groups using it get no extra error
+/// for the same cause.
+#[test]
+fn rules_and_groups_using_a_group_which_failed_its_member_check_get_no_extra_error() {
+    assert_eq!(
+        errors(
+            r#"
+            [groups]
+            core = { name = "orders-domain", workspace = true }
+            layers = { group = "core", workspace = true }
+
+            [[forbid]]
+            name = "r"
+            from = { group = "core" }
+            to = "serde"
+            reason = "r"
+
+            [[forbid]]
+            name = "s"
+            from = { group = "layers" }
+            to = "serde"
+            reason = "r"
+            "#
+        ),
+        [ConfigError::GroupMatchesNoMembers {
+            group: named("core")
+        }]
     );
 }
 
@@ -780,7 +860,8 @@ fn every_name_pattern_in_a_group_of_members_must_match_a_member() {
             core = { name = ["domain", "sahred"], workspace = true }
             # `dual` is an external crate, so it's never in this group.
             mixed = { name = ["domain", "dual"], workspace = true }
-            # Used as a source.
+            # Not checked, though a rule uses it as a source: without `workspace = true`, it
+            # doesn't claim to hold members.
             sources = { name = ["api", "ap?-*"] }
 
             [[forbid]]
@@ -804,10 +885,6 @@ fn every_name_pattern_in_a_group_of_members_must_match_a_member() {
             ConfigError::PatternMatchesNoMembers {
                 group: named("mixed"),
                 pattern: s("dual")
-            },
-            ConfigError::PatternMatchesNoMembers {
-                group: named("sources"),
-                pattern: s("ap?-*")
             },
             ConfigError::PatternMatchesNoMembers {
                 group: inline("s", "from"),
@@ -951,12 +1028,13 @@ fn rule_names_must_be_unique() {
 }
 
 #[test]
-fn rules_must_refer_to_defined_groups() {
+fn rules_and_groups_must_refer_to_defined_groups() {
     assert_eq!(
         errors(
             r#"
             [groups]
             domain = { name = "domain", workspace = true }
+            infrastructure = { group = ["sql", "amqp"] }
 
             [[forbid]]
             name = "a"
@@ -973,16 +1051,61 @@ fn rules_must_refer_to_defined_groups() {
         ),
         [
             ConfigError::UnknownGroup {
-                rule: s("a"),
-                group: s("domian")
+                group: named("infrastructure"),
+                name: s("sql")
             },
             ConfigError::UnknownGroup {
-                rule: s("a"),
-                group: s("sql")
+                group: named("infrastructure"),
+                name: s("amqp")
             },
             ConfigError::UnknownGroup {
-                rule: s("b"),
-                group: s("")
+                group: inline("a", "from"),
+                name: s("domian")
+            },
+            ConfigError::UnknownGroup {
+                group: inline("a", "to"),
+                name: s("sql")
+            },
+            ConfigError::UnknownGroup {
+                group: inline("b", "to"),
+                name: s("")
+            },
+        ]
+    );
+}
+
+/// A cycle is reported once, naming its groups in name order. Groups and rules referring to a
+/// group in a cycle get no extra error.
+#[test]
+fn groups_must_not_refer_to_each_other_in_a_cycle() {
+    assert_eq!(
+        errors(
+            r#"
+            [groups]
+            itself = { group = "itself" }
+            ping = { group = "pong", workspace = true }
+            pong = { group = "ping" }
+            x = { group = "y" }
+            y = { group = ["z", "pong"] }
+            z = { group = "x", name = "serde" }
+            outside = { group = "ping" }
+
+            [[forbid]]
+            name = "r"
+            from = "domain"
+            to = { group = "x" }
+            reason = "r"
+            "#
+        ),
+        [
+            ConfigError::GroupCycle {
+                groups: vec![s("itself")]
+            },
+            ConfigError::GroupCycle {
+                groups: vec![s("ping"), s("pong")]
+            },
+            ConfigError::GroupCycle {
+                groups: vec![s("x"), s("y"), s("z")]
             },
         ]
     );
@@ -995,6 +1118,7 @@ fn rules_must_not_have_empty_lists_or_reasons() {
             r#"
             [groups]
             sql = { name = "sqlx-core" }
+            empty = { group = [] }
 
             [[forbid]]
             name = "a"
@@ -1012,12 +1136,13 @@ fn rules_must_not_have_empty_lists_or_reasons() {
         ),
         [
             ConfigError::EmptyGroupList {
-                rule: s("a"),
-                key: "from"
+                group: named("empty")
             },
             ConfigError::EmptyGroupList {
-                rule: s("a"),
-                key: "to"
+                group: inline("a", "from")
+            },
+            ConfigError::EmptyGroupList {
+                group: inline("a", "to")
             },
             ConfigError::EmptyKinds { rule: s("a") },
             ConfigError::EmptyReason { rule: s("a") },
@@ -1027,12 +1152,19 @@ fn rules_must_not_have_empty_lists_or_reasons() {
 }
 
 #[test]
-fn rules_using_an_invalid_group_get_no_extra_error() {
+fn rules_and_groups_using_an_invalid_group_get_no_extra_error() {
     assert_eq!(
         errors(
             r#"
             [groups]
             bad = { name = "x y" }
+            outer = { group = "bad" }
+
+            [[forbid]]
+            name = "q"
+            from = "domain"
+            to = { group = "outer" }
+            reason = "r"
 
             [[forbid]]
             name = "r"
@@ -1342,6 +1474,32 @@ fn unused_groups_are_warned_about() {
     );
 }
 
+/// A group referred to only by other groups is used. One referred to only by an unused group
+/// isn't warned about: the warning about the unused group covers it.
+#[test]
+fn groups_referred_to_by_other_groups_are_used() {
+    let toml = r#"
+        [groups]
+        sql = { name = "sqlx-core" }
+        amqp = { name = "lapin" }
+        infrastructure = { group = ["sql", "amqp"] }
+        grpc = { name = "tonic" }
+        transport = { group = "grpc" }
+
+        [[forbid]]
+        name = "r"
+        from = "domain"
+        to = { group = "infrastructure" }
+        reason = "r"
+    "#;
+    assert_eq!(
+        warnings(toml),
+        [ConfigWarning::UnusedGroup {
+            group: s("transport")
+        }]
+    );
+}
+
 #[test]
 fn groups_are_warned_about_before_a_config_without_rules() {
     let toml = r#"
@@ -1363,6 +1521,17 @@ fn messages_name_the_group_or_rule_and_the_problem() {
         r#"
         [groups]
         "g h" = { bin = true }
+        chain = { group = "absent" }
+        hollow = { group = [] }
+        loop = { group = "loop" }
+        members = { name = "domain", workspace = true }
+        outsiders = { name = "serde" }
+        mixed = { group = ["members", "outsiders"], workspace = true }
+        p = { group = "q" }
+        q = { group = "p" }
+        r1 = { group = "r2" }
+        r2 = { group = "r3" }
+        r3 = { group = "r1" }
         d = { name = "x y" }
         e = { name = "" }
         f = { name = [] }
@@ -1396,19 +1565,25 @@ fn messages_name_the_group_or_rule_and_the_problem() {
     )
     .expect_err("config is invalid");
     insta::assert_snapshot!(invalid.to_string(), @"
+    group `chain` refers to unknown group `absent`
     group `d`: name pattern `x y` contains ` `; patterns may only contain letters, digits, `-`, `_`, `*` and `?`
     group `e`: name pattern is empty
     group `f`: the list of crate names is empty, so it would match nothing
-    group `g` has no `name`, `workspace` or `bin`, so it would match every package; for every workspace member, write `{ workspace = true }`
+    group `g` has no `name`, `group`, `workspace` or `bin`, so it would match every package; for every workspace member, write `{ workspace = true }`
     group name `g h` may only contain letters, digits, `-` and `_`
     group `h`: `except` is an empty list, so it leaves nothing out; remove it
+    group `hollow`: the list of groups is empty, so it would match nothing
     group `leave-out`: `except` pattern `sahred` leaves out no workspace member in the group; is it misspelt?
+    group `loop` refers to itself
+    group `mixed`: group `outsiders` holds no workspace member in the group; is it the right group?
     group `negated`: name pattern `!api` starts with `!`, but a `!` prefix doesn't negate; to leave crates out of a group, use `except`
+    groups `p` and `q` refer to each other
+    groups `r1`, `r2` and `r3` refer to each other
     group `renamed` matches no workspace member; was a crate renamed?
     group `typo`: name pattern `sahred` matches no workspace member in the group; is it misspelt?
     rule name `no sql` may only contain letters, digits, `-` and `_`
-    rule `no sql`: `from` is an empty list of groups, so the rule would check nothing
-    rule `no sql` refers to unknown group `missing`
+    `from` of rule `no sql`: the list of groups is empty, so it would match nothing
+    `to` of rule `no sql` refers to unknown group `missing`
     rule `no sql`: `kinds` is empty, so the rule would check nothing
     rule `no sql` has an empty `reason`; say why the dependency is forbidden
     rule name `no sql` may only contain letters, digits, `-` and `_`
