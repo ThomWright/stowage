@@ -1,15 +1,11 @@
 //! Rules as written in `stowage.toml`, and deserialising them.
 
 use std::collections::BTreeSet;
-use std::fmt;
 
-use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
-use serde::de::{Error, MapAccess, SeqAccess, Visitor};
-use serde::{Deserialize, Deserializer};
+use serde::Deserialize;
 
 use super::{PathKind, Reach};
-use crate::de::{self, Expected};
-use crate::group::GroupDef;
+use crate::group::{GroupDef, selector};
 
 /// A rule as written in a `[[forbid]]` table.
 ///
@@ -65,51 +61,6 @@ pub(crate) struct KnownViolationDef {
 
 fn all_kinds() -> BTreeSet<PathKind> {
     BTreeSet::from([PathKind::Normal, PathKind::Build, PathKind::Dev])
-}
-
-/// Deserialises a rule's `from` or `to`: a crate name or a list of them (shorthand for a group
-/// with just `name`), or a table with a group's keys.
-fn selector<'de, D: Deserializer<'de>>(deserializer: D) -> Result<GroupDef, D::Error> {
-    deserializer.deserialize_any(SelectorVisitor)
-}
-
-struct SelectorVisitor;
-
-impl SelectorVisitor {
-    fn crates(names: Vec<String>) -> GroupDef {
-        GroupDef {
-            name: Some(names),
-            ..GroupDef::default()
-        }
-    }
-}
-
-impl<'de> Visitor<'de> for SelectorVisitor {
-    type Value = GroupDef;
-
-    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a crate name, a list of them, or a table")
-    }
-
-    fn visit_str<E: Error>(self, name: &str) -> Result<GroupDef, E> {
-        Ok(Self::crates(vec![name.to_owned()]))
-    }
-
-    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<GroupDef, A::Error> {
-        let names = de::strings(
-            SeqAccessDeserializer::new(seq),
-            Expected {
-                item: "a crate name",
-                value: "a crate name or a list of them",
-                table: "a list here takes crate names only; to refer to several named groups, write `{ group = [...] }`",
-            },
-        )?;
-        Ok(Self::crates(names))
-    }
-
-    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<GroupDef, A::Error> {
-        GroupDef::deserialize(MapAccessDeserializer::new(map))
-    }
 }
 
 impl RuleDef {

@@ -5,8 +5,11 @@
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::sync::Arc;
 
+use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
+use serde::de::{Error, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use wildmatch::WildMatch;
 
@@ -71,6 +74,51 @@ fn except<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<Strin
         },
     )
     .map(Some)
+}
+
+/// Deserialises a rule's `from` or `to`: a crate name or a list of them (shorthand for a group
+/// with just `name`), or a table with a group's keys.
+pub(crate) fn selector<'de, D: Deserializer<'de>>(deserializer: D) -> Result<GroupDef, D::Error> {
+    deserializer.deserialize_any(SelectorVisitor)
+}
+
+struct SelectorVisitor;
+
+impl SelectorVisitor {
+    fn crates(names: Vec<String>) -> GroupDef {
+        GroupDef {
+            name: Some(names),
+            ..GroupDef::default()
+        }
+    }
+}
+
+impl<'de> Visitor<'de> for SelectorVisitor {
+    type Value = GroupDef;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("a crate name, a list of them, or a table")
+    }
+
+    fn visit_str<E: Error>(self, name: &str) -> Result<GroupDef, E> {
+        Ok(Self::crates(vec![name.to_owned()]))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<GroupDef, A::Error> {
+        let names = de::strings(
+            SeqAccessDeserializer::new(seq),
+            Expected {
+                item: "a crate name",
+                value: "a crate name or a list of them",
+                table: "a list here takes crate names only; to refer to several named groups, write `{ group = [...] }`",
+            },
+        )?;
+        Ok(Self::crates(names))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<GroupDef, A::Error> {
+        GroupDef::deserialize(MapAccessDeserializer::new(map))
+    }
 }
 
 /// A selector over packages. A package is in the group if it meets all of the group's
