@@ -182,6 +182,36 @@ fn groups_may_leave_crates_out_with_except() {
 }
 
 #[test]
+fn except_may_leave_out_a_named_or_inline_group() {
+    let toml = r#"
+        [groups]
+        core = { name = ["domain", "shared"] }
+        serialisation = { name = "serde" }
+        # Deny by default: every member except the core.
+        outer = { workspace = true, except = { group = "core" } }
+
+        [[forbid]]
+        name = "core-is-the-bottom-layer"
+        from = { group = "core" }
+        to = { group = "outer" }
+        reason = "r"
+
+        [[forbid]]
+        name = "outer-crates-avoid-infrastructure"
+        from = { workspace = true, except = { group = "core" } }
+        to = { workspace = false, except = { group = "serialisation" } }
+        reason = "r"
+
+        [[forbid]]
+        name = "an-inline-group-may-be-left-out"
+        from = { workspace = true, except = { name = "dom*", bin = false } }
+        to = { name = "*", except = { workspace = true, except = "api" } }
+        reason = "r"
+    "#;
+    assert_eq!(warnings(toml), []);
+}
+
+#[test]
 fn groups_may_refer_to_other_groups() {
     let toml = r#"
         [groups]
@@ -451,13 +481,14 @@ fn group_schema_errors_point_at_the_problem() {
       |                                ^^^^^^^^^^^^^^^^^^^^^^^
     table matchers like `{ regex = "..." }` aren't supported; use a glob string
     "#);
+    // `except` takes what `from` and `to` take, so a list is of crate names only.
     insta::assert_snapshot!(schema_error(r#"[groups]
-        a = { workspace = true, except = { group = "tests" } }"#), @r#"
-    TOML parse error at line 2, column 42
+        a = { workspace = true, except = ["api", { group = "tests" }] }"#), @r#"
+    TOML parse error at line 2, column 50
       |
-    2 |         a = { workspace = true, except = { group = "tests" } }
-      |                                          ^^^^^^^^^^^^^^^^^^^
-    `except` takes a glob string or a list of them; leaving out a named group isn't supported
+    2 |         a = { workspace = true, except = ["api", { group = "tests" }] }
+      |                                                  ^^^^^^^^^^^^^^^^^^^
+    a list here takes crate names only; to refer to several named groups, write `{ group = [...] }`
     "#);
 }
 
@@ -636,6 +667,67 @@ fn groups_that_would_match_nothing_or_everything_are_rejected() {
     );
 }
 
+/// An `except` table with no conditions would leave out every package, so the group would match
+/// nothing.
+#[test]
+fn except_tables_must_have_a_condition() {
+    assert_eq!(
+        errors(
+            r#"
+            [groups]
+            nothing = { workspace = true, except = {} }
+
+            [[forbid]]
+            name = "r"
+            from = { workspace = true }
+            to = { workspace = false, except = { except = "serde" } }
+            reason = "r"
+            "#
+        ),
+        [
+            ConfigError::ExceptHasNoConditions {
+                group: named("nothing")
+            },
+            ConfigError::ExceptHasNoConditions {
+                group: inline("r", "to")
+            },
+        ]
+    );
+}
+
+/// A problem inside an `except` table is reported against the group or rule containing it.
+#[test]
+fn errors_in_an_except_table_name_its_group() {
+    assert_eq!(
+        errors(
+            r#"
+            [groups]
+            missing = { workspace = true, except = { group = "tests" } }
+            empty = { workspace = true, except = { name = [] } }
+
+            [[forbid]]
+            name = "r"
+            from = { workspace = true }
+            to = { workspace = false, except = { name = "!serde" } }
+            reason = "r"
+            "#
+        ),
+        [
+            ConfigError::EmptyNameList {
+                group: named("empty")
+            },
+            ConfigError::UnknownGroup {
+                group: named("missing"),
+                name: s("tests")
+            },
+            ConfigError::PrefixNegation {
+                group: inline("r", "to"),
+                pattern: s("!serde")
+            },
+        ]
+    );
+}
+
 #[test]
 fn except_must_not_be_empty() {
     assert_eq!(
@@ -759,6 +851,7 @@ fn rules_and_groups_using_a_group_which_failed_its_member_check_get_no_extra_err
             [groups]
             core = { name = "orders-domain", workspace = true }
             layers = { group = "core", workspace = true }
+            outer = { workspace = true, except = { group = "core" } }
 
             [[forbid]]
             name = "r"
@@ -769,6 +862,12 @@ fn rules_and_groups_using_a_group_which_failed_its_member_check_get_no_extra_err
             [[forbid]]
             name = "s"
             from = { group = "layers" }
+            to = { group = "outer" }
+            reason = "r"
+
+            [[forbid]]
+            name = "t"
+            from = { workspace = true, except = { group = "core" } }
             to = "serde"
             reason = "r"
             "#
@@ -945,6 +1044,72 @@ fn every_except_pattern_in_a_group_of_members_must_leave_out_a_member() {
     );
 }
 
+/// Each part of an `except` table must leave out a member, like each `except` pattern: its name
+/// patterns, its references, or the table as a whole if it has neither. An `except` inside it is
+/// checked as a whole.
+#[test]
+fn each_part_of_an_except_table_in_a_group_of_members_must_leave_out_a_member() {
+    assert_eq!(
+        errors(
+            r#"
+            [groups]
+            tests = { name = "*-tests" }
+            serialisation = { name = "serde" }
+            core = { name = ["domain", "shared"] }
+            # No member is a test crate.
+            libraries = { workspace = true, except = { group = "tests" } }
+            # `serde` is an external crate, so it's never in this group.
+            members = { workspace = true, except = { group = ["core", "serialisation"] } }
+            # `domain` is left out, but `*-tests` leaves out nothing.
+            layers = { workspace = true, except = { name = ["domain", "*-tests"] } }
+            # Every crate in this group is a member.
+            externals = { workspace = true, except = { workspace = false } }
+            # `core` is left out, but `*-tests` keeps nothing in it.
+            nested = { workspace = true, except = { group = "core", except = "*-tests" } }
+            # Doesn't claim members, so isn't checked.
+            unclaimed = { name = "*", except = { group = "tests" } }
+
+            [[forbid]]
+            name = "r"
+            from = { group = ["libraries", "members", "layers", "externals", "nested"] }
+            to = { group = "unclaimed" }
+            reason = "r"
+
+            # No member has a bin target.
+            [[forbid]]
+            name = "s"
+            from = { workspace = true, except = { group = "core", bin = true } }
+            to = "serde"
+            reason = "r"
+            "#
+        ),
+        [
+            ConfigError::ExceptLeavesOutNoMembers {
+                group: named("externals")
+            },
+            ConfigError::ExceptMatchesNoMembers {
+                group: named("layers"),
+                pattern: s("*-tests")
+            },
+            ConfigError::ExceptReferenceMatchesNoMembers {
+                group: named("libraries"),
+                name: s("tests")
+            },
+            ConfigError::ExceptReferenceMatchesNoMembers {
+                group: named("members"),
+                name: s("serialisation")
+            },
+            ConfigError::ExceptLeavesOutNoMembers {
+                group: named("nested")
+            },
+            ConfigError::ExceptReferenceMatchesNoMembers {
+                group: inline("s", "from"),
+                name: s("core")
+            },
+        ]
+    );
+}
+
 #[test]
 fn a_group_whose_except_leaves_out_every_member_matches_none() {
     assert_eq!(
@@ -1082,6 +1247,7 @@ fn groups_must_not_refer_to_each_other_in_a_cycle() {
         errors(
             r#"
             [groups]
+            excepts-itself = { workspace = true, except = { group = "excepts-itself" } }
             itself = { group = "itself" }
             ping = { group = "pong", workspace = true }
             pong = { group = "ping" }
@@ -1098,6 +1264,9 @@ fn groups_must_not_refer_to_each_other_in_a_cycle() {
             "#
         ),
         [
+            ConfigError::GroupCycle {
+                groups: vec![s("excepts-itself")]
+            },
             ConfigError::GroupCycle {
                 groups: vec![s("itself")]
             },
@@ -1501,6 +1670,23 @@ fn groups_referred_to_by_other_groups_are_used() {
 }
 
 #[test]
+fn groups_left_out_with_except_are_used() {
+    let toml = r#"
+        [groups]
+        core = { name = "domain" }
+        serialisation = { name = "serde" }
+        outer = { workspace = true, except = { group = "core" } }
+
+        [[forbid]]
+        name = "r"
+        from = { group = "outer" }
+        to = { workspace = false, except = { group = "serialisation" } }
+        reason = "r"
+    "#;
+    assert_eq!(warnings(toml), []);
+}
+
+#[test]
 fn groups_are_warned_about_before_a_config_without_rules() {
     let toml = r#"
         [groups]
@@ -1537,6 +1723,9 @@ fn messages_name_the_group_or_rule_and_the_problem() {
         f = { name = [] }
         g = {}
         h = { workspace = true, except = [] }
+        leave-out-all = { workspace = true, except = {} }
+        leave-out-externals = { workspace = true, except = { workspace = false } }
+        leave-out-outsiders = { workspace = true, except = { group = "outsiders" } }
         renamed = { name = "orders-domain", workspace = true }
         typo = { name = ["domain", "sahred"], workspace = true }
         leave-out = { workspace = true, except = "sahred" }
@@ -1574,6 +1763,9 @@ fn messages_name_the_group_or_rule_and_the_problem() {
     group `h`: `except` is an empty list, so it leaves nothing out; remove it
     group `hollow`: the list of groups is empty, so it would match nothing
     group `leave-out`: `except` pattern `sahred` leaves out no workspace member in the group; is it misspelt?
+    group `leave-out-all`: `except` has no `name`, `group`, `workspace` or `bin`, so it would leave out every package
+    group `leave-out-externals`: `except` leaves out no workspace member in the group, so it has no effect
+    group `leave-out-outsiders`: `except` group `outsiders` leaves out no workspace member in the group; is it the right group?
     group `loop` refers to itself
     group `mixed`: group `outsiders` holds no workspace member in the group; is it the right group?
     group `negated`: name pattern `!api` starts with `!`, but a `!` prefix doesn't negate; to leave crates out of a group, use `except`

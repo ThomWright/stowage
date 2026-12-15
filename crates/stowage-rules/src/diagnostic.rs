@@ -75,6 +75,16 @@ pub enum ConfigError {
         group: GroupId,
     },
 
+    /// A group's `except` is a table with none of `name`, `group`, `workspace` and `bin`, so it
+    /// would leave out every package.
+    #[error(
+        "{group}: `except` has no `name`, `group`, `workspace` or `bin`, so it would leave out every package"
+    )]
+    ExceptHasNoConditions {
+        /// The group.
+        group: GroupId,
+    },
+
     /// A group has none of `name`, `group`, `workspace` and `bin`, so it would match every
     /// package.
     #[error(
@@ -131,6 +141,30 @@ pub enum ConfigError {
         group: GroupId,
         /// The pattern as written.
         pattern: String,
+    },
+
+    /// A group named in the `except` of a group with `workspace = true`, or of a rule's `from`,
+    /// leaves out no workspace member in the group, so it's most likely the wrong group. Reported
+    /// only when the group as a whole matches at least one member.
+    #[error(
+        "{group}: `except` group `{name}` leaves out no workspace member in the group; is it the right group?"
+    )]
+    ExceptReferenceMatchesNoMembers {
+        /// The group the `except` is in.
+        group: GroupId,
+        /// The name of the group left out.
+        name: String,
+    },
+
+    /// The `except` of a group with `workspace = true`, or of a rule's `from`, leaves out no
+    /// workspace member in the group, so it has no effect. Reported for an `except` table with no
+    /// name patterns or group names, and for an `except` inside an `except` table, each of which
+    /// is checked as a whole. Reported only when the group as a whole matches at least one
+    /// member.
+    #[error("{group}: `except` leaves out no workspace member in the group, so it has no effect")]
+    ExceptLeavesOutNoMembers {
+        /// The group the `except` is in.
+        group: GroupId,
     },
 
     /// A rule name contains something other than letters, digits, `-` and `_`.
@@ -379,11 +413,14 @@ impl ConfigError {
             | Self::EmptyPattern { group }
             | Self::EmptyNameList { group }
             | Self::EmptyExceptList { group }
+            | Self::ExceptHasNoConditions { group }
             | Self::GroupHasNoConditions { group }
             | Self::GroupMatchesNoMembers { group }
             | Self::ReferenceMatchesNoMembers { group, .. }
             | Self::PatternMatchesNoMembers { group, .. }
             | Self::ExceptMatchesNoMembers { group, .. }
+            | Self::ExceptReferenceMatchesNoMembers { group, .. }
+            | Self::ExceptLeavesOutNoMembers { group }
             | Self::UnknownGroup { group, .. }
             | Self::EmptyGroupList { group } => match group {
                 GroupId::Named(name) => Some(name),

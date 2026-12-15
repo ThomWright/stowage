@@ -366,6 +366,44 @@ fn except_leaves_crates_out_of_the_targets() {
     );
 }
 
+#[test]
+fn except_may_leave_a_named_group_out_of_the_sources() {
+    let toml = r#"
+        [groups]
+        core = { name = "dom*" }
+
+        [[forbid]]
+        name = "r"
+        from = { workspace = true, except = { group = "core" } }
+        to = { workspace = false }
+        reason = "r"
+    "#;
+    assert_eq!(
+        violations(toml, &FEATURES),
+        [found("r", "shared", "sqlx-core", PathKind::Normal)]
+    );
+}
+
+/// Deny by default: every external crate except those allowed. A target isn't labelled with a
+/// group left out with `except`, since it isn't in that group.
+#[test]
+fn except_may_leave_a_named_group_out_of_the_targets() {
+    let toml = r#"
+        [groups]
+        allowed = { name = ["dual", "sqlx_*"] }
+
+        [[forbid]]
+        name = "r"
+        from = { workspace = true }
+        to = { workspace = false, except = { group = "allowed" } }
+        reason = "r"
+    "#;
+    assert_eq!(
+        violations(toml, &FEATURES),
+        [found("r", "domain", "serde", PathKind::Normal)]
+    );
+}
+
 /// A transitive rule searches through a crate left out of its targets, so `except` can say a
 /// crate may only build on certain others.
 #[test]

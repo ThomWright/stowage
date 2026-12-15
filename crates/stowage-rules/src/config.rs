@@ -275,7 +275,7 @@ fn referred_groups(groups: &BTreeMap<String, GroupDef>, rules: &[RuleDef]) -> BT
     groups
         .values()
         .chain(rule_references)
-        .flat_map(|def| def.group.iter().flatten())
+        .flat_map(GroupDef::references)
         .cloned()
         .collect()
 }

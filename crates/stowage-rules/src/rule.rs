@@ -131,7 +131,7 @@ impl Rule {
                 rule: name.clone(),
                 key,
             };
-            let group = Group::new(&id, def, |name| groups.resolve(name), errors)?;
+            let group = Group::new(&id, def, &|name| groups.resolve(name), errors)?;
             if key == "from" || group.claims_members() {
                 errors.extend(group.member_errors(&id, members));
             }

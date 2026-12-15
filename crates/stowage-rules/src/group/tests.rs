@@ -120,6 +120,37 @@ fn except_leaves_matching_names_out() {
 }
 
 #[test]
+fn except_may_leave_out_a_named_group() {
+    let groups = r#"
+        tests = { name = "*-tests" }
+        libraries = { workspace = true, except = { group = "tests" } }
+    "#;
+    assert!(matches(groups, "libraries", &member("orders-domain")));
+    assert!(!matches(groups, "libraries", &member("orders-tests")));
+}
+
+#[test]
+fn except_may_leave_out_an_inline_group() {
+    let groups = r#"
+        libraries = { workspace = true, except = { bin = true } }
+        external-and-api = { name = "*", except = { workspace = true, except = "orders-api" } }
+    "#;
+    assert!(matches(groups, "libraries", &member("orders-domain")));
+    assert!(!matches(
+        groups,
+        "libraries",
+        &member("orders-cli").with_bin()
+    ));
+    assert!(matches(groups, "external-and-api", &external("serde")));
+    assert!(matches(groups, "external-and-api", &member("orders-api")));
+    assert!(!matches(
+        groups,
+        "external-and-api",
+        &member("orders-domain")
+    ));
+}
+
+#[test]
 fn a_group_may_refer_to_groups() {
     let groups = r#"
         grpc = { name = ["tonic", "prost"] }
@@ -224,6 +255,43 @@ fn except_patterns_are_checked_against_members_meeting_the_conditions() {
         [ConfigError::ExceptMatchesNoMembers {
             group: id.clone(),
             pattern: "orders-domain".to_owned()
+        }]
+    );
+}
+
+#[test]
+fn each_part_of_an_except_table_is_checked_against_members_meeting_the_conditions() {
+    // `orders-domain` has no bin target, so it's never in either group.
+    let groups = parse(
+        r#"
+        domain = { name = "orders-domain" }
+        cli = { bin = true, except = { name = ["orders-cli", "orders-domain"] } }
+        tools = { bin = true, except = { group = "domain" } }
+        "#,
+    );
+    let cli = member("orders-cli").with_bin();
+    let tool = member("orders-tool").with_bin();
+    let domain = member("orders-domain");
+    let members = [&cli, &tool, &domain];
+    let errors = |name: &str| {
+        let id = GroupId::Named(name.to_owned());
+        groups
+            .get(name)
+            .expect("group exists")
+            .member_errors(&id, &members)
+    };
+    assert_eq!(
+        errors("cli"),
+        [ConfigError::ExceptMatchesNoMembers {
+            group: GroupId::Named("cli".to_owned()),
+            pattern: "orders-domain".to_owned()
+        }]
+    );
+    assert_eq!(
+        errors("tools"),
+        [ConfigError::ExceptReferenceMatchesNoMembers {
+            group: GroupId::Named("tools".to_owned()),
+            name: "domain".to_owned()
         }]
     );
 }

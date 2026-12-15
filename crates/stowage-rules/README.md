@@ -87,7 +87,7 @@ An inline group is a table of conditions, and selects the packages which meet al
 - `group`: a named group, or a list of them, of which the package is in at least one.
 - `workspace`: `true` for workspace members, `false` for external crates.
 - `bin`: `true` for packages with a bin target, `false` for those without.
-- `except`: crate names to leave out, even if they meet the other conditions.
+- `except`: crates to leave out, even if they meet the other conditions. It takes anything `from` and `to` take: crate names, an inline group or named groups.
 
 A list selects a crate if it matches any name in it, but keys in a table must all match:
 
@@ -140,6 +140,19 @@ from = "orders-domain"
 to = { group = "infrastructure" }
 reach = "transitive"
 reason = "The domain's logic is tested without infrastructure."
+```
+
+With `except`, a rule can forbid everything but a few crates. Here the core may depend on the rest of the core, and on nothing else in the workspace:
+
+```toml
+[groups]
+core = { name = ["orders-domain", "orders-ids"] }
+
+[[forbid]]
+name = "core-is-the-bottom-layer"
+from = { group = "core" }
+to = { workspace = true, except = { group = "core" } }
+reason = "The core's logic is tested on its own."
 ```
 
 ## Exceptions
