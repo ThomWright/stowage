@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use super::{Failure, check_workspace};
 use crate::graph::fixtures::{fixture, fixture_manifest};
-use crate::{ConfigWarning, Graph};
+use crate::{ConfigWarning, Graph, LoadConfigError};
 
 #[test]
 fn a_workspace_that_follows_its_rules_passes() {
@@ -67,14 +67,14 @@ fn a_missing_config_fails_the_check() {
 
     let failure = check_workspace(&graph).expect_err("the workspace should fail");
 
-    let Failure::MissingConfig { root } = failure else {
+    let Failure::Config(LoadConfigError::Missing { root }) = failure else {
         panic!("expected a missing config, got {failure:?}");
     };
     assert_eq!(root, graph.as_ref().unwrap().workspace_root());
     // The message, with a root which reads the same on every platform.
-    let failure = Failure::MissingConfig {
+    let failure = Failure::Config(LoadConfigError::Missing {
         root: PathBuf::from("/workspace"),
-    };
+    });
     insta::assert_snapshot!(failure.to_string(), @"no stowage.toml at /workspace");
 }
 
@@ -84,15 +84,15 @@ fn an_invalid_config_fails_the_check_with_every_error() {
 
     let failure = check_workspace(&graph).expect_err("the workspace should fail");
 
-    let Failure::InvalidConfig { root, errors } = failure else {
+    let Failure::Config(LoadConfigError::Invalid { root, errors }) = failure else {
         panic!("expected an invalid config, got {failure:?}");
     };
     assert_eq!(root, graph.as_ref().unwrap().workspace_root());
     // The message, with a root which reads the same on every platform.
-    let failure = Failure::InvalidConfig {
+    let failure = Failure::Config(LoadConfigError::Invalid {
         root: PathBuf::from("/workspace"),
         errors,
-    };
+    });
     insta::assert_snapshot!(failure.to_string(), @"
     stowage.toml at /workspace is invalid:
     rule name `no tools` may only contain letters, digits, `-` and `_`

@@ -11,7 +11,7 @@ mod rule;
 
 pub use assert::assert_workspace;
 pub use check::{Hop, Report, UnusedException, Violation};
-pub use config::Config;
+pub use config::{Config, LoadConfigError};
 pub use diagnostic::{ConfigError, ConfigErrors, ConfigWarning, GroupId, SchemaError};
 pub use graph::{Graph, LoadError};
 pub use rule::PathKind;

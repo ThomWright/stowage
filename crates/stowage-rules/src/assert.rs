@@ -5,15 +5,10 @@ mod tests;
 
 use std::error::Error as _;
 use std::fmt;
-use std::fs;
 use std::io::{self, Write as _};
-use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use crate::{Config, ConfigErrors, Graph, LoadError, Report};
-
-/// The config file, at the workspace root.
-const CONFIG_FILE: &str = "stowage.toml";
+use crate::{Config, Graph, LoadConfigError, LoadError, Report};
 
 /// Checks the rules in `stowage.toml`, at the root of the workspace containing the current
 /// directory, and panics if any are broken.
@@ -65,12 +60,8 @@ pub fn assert_workspace() {
 enum Failure<'a> {
     /// The workspace's graph couldn't be loaded.
     Load(&'a LoadError),
-    /// There's no `stowage.toml` at the workspace root.
-    MissingConfig { root: PathBuf },
-    /// `stowage.toml` exists, but couldn't be read.
-    ReadConfig { root: PathBuf, error: io::Error },
-    /// `stowage.toml` isn't a valid config for the workspace.
-    InvalidConfig { root: PathBuf, errors: ConfigErrors },
+    /// The workspace's config couldn't be loaded.
+    Config(LoadConfigError),
     /// At least one rule is broken, or an exception matches no violation.
     Report(Report),
 }
@@ -80,25 +71,7 @@ enum Failure<'a> {
 /// a pass.
 fn check_workspace(graph: &Result<Graph, LoadError>) -> Result<Report, Failure<'_>> {
     let graph = graph.as_ref().map_err(Failure::Load)?;
-    let root = graph.workspace_root();
-    let source = match fs::read_to_string(root.join(CONFIG_FILE)) {
-        Ok(source) => source,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(Failure::MissingConfig {
-                root: root.to_owned(),
-            });
-        }
-        Err(error) => {
-            return Err(Failure::ReadConfig {
-                root: root.to_owned(),
-                error,
-            });
-        }
-    };
-    let config = Config::parse(&source, graph).map_err(|errors| Failure::InvalidConfig {
-        root: root.to_owned(),
-        errors,
-    })?;
+    let config = Config::load(graph).map_err(Failure::Config)?;
     let report = config.check(graph);
     if report.passed() {
         Ok(report)
@@ -120,23 +93,7 @@ impl fmt::Display for Failure<'_> {
                 }
                 Ok(())
             }
-            Self::MissingConfig { root } => {
-                write!(f, "no {CONFIG_FILE} at {}", root.display())
-            }
-            Self::ReadConfig { root, error } => {
-                write!(
-                    f,
-                    "couldn't read {CONFIG_FILE} at {}: {error}",
-                    root.display()
-                )
-            }
-            Self::InvalidConfig { root, errors } => {
-                write!(
-                    f,
-                    "{CONFIG_FILE} at {} is invalid:\n{errors}",
-                    root.display()
-                )
-            }
+            Self::Config(error) => write!(f, "{error}"),
             Self::Report(report) => write!(f, "{report}"),
         }
     }

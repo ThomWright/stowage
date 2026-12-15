@@ -1,6 +1,8 @@
 //! A Stowage config (`stowage.toml`): its groups and rules, validated against a workspace.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::{fs, io};
 
 use serde::Deserialize;
 
@@ -18,6 +20,37 @@ pub struct Config {
     warnings: Vec<ConfigWarning>,
 }
 
+/// The config file, at the workspace root.
+const CONFIG_FILE: &str = "stowage.toml";
+
+/// Why a workspace's config couldn't be loaded.
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum LoadConfigError {
+    /// There's no `stowage.toml` at the workspace root.
+    #[error("no {CONFIG_FILE} at {}", root.display())]
+    Missing {
+        /// The workspace root.
+        root: PathBuf,
+    },
+    /// `stowage.toml` exists, but couldn't be read.
+    #[error("couldn't read {CONFIG_FILE} at {}: {error}", root.display())]
+    Read {
+        /// The workspace root.
+        root: PathBuf,
+        /// Why it couldn't be read.
+        error: io::Error,
+    },
+    /// `stowage.toml` isn't a valid config for the workspace.
+    #[error("{CONFIG_FILE} at {} is invalid:\n{errors}", root.display())]
+    Invalid {
+        /// The workspace root.
+        root: PathBuf,
+        /// Every problem found in the config.
+        errors: ConfigErrors,
+    },
+}
+
 /// A config file as written, before validation.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,6 +62,34 @@ struct ConfigDef {
 }
 
 impl Config {
+    /// Reads the config in `stowage.toml`, at the root of `graph`'s workspace, and validates it
+    /// against `graph`, as [`parse`](Self::parse) does.
+    ///
+    /// # Errors
+    ///
+    /// If there's no `stowage.toml`, it can't be read, or it isn't valid.
+    pub fn load(graph: &Graph) -> Result<Self, LoadConfigError> {
+        let root = graph.workspace_root();
+        let source = match fs::read_to_string(root.join(CONFIG_FILE)) {
+            Ok(source) => source,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                return Err(LoadConfigError::Missing {
+                    root: root.to_owned(),
+                });
+            }
+            Err(error) => {
+                return Err(LoadConfigError::Read {
+                    root: root.to_owned(),
+                    error,
+                });
+            }
+        };
+        Self::parse(&source, graph).map_err(|errors| LoadConfigError::Invalid {
+            root: root.to_owned(),
+            errors,
+        })
+    }
+
     /// Parses a config and validates it against `graph`.
     ///
     /// # Errors
