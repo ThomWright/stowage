@@ -1,12 +1,259 @@
-//! Rendering a [`Report`] for people to read, as described on it.
+//! The report of checking a config against a workspace, and how it reads.
+
+#[cfg(test)]
+mod tests;
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use super::{Hop, OptionalHop, Report, Violation};
+use crate::diagnostic::ConfigWarning;
 use crate::graph::EdgeKind;
 use crate::rule::{ExceptionLocation, KNOWN_VIOLATIONS_FILE, PathKind};
+
+/// The result of checking a config against a workspace.
+///
+/// Its [`Display`](std::fmt::Display) form is the report for people to read: the config's warnings,
+/// then a block for each target of each rule, then a block for each unused exception, then a
+/// count of the violations and unused exceptions. A report with neither shows only its warnings,
+/// and one with no warnings either is empty.
+///
+/// A block holds the violations of a rule with the same target. It shows the shortest of their
+/// paths as an example, and lists the ways the target is brought in: each member with its own
+/// dependencies on the rule's forbidden paths, where each dependency is the target or a crate
+/// outside the workspace. Removing those dependencies fixes every violation in the block, so a
+/// member reaching the target only through other members isn't listed.
+///
+/// ```text
+/// error[no-sql]: 5 members depend on sqlx-core
+///   e.g. orders-db → db-pool → sqlx-core
+///   brought in by:
+///   - orders-db via db-pool
+///   - orders-domain via db-pool
+///   reason: Storage belongs in one crate.
+/// ```
+///
+/// Where the example path has a hop to an optional dependency, the block shows the features turning
+/// it on, from the source. Each crate on the chain is followed by its features on the chain, in
+/// order, and each arrow means "turns on":
+///
+/// ```text
+/// error[no-sql]: orders-domain depends on sqlx-core
+///   orders-domain → db-pool → sqlx-core
+///   db-pool's optional dependency on sqlx-core is turned on by:
+///     orders-domain → db-pool[default → postgres] → sqlx-core
+///   reason: Storage belongs in one crate.
+/// ```
+///
+/// A chain starting at one of the source's own features ends by saying that the source is checked
+/// with all of its features on.
+///
+/// A block with one violation names its source in the header instead. If it also has only one
+/// way in, its path already shows that way in, so the list is left out.
+///
+/// A block whose violations are all [caused by](Violation::caused_by) the same other violation is
+/// folded into that violation's block, which lists its target instead:
+///
+/// ```text
+/// error[domain-does-no-io]: orders-domain depends on tonic (grpc)
+///   orders-domain → tonic
+///   also brings in: hyper (http), tokio (async-runtime)
+///   reason: The domain does no IO.
+/// ```
+///
+/// An unused exception's block says which rule it's in, and where the exception is written:
+///
+/// ```text
+/// error[no-sql]: unused exception for orders-domain → sqlx-core
+///   the `allow` entry matches no violation; remove it
+///
+/// error[no-sql]: unused known violation for orders-domain → sqlx-core
+///   the entry in stowage-violations.toml matches no violation; remove it
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Report {
+    pub(crate) violations: Vec<Violation>,
+    pub(crate) unused_exceptions: Vec<UnusedException>,
+    pub(crate) warnings: Vec<ConfigWarning>,
+    /// Crate names shared by more than one package in the graph, so the report shows their
+    /// versions to tell them apart.
+    pub(crate) ambiguous_names: BTreeSet<String>,
+}
+
+/// A dependency forbidden by a rule: a source crate depending on a target crate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Violation {
+    pub(crate) rule: String,
+    pub(crate) reason: String,
+    pub(crate) source: String,
+    pub(crate) source_version: String,
+    pub(crate) target: String,
+    pub(crate) target_version: String,
+    pub(crate) target_groups: Vec<String>,
+    pub(crate) kind: PathKind,
+    pub(crate) path: Vec<Hop>,
+    /// The index in `path` of the first hop by an edge of the path's kind, which is where the path
+    /// becomes that kind. `None` for a normal path.
+    pub(crate) kind_hop: Option<usize>,
+    /// The hops of `path` to optional dependencies, with the features turning each on. Only found
+    /// for a violation shown as its block's example, and empty for the others.
+    pub(crate) optional_hops: Vec<OptionalHop>,
+    pub(crate) ways_in: Vec<WayIn>,
+    /// The violation this one is folded under, as described on [`Violation::caused_by`].
+    pub(crate) caused_by: Option<Hop>,
+}
+
+/// A hop on the path of a [`Violation`] to an optional dependency, with the features turning it on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OptionalHop {
+    /// The index in the violation's `path` of the hop to the optional dependency.
+    pub(crate) index: usize,
+    /// Each crate on the chain of features turning the dependency on, from the source, with its
+    /// features on the chain, as described on [`FeatureChain`](crate::workspace::FeatureChain).
+    pub(crate) chain: Vec<(Hop, Vec<String>)>,
+}
+
+/// A way a [`Violation`]'s target is brought in: an edge on a forbidden path from the source to the
+/// target, from a workspace member to the target or to a crate outside the workspace.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct WayIn {
+    pub(crate) member: Hop,
+    pub(crate) dependency: Hop,
+    /// The most serious kind of the member's edges to the dependency on forbidden paths.
+    pub(crate) kind: EdgeKind,
+}
+
+/// An exception which matches none of its rule's violations, such as one for a dependency which
+/// has been removed. Kept exceptions must match a violation, so a removed dependency can't come
+/// back unnoticed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnusedException {
+    pub(crate) rule: String,
+    pub(crate) source: String,
+    pub(crate) target: String,
+    pub(crate) location: ExceptionLocation,
+}
+
+/// One step along the path of a [`Violation`]: a dependency of the previous crate, or of the
+/// source crate for the first hop, on the crate reached by the hop.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Hop {
+    pub(crate) name: String,
+    pub(crate) version: String,
+}
+
+impl Report {
+    /// Every violation, ordered by rule (in the order the rules are written), then source crate,
+    /// then target crate.
+    pub fn violations(&self) -> &[Violation] {
+        &self.violations
+    }
+
+    /// Every exception matching no violation, ordered by rule (in the order the rules are
+    /// written), then in the order the exceptions are written.
+    pub fn unused_exceptions(&self) -> &[UnusedException] {
+        &self.unused_exceptions
+    }
+
+    /// Things in the config that are probably mistakes.
+    pub fn warnings(&self) -> &[ConfigWarning] {
+        &self.warnings
+    }
+
+    /// Whether the workspace passed the check: no rule is broken, and every exception matches a
+    /// violation. Warnings don't fail the check.
+    pub fn passed(&self) -> bool {
+        self.violations.is_empty() && self.unused_exceptions.is_empty()
+    }
+}
+
+impl UnusedException {
+    /// The name of the rule with the exception.
+    pub fn rule(&self) -> &str {
+        &self.rule
+    }
+
+    /// The exception's source crate, as written.
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// The exception's target crate, as written.
+    pub fn target(&self) -> &str {
+        &self.target
+    }
+
+    /// Where the exception is written.
+    pub fn location(&self) -> ExceptionLocation {
+        self.location
+    }
+}
+
+impl Violation {
+    /// The name of the rule.
+    pub fn rule(&self) -> &str {
+        &self.rule
+    }
+
+    /// Why the rule forbids the dependency.
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
+
+    /// The name of the workspace member that has the forbidden dependency.
+    pub fn source(&self) -> &str {
+        &self.source
+    }
+
+    /// The name of the target crate, at the end of the path.
+    pub fn target(&self) -> &str {
+        &self.target
+    }
+
+    /// The named groups containing the target, from one referred to by the rule's `to` down to
+    /// the innermost, taking the first in written order at each step: `["infrastructure",
+    /// "sql"]` if `to` refers to `infrastructure`, which refers to `sql`. Empty if `to` refers to
+    /// no named group containing the target.
+    pub fn target_groups(&self) -> &[String] {
+        &self.target_groups
+    }
+
+    /// The kind of the path from the source to the target. When the source reaches the target
+    /// by forbidden paths of several kinds, this is the most serious: normal, then build, then
+    /// dev.
+    pub fn kind(&self) -> PathKind {
+        self.kind
+    }
+
+    /// The hops along a shortest path of the violation's [`kind`](Self::kind) from the source to
+    /// the target, in order. The first is one of the source's own dependencies, and the last
+    /// reaches the target, so a direct dependency's path is one hop.
+    pub fn path(&self) -> &[Hop] {
+        &self.path
+    }
+
+    /// The target of another violation which causes this one, so removing that dependency removes
+    /// this one too. It's another violation of the same rule with the same source, on every
+    /// forbidden path to this violation's target, and not caused by another itself.
+    ///
+    /// Only set when that holds for every member with this violation, and those members are
+    /// exactly the members with the other violation, so the report can show the two together.
+    pub fn caused_by(&self) -> Option<&str> {
+        self.caused_by.as_ref().map(|hop| hop.name.as_str())
+    }
+}
+
+impl Hop {
+    /// The name of the crate reached by the hop.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The version of the crate reached by the hop.
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+}
 
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -64,7 +311,7 @@ impl fmt::Display for Report {
 /// `violations`. Blocks are ordered by rule, then by their first source, then by target, and each
 /// block's violations by source. A violation [caused by](Violation::caused_by) another is in no
 /// block, since it's listed in the other's.
-pub(super) fn blocks(violations: &[Violation]) -> Vec<Vec<usize>> {
+pub(crate) fn blocks(violations: &[Violation]) -> Vec<Vec<usize>> {
     // The violations are ordered by rule, then source, then target, so the blocks are in order of
     // their first violation.
     let mut blocks: Vec<Vec<usize>> = Vec::new();
@@ -92,7 +339,7 @@ pub(super) fn blocks(violations: &[Violation]) -> Vec<Vec<usize>> {
 /// The index of the violation whose path is shown as the example of `block`, a block of
 /// `violations` as made by [`blocks`]: the first of those with the shortest path, which is from the
 /// first source by name. `None` if `block` is empty.
-pub(super) fn example(violations: &[Violation], block: &[usize]) -> Option<usize> {
+pub(crate) fn example(violations: &[Violation], block: &[usize]) -> Option<usize> {
     block
         .iter()
         .copied()

@@ -6,10 +6,11 @@ use std::{fs, io};
 
 use serde::Deserialize;
 
-use crate::check::{self, Report};
+use crate::check;
 use crate::diagnostic::{ConfigError, ConfigErrors, ConfigWarning, SchemaError};
 use crate::graph::Package;
 use crate::group::{GroupDef, Groups};
+use crate::report::Report;
 use crate::rule::{KNOWN_VIOLATIONS_FILE, KnownViolationDef, Rule, RuleDef};
 use crate::workspace::Workspace;
 
