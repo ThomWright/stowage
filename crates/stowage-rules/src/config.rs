@@ -191,6 +191,12 @@ impl Config {
         Self::parse_for(source, workspace.graph().packages())
     }
 
+    /// Returns the config's rules, in the order they're written.
+    #[cfg(test)]
+    pub(crate) fn rules(&self) -> &[Rule] {
+        &self.rules
+    }
+
     /// Parses a config and validates it against `packages`, a workspace's packages, as
     /// [`parse`](Self::parse) does.
     pub(crate) fn parse_for(source: &str, packages: &[Package]) -> Result<Self, ConfigErrors> {

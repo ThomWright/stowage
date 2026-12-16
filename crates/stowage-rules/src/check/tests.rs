@@ -1,5 +1,9 @@
 //! Tests of grouping violations into a report's blocks. The fixtures' reports, which show the
 //! blocks, are snapshotted in `tests/check.rs`.
+//!
+//! Checking random configs against random graphs is tested in [`properties`].
+
+mod properties;
 
 use super::{Block, Path, Violation, WaysIn, blocks};
 use crate::graph::{Edge, EdgeKind, Graph, Node, Package, PackageId, Platform};
