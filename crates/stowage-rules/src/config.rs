@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use crate::check::{self, Report};
 use crate::diagnostic::{ConfigError, ConfigErrors, ConfigWarning, SchemaError};
-use crate::graph::{Graph, Package};
+use crate::graph::{Package, Workspace};
 use crate::group::{GroupDef, Groups};
 use crate::rule::{KNOWN_VIOLATIONS_FILE, KnownViolationDef, Rule, RuleDef};
 
@@ -86,7 +86,7 @@ struct ConfigDef {
 }
 
 impl Config {
-    /// Reads the config of `graph`'s workspace, and validates it against `graph`, as
+    /// Reads the config of `workspace`, and validates it against `workspace`, as
     /// [`parse`](Self::parse) does. The config is in `stowage.toml`, at the workspace root or in
     /// its `.config` directory, plus any known violations of its rules in
     /// `stowage-violations.toml` next to it, which may be left out.
@@ -95,8 +95,8 @@ impl Config {
     ///
     /// If there's no `stowage.toml`, or one in both places, a file can't be read, or a file isn't
     /// valid. Problems with `stowage.toml` are reported before its known violations are read.
-    pub fn load(graph: &Graph) -> Result<Self, LoadConfigError> {
-        let root = graph.workspace_root();
+    pub fn load(workspace: &Workspace) -> Result<Self, LoadConfigError> {
+        let root = workspace.root();
         let mut found = Vec::new();
         for candidate in config_candidates(root) {
             if exists(&candidate)? {
@@ -110,24 +110,25 @@ impl Config {
             root: root.to_owned(),
         })?;
         let known_violations = read(&dir.join(KNOWN_VIOLATIONS_FILE))?;
-        Self::from_sources(dir, &config, known_violations.as_deref(), graph)
+        Self::from_sources(dir, &config, known_violations.as_deref(), workspace)
     }
 
-    /// Validates the text of a config's files against `graph`, as described on
+    /// Validates the text of a config's files against `workspace`, as described on
     /// [`load`](Self::load). `dir` is where the files are, to say which one has a problem.
     pub(crate) fn from_sources(
         dir: &Path,
         config: &str,
         known_violations: Option<&str>,
-        graph: &Graph,
+        workspace: &Workspace,
     ) -> Result<Self, LoadConfigError> {
-        let mut parsed = Self::parse(config, graph).map_err(|errors| LoadConfigError::Invalid {
-            path: dir.join(CONFIG_FILE),
-            errors,
-        })?;
+        let mut parsed =
+            Self::parse(config, workspace).map_err(|errors| LoadConfigError::Invalid {
+                path: dir.join(CONFIG_FILE),
+                errors,
+            })?;
         if let Some(known_violations) = known_violations {
             parsed
-                .add_known_violations(known_violations, graph)
+                .add_known_violations(known_violations, workspace)
                 .map_err(|errors| LoadConfigError::Invalid {
                     path: dir.join(KNOWN_VIOLATIONS_FILE),
                     errors,
@@ -143,7 +144,11 @@ impl Config {
     ///
     /// If the file isn't valid TOML or doesn't have the structure of a known violations file,
     /// returns that one error. Otherwise returns every problem found, in the order of the entries.
-    fn add_known_violations(&mut self, source: &str, graph: &Graph) -> Result<(), ConfigErrors> {
+    fn add_known_violations(
+        &mut self,
+        source: &str,
+        workspace: &Workspace,
+    ) -> Result<(), ConfigErrors> {
         let KnownViolationsDef { violation } = toml::from_str(source)
             .map_err(|error| ConfigErrors(vec![ConfigError::Schema(SchemaError(error))]))?;
         let mut errors = Vec::new();
@@ -156,7 +161,7 @@ impl Config {
                 });
                 continue;
             };
-            if let Err(mut entry_errors) = rule.add_known_violation(def, graph.packages()) {
+            if let Err(mut entry_errors) = rule.add_known_violation(def, workspace.packages()) {
                 errors.append(&mut entry_errors);
             }
         }
@@ -167,18 +172,18 @@ impl Config {
         }
     }
 
-    /// Parses a config and validates it against `graph`.
+    /// Parses a config and validates it against `workspace`.
     ///
     /// # Errors
     ///
     /// If the config isn't valid TOML or doesn't have the structure of a config, returns that one
     /// error. Otherwise returns every problem found: errors in named groups first, ordered by
     /// group name, then errors in rules, in the order the rules are written.
-    pub fn parse(source: &str, graph: &Graph) -> Result<Self, ConfigErrors> {
+    pub fn parse(source: &str, workspace: &Workspace) -> Result<Self, ConfigErrors> {
         let ConfigDef { groups, forbid } = toml::from_str(source)
             .map_err(|error| ConfigErrors(vec![ConfigError::Schema(SchemaError(error))]))?;
 
-        let members: Vec<&Package> = graph
+        let members: Vec<&Package> = workspace
             .packages()
             .iter()
             .filter(|package| package.workspace_member)
@@ -196,7 +201,7 @@ impl Config {
                 def,
                 &groups,
                 &members,
-                graph.packages(),
+                workspace.packages(),
                 &mut seen,
                 &mut errors,
             ));
@@ -214,13 +219,13 @@ impl Config {
         &self.warnings
     }
 
-    /// Checks every rule against `graph`, which should be the graph the config was validated
+    /// Checks every rule against `workspace`, which should be the workspace the config was validated
     /// against.
     ///
     /// Each rule is checked from each of its source crates in turn, with all of the source's own
-    /// features on, as described on [`Graph`].
-    pub fn check(&self, graph: &Graph) -> Report {
-        check::check(&self.rules, &self.warnings, graph)
+    /// features on, as described on [`Workspace`].
+    pub fn check(&self, workspace: &Workspace) -> Report {
+        check::check(&self.rules, &self.warnings, workspace)
     }
 }
 

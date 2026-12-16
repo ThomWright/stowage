@@ -2,9 +2,9 @@ use std::collections::BTreeSet;
 use std::process::Command;
 
 use super::fixtures::{fixture, fixture_manifest};
-use super::{EdgeKind, Graph, Platform, Resolution};
+use super::{EdgeKind, Platform, Resolution, Workspace};
 
-fn resolution<'a>(graph: &'a Graph, source: &str) -> &'a Resolution {
+fn resolution<'a>(graph: &'a Workspace, source: &str) -> &'a Resolution {
     graph
         .resolutions()
         .iter()
@@ -20,7 +20,7 @@ fn platform(platform: Platform) -> &'static str {
 }
 
 /// The source's resolved edges, as `from@platform -> to@platform (kind)`.
-fn edges(graph: &Graph, source: &str) -> BTreeSet<String> {
+fn edges(graph: &Workspace, source: &str) -> BTreeSet<String> {
     resolution(graph, source)
         .edges
         .iter()
@@ -42,7 +42,7 @@ fn edges(graph: &Graph, source: &str) -> BTreeSet<String> {
 }
 
 /// The source's resolved packages, as `name@platform [features]`.
-fn features(graph: &Graph, source: &str) -> BTreeSet<String> {
+fn features(graph: &Workspace, source: &str) -> BTreeSet<String> {
     resolution(graph, source)
         .features
         .iter()
@@ -171,7 +171,7 @@ struct Description<'a> {
     has_bin: bool,
 }
 
-fn describe<'a>(graph: &'a Graph, name: &str) -> Description<'a> {
+fn describe<'a>(graph: &'a Workspace, name: &str) -> Description<'a> {
     let p = graph
         .packages()
         .iter()
@@ -216,7 +216,7 @@ fn packages_describe_membership_and_targets() {
 }
 
 /// The (package, version, features) triples reported by `cargo tree` for `member`, using the
-/// same settings as [`Graph`].
+/// same settings as [`Workspace`].
 fn cargo_tree(fixture_name: &str, member: &str) -> BTreeSet<String> {
     let output = Command::new(env!("CARGO"))
         .args([

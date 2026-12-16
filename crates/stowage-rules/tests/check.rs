@@ -10,15 +10,15 @@ mod common;
 
 use std::sync::LazyLock;
 
-use stowage_rules::{Config, ConfigError, Graph, Hop, PathKind};
+use stowage_rules::{Config, ConfigError, Hop, PathKind, Workspace};
 
-static ORDERS: LazyLock<Graph> = LazyLock::new(|| common::fixture("orders"));
-static ORDERS_BROKEN: LazyLock<Graph> = LazyLock::new(|| common::fixture("orders-broken"));
-static FEATURES: LazyLock<Graph> = LazyLock::new(|| common::fixture("features"));
-static VERSIONS: LazyLock<Graph> = LazyLock::new(|| common::fixture("versions"));
-static FEATURE_CHAINS: LazyLock<Graph> = LazyLock::new(|| common::fixture("feature-chains"));
-static KINDS: LazyLock<Graph> = LazyLock::new(|| common::fixture("kinds"));
-static DEV_CYCLE: LazyLock<Graph> = LazyLock::new(|| common::fixture("dev-cycle"));
+static ORDERS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("orders"));
+static ORDERS_BROKEN: LazyLock<Workspace> = LazyLock::new(|| common::fixture("orders-broken"));
+static FEATURES: LazyLock<Workspace> = LazyLock::new(|| common::fixture("features"));
+static VERSIONS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("versions"));
+static FEATURE_CHAINS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("feature-chains"));
+static KINDS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("kinds"));
+static DEV_CYCLE: LazyLock<Workspace> = LazyLock::new(|| common::fixture("dev-cycle"));
 
 /// The `orders` rules: five rules for a service with a domain, adapters, entrypoints and a test
 /// harness. `orders` follows them and `orders-broken` breaks each one.
@@ -27,10 +27,10 @@ const ORDERS_RULES: &str = include_str!("fixtures/orders/stowage.toml");
 /// A violation as (rule, source, target, target groups, path kind).
 type Found = (String, String, String, Vec<String>, PathKind);
 
-fn violations(toml: &str, graph: &Graph) -> Vec<Found> {
-    let config = Config::parse(toml, graph).expect("config is valid");
+fn violations(toml: &str, workspace: &Workspace) -> Vec<Found> {
+    let config = Config::parse(toml, workspace).expect("config is valid");
     config
-        .check(graph)
+        .check(workspace)
         .violations()
         .iter()
         .map(|v| {
@@ -45,18 +45,18 @@ fn violations(toml: &str, graph: &Graph) -> Vec<Found> {
         .collect()
 }
 
-fn report(toml: &str, graph: &Graph) -> String {
-    Config::parse(toml, graph)
+fn report(toml: &str, workspace: &Workspace) -> String {
+    Config::parse(toml, workspace)
         .expect("config is valid")
-        .check(graph)
+        .check(workspace)
         .to_string()
 }
 
 /// Each violation's (source, path), with each hop as `name@version`.
-fn paths(toml: &str, graph: &Graph) -> Vec<(String, Vec<String>)> {
-    let config = Config::parse(toml, graph).expect("config is valid");
+fn paths(toml: &str, workspace: &Workspace) -> Vec<(String, Vec<String>)> {
+    let config = Config::parse(toml, workspace).expect("config is valid");
     config
-        .check(graph)
+        .check(workspace)
         .violations()
         .iter()
         .map(|v| {
@@ -804,10 +804,10 @@ fn domain_rules_allowing(entries: &str) -> String {
 }
 
 /// Each unused exception as (rule, source, target).
-fn unused(toml: &str, graph: &Graph) -> Vec<(String, String, String)> {
-    Config::parse(toml, graph)
+fn unused(toml: &str, workspace: &Workspace) -> Vec<(String, String, String)> {
+    Config::parse(toml, workspace)
         .expect("config is valid")
-        .check(graph)
+        .check(workspace)
         .unused_exceptions()
         .iter()
         .map(|unused| {
@@ -820,10 +820,10 @@ fn unused(toml: &str, graph: &Graph) -> Vec<(String, String, String)> {
         .collect()
 }
 
-fn passed(toml: &str, graph: &Graph) -> bool {
-    Config::parse(toml, graph)
+fn passed(toml: &str, workspace: &Workspace) -> bool {
+    Config::parse(toml, workspace)
         .expect("config is valid")
-        .check(graph)
+        .check(workspace)
         .passed()
 }
 

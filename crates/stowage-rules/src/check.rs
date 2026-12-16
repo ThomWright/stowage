@@ -8,7 +8,7 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostic::ConfigWarning;
-use crate::graph::{Edge, EdgeKind, FeatureChain, Graph, MemberFeatures, PackageId};
+use crate::graph::{Edge, EdgeKind, FeatureChain, MemberFeatures, PackageId, Workspace};
 use crate::rule::{ExceptionLocation, PathKind, Rule};
 use report::{blocks, example};
 use search::{path_kind, search_rule};
@@ -258,7 +258,7 @@ impl Hop {
 }
 
 /// Checks every rule, as described on [`crate::Config::check`].
-pub(crate) fn check(rules: &[Rule], warnings: &[ConfigWarning], graph: &Graph) -> Report {
+pub(crate) fn check(rules: &[Rule], warnings: &[ConfigWarning], graph: &Workspace) -> Report {
     let mut found = Vec::new();
     let mut unused_exceptions = Vec::new();
     for rule in rules {
@@ -345,7 +345,7 @@ fn fold_only_whole_blocks(violations: &mut [Violation]) {
 fn add_optional_hops(
     violations: &mut [Violation],
     paths: &[(PackageId, Vec<Edge>)],
-    graph: &Graph,
+    graph: &Workspace,
 ) {
     let mut features: BTreeMap<PackageId, Option<MemberFeatures<'_>>> = BTreeMap::new();
     for block in blocks(violations) {
@@ -386,7 +386,7 @@ struct RuleResult {
 }
 
 /// Checks a rule from each of its source members.
-fn check_rule(rule: &Rule, graph: &Graph) -> RuleResult {
+fn check_rule(rule: &Rule, graph: &Workspace) -> RuleResult {
     let mut resolutions: Vec<_> = graph
         .resolutions()
         .iter()
@@ -455,7 +455,7 @@ fn check_rule(rule: &Rule, graph: &Graph) -> RuleResult {
 }
 
 /// The hop to `package`.
-fn hop(graph: &Graph, package: PackageId) -> Hop {
+fn hop(graph: &Workspace, package: PackageId) -> Hop {
     let package = graph.package(package);
     Hop {
         name: package.name.clone(),
@@ -464,7 +464,7 @@ fn hop(graph: &Graph, package: PackageId) -> Hop {
 }
 
 /// The crates and features of `chain`.
-fn chain_hops(graph: &Graph, chain: FeatureChain) -> Vec<(Hop, Vec<String>)> {
+fn chain_hops(graph: &Workspace, chain: FeatureChain) -> Vec<(Hop, Vec<String>)> {
     chain
         .packages
         .into_iter()
@@ -473,7 +473,7 @@ fn chain_hops(graph: &Graph, chain: FeatureChain) -> Vec<(Hop, Vec<String>)> {
 }
 
 /// The crate names shared by more than one package in `graph`.
-fn ambiguous_names(graph: &Graph) -> BTreeSet<String> {
+fn ambiguous_names(graph: &Workspace) -> BTreeSet<String> {
     let mut seen = BTreeSet::new();
     graph
         .packages()

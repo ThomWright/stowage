@@ -12,19 +12,19 @@ mod common;
 
 use std::sync::LazyLock;
 
-use stowage_rules::{Config, ConfigError, ConfigWarning, Graph, GroupId};
+use stowage_rules::{Config, ConfigError, ConfigWarning, GroupId, Workspace};
 
-static GRAPH: LazyLock<Graph> = LazyLock::new(|| common::fixture("features"));
+static WORKSPACE: LazyLock<Workspace> = LazyLock::new(|| common::fixture("features"));
 
 fn warnings(toml: &str) -> Vec<ConfigWarning> {
-    Config::parse(toml, &GRAPH)
+    Config::parse(toml, &WORKSPACE)
         .expect("config is valid")
         .warnings()
         .to_vec()
 }
 
 fn errors(toml: &str) -> Vec<ConfigError> {
-    Config::parse(toml, &GRAPH)
+    Config::parse(toml, &WORKSPACE)
         .expect_err("config is invalid")
         .into_iter()
         .collect()
@@ -1607,7 +1607,7 @@ fn allow_errors_say_which_entry_is_wrong() {
                 { from = "API", to = "serde", reason = "r" },
             ]"#,
         ),
-        &GRAPH,
+        &WORKSPACE,
     )
     .expect_err("config is invalid");
     insta::assert_snapshot!(invalid.to_string(), @"
@@ -1750,7 +1750,7 @@ fn messages_name_the_group_or_rule_and_the_problem() {
         to = ["sqlx core", "!serde"]
         reason = "r"
         "#,
-        &GRAPH,
+        &WORKSPACE,
     )
     .expect_err("config is invalid");
     insta::assert_snapshot!(invalid.to_string(), @"

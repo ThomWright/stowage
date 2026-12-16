@@ -30,7 +30,7 @@ use guppy::graph::{
 use guppy::platform::PlatformSpec;
 use guppy::{DependencyKind, MetadataCommand};
 
-/// The dependency graph of a Cargo workspace, resolved separately for each workspace member.
+/// A Cargo workspace, with its dependency graph resolved separately for each workspace member.
 ///
 /// A member's resolution is what Cargo would build for that member on its own, with all of its
 /// own features on, including its dev-dependencies, on every platform. Its dependencies get only
@@ -42,9 +42,9 @@ use guppy::{DependencyKind, MetadataCommand};
 /// Features are resolved as Cargo's resolver 2 does, so a workspace on resolver 1, such as a
 /// virtual workspace without `resolver = "2"`, may see differences.
 #[derive(Debug)]
-pub struct Graph {
+pub struct Workspace {
     /// The directory holding the workspace's root `Cargo.toml`.
-    workspace_root: PathBuf,
+    root: PathBuf,
     /// Sorted by name, then version.
     packages: Vec<Package>,
     /// One for each workspace member.
@@ -57,7 +57,7 @@ pub struct Graph {
     ids: HashMap<guppy::PackageId, PackageId>,
 }
 
-/// Identifies a package within one [`Graph`].
+/// Identifies a package within one [`Workspace`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct PackageId(usize);
 
@@ -122,7 +122,7 @@ pub(crate) struct Edge {
     pub(crate) kind: EdgeKind,
 }
 
-/// What one workspace member builds, as described on [`Graph`].
+/// What one workspace member builds, as described on [`Workspace`].
 #[derive(Debug)]
 pub(crate) struct Resolution {
     pub(crate) source: PackageId,
@@ -159,7 +159,7 @@ type FeatureNode<'g> = (FeatureId<'g>, Platform);
 /// The features in one member's resolution, to find the chains of features turning on its optional
 /// dependencies.
 pub(crate) struct MemberFeatures<'g> {
-    graph: &'g Graph,
+    graph: &'g Workspace,
     member: &'g guppy::PackageId,
     /// The platform the member is built for.
     platform: Platform,
@@ -173,8 +173,8 @@ pub(crate) struct MemberFeatures<'g> {
 #[error("failed to load the workspace's dependency graph")]
 pub struct LoadError(#[source] guppy::Error);
 
-impl Graph {
-    /// Loads the graph of the workspace containing `manifest_path` (a `Cargo.toml`), by running
+impl Workspace {
+    /// Loads the workspace containing `manifest_path` (a `Cargo.toml`), by running
     /// `cargo metadata`.
     ///
     /// # Errors
@@ -186,7 +186,7 @@ impl Graph {
         Self::from_command(command)
     }
 
-    /// Loads the graph of the workspace containing the current directory, by running
+    /// Loads the workspace containing the current directory, by running
     /// `cargo metadata` in it.
     pub(crate) fn load_current_dir() -> Result<Self, LoadError> {
         Self::from_command(MetadataCommand::new())
@@ -216,7 +216,7 @@ impl Graph {
         let resolutions = resolve_all(&graph, &members, &ids, &cargo_options())?;
 
         Ok(Self {
-            workspace_root: graph.workspace().root().as_std_path().to_owned(),
+            root: graph.workspace().root().as_std_path().to_owned(),
             packages,
             resolutions,
             guppy: graph,
@@ -225,8 +225,8 @@ impl Graph {
         })
     }
 
-    pub(crate) fn workspace_root(&self) -> &Path {
-        &self.workspace_root
+    pub(crate) fn root(&self) -> &Path {
+        &self.root
     }
 
     pub(crate) fn packages(&self) -> &[Package] {
@@ -288,7 +288,7 @@ impl Graph {
 
 impl MemberFeatures<'_> {
     /// The shortest chain of features turning on the dependency of `edge`, if it's
-    /// [optional](Graph::is_optional). `edge` must be in the member's resolution. `None` if it
+    /// [optional](Workspace::is_optional). `edge` must be in the member's resolution. `None` if it
     /// isn't optional, or no chain turns it on, which doesn't happen for an edge in the member's
     /// resolution.
     pub(crate) fn chain(&self, edge: Edge) -> Option<FeatureChain> {
@@ -376,7 +376,7 @@ impl From<BuildPlatform> for Platform {
     }
 }
 
-/// The options for resolving a member as described on [`Graph`].
+/// The options for resolving a member as described on [`Workspace`].
 fn cargo_options() -> CargoOptions<'static> {
     let mut options = CargoOptions::new();
     options

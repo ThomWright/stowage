@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::path::PathBuf;
 
-use stowage_rules::Graph;
+use stowage_rules::Workspace;
 
 #[test]
 fn a_workspace_that_cargo_cant_read_fails_to_load() {
@@ -11,7 +11,7 @@ fn a_workspace_that_cargo_cant_read_fails_to_load() {
         .iter()
         .collect();
 
-    let error = Graph::load_from(missing).expect_err("a missing manifest fails to load");
+    let error = Workspace::load_from(missing).expect_err("a missing manifest fails to load");
 
     assert!(
         error.source().is_some(),

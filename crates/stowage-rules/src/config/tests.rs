@@ -8,12 +8,12 @@ use std::sync::LazyLock;
 
 use super::{Config, LoadConfigError, choose_config, config_candidates};
 use crate::diagnostic::ConfigError;
-use crate::graph::Graph;
+use crate::graph::Workspace;
 use crate::graph::fixtures::fixture;
 use crate::{ExceptionLocation, UnusedException};
 
-static ORDERS: LazyLock<Graph> = LazyLock::new(|| fixture("orders"));
-static ORDERS_BROKEN: LazyLock<Graph> = LazyLock::new(|| fixture("orders-broken"));
+static ORDERS: LazyLock<Workspace> = LazyLock::new(|| fixture("orders"));
+static ORDERS_BROKEN: LazyLock<Workspace> = LazyLock::new(|| fixture("orders-broken"));
 
 /// The `orders` rules, broken once each by `orders-broken`.
 const ORDERS_RULES: &str = include_str!("../../tests/fixtures/orders/stowage.toml");
@@ -22,14 +22,14 @@ const ORDERS_RULES: &str = include_str!("../../tests/fixtures/orders/stowage.tom
 fn load(
     config: &str,
     known_violations: Option<&str>,
-    graph: &Graph,
+    workspace: &Workspace,
 ) -> Result<Config, LoadConfigError> {
-    Config::from_sources(Path::new("/workspace"), config, known_violations, graph)
+    Config::from_sources(Path::new("/workspace"), config, known_violations, workspace)
 }
 
 /// The errors in a known violations file, which must be the file reported as invalid.
-fn errors(config: &str, known_violations: &str, graph: &Graph) -> Vec<ConfigError> {
-    match load(config, Some(known_violations), graph) {
+fn errors(config: &str, known_violations: &str, workspace: &Workspace) -> Vec<ConfigError> {
+    match load(config, Some(known_violations), workspace) {
         Err(LoadConfigError::Invalid { path, errors }) => {
             assert_eq!(
                 path.file_name(),
@@ -43,10 +43,14 @@ fn errors(config: &str, known_violations: &str, graph: &Graph) -> Vec<ConfigErro
 }
 
 /// The (source, target) of each violation reported.
-fn reported(config: &str, known_violations: Option<&str>, graph: &Graph) -> Vec<(String, String)> {
-    load(config, known_violations, graph)
+fn reported(
+    config: &str,
+    known_violations: Option<&str>,
+    workspace: &Workspace,
+) -> Vec<(String, String)> {
+    load(config, known_violations, workspace)
         .expect("the config loads")
-        .check(graph)
+        .check(workspace)
         .violations()
         .iter()
         .map(|v| (v.source().to_owned(), v.target().to_owned()))

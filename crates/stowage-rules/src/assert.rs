@@ -8,7 +8,7 @@ use std::fmt;
 use std::io::{self, Write as _};
 use std::sync::OnceLock;
 
-use crate::{Config, Graph, LoadConfigError, LoadError, Report};
+use crate::{Config, LoadConfigError, LoadError, Report, Workspace};
 
 /// Checks the rules in `stowage.toml`, at the root of the workspace containing the current
 /// directory or in the root's `.config` directory, and panics if any are broken. Violations
@@ -26,24 +26,24 @@ use crate::{Config, Graph, LoadConfigError, LoadError, Report};
 /// Warnings about the config are written to standard error, where `cargo test` shows them even
 /// when the test passes.
 ///
-/// The workspace's graph is loaded once per process, so several tests can call this without
+/// The workspace is loaded once per process, so several tests can call this without
 /// running `cargo metadata` again.
 ///
 /// # Panics
 ///
-/// If the workspace's graph can't be loaded, `stowage.toml` is missing, a config file is invalid,
+/// If the workspace can't be loaded, `stowage.toml` is missing, a config file is invalid,
 /// a rule is broken, or an exception or known violation matches no violation. The panic message says which, and lists every
 /// violation, unused exception or config error.
 #[expect(clippy::panic, reason = "a broken rule fails the test that calls this")]
 // The panic then points at the test, not at this function.
 #[track_caller]
 pub fn assert_workspace() {
-    static GRAPH: OnceLock<Result<Graph, LoadError>> = OnceLock::new();
-    let graph = match GRAPH.get_or_init(Graph::load_current_dir) {
-        Ok(graph) => graph,
+    static WORKSPACE: OnceLock<Result<Workspace, LoadError>> = OnceLock::new();
+    let workspace = match WORKSPACE.get_or_init(Workspace::load_current_dir) {
+        Ok(workspace) => workspace,
         Err(error) => panic!("{}", WithCauses(error)),
     };
-    match check_workspace(graph) {
+    match check_workspace(workspace) {
         Ok(report) => {
             if !report.warnings().is_empty() {
                 // Written to stderr directly, because libtest captures `eprintln!` and only shows
@@ -68,12 +68,12 @@ enum Failure {
     Report(Report),
 }
 
-/// Checks the rules in the `stowage.toml` of `graph`'s workspace, as described on
+/// Checks the rules in the `stowage.toml` of `workspace`, as described on
 /// [`assert_workspace`]. A report which [passed](Report::passed), but may still have warnings, is
 /// a pass.
-fn check_workspace(graph: &Graph) -> Result<Report, Failure> {
-    let config = Config::load(graph).map_err(Failure::Config)?;
-    let report = config.check(graph);
+fn check_workspace(workspace: &Workspace) -> Result<Report, Failure> {
+    let config = Config::load(workspace).map_err(Failure::Config)?;
+    let report = config.check(workspace);
     if report.passed() {
         Ok(report)
     } else {

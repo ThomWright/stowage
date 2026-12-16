@@ -5,13 +5,13 @@ use std::path::PathBuf;
 
 use super::{Failure, WithCauses, check_workspace};
 use crate::graph::fixtures::{fixture, fixture_manifest};
-use crate::{ConfigWarning, Graph, LoadConfigError};
+use crate::{ConfigWarning, LoadConfigError, Workspace};
 
 #[test]
 fn a_workspace_that_follows_its_rules_passes() {
-    let graph = fixture("orders");
+    let workspace = fixture("orders");
 
-    let report = check_workspace(&graph).expect("the workspace should pass");
+    let report = check_workspace(&workspace).expect("the workspace should pass");
 
     assert_eq!(report.violations(), []);
     assert_eq!(report.warnings(), []);
@@ -19,18 +19,18 @@ fn a_workspace_that_follows_its_rules_passes() {
 
 #[test]
 fn warnings_alone_dont_fail_the_check() {
-    let graph = fixture("kinds");
+    let workspace = fixture("kinds");
 
-    let report = check_workspace(&graph).expect("the workspace should pass");
+    let report = check_workspace(&workspace).expect("the workspace should pass");
 
     assert_eq!(report.warnings(), [ConfigWarning::NoRules]);
 }
 
 #[test]
 fn a_broken_rule_fails_the_check_with_the_report() {
-    let graph = fixture("orders-broken");
+    let workspace = fixture("orders-broken");
 
-    let failure = check_workspace(&graph).expect_err("the workspace should fail");
+    let failure = check_workspace(&workspace).expect_err("the workspace should fail");
 
     let Failure::Report(report) = &failure else {
         panic!("expected violations, got {failure:?}");
@@ -45,9 +45,9 @@ fn a_broken_rule_fails_the_check_with_the_report() {
 
 #[test]
 fn an_unused_exception_fails_the_check() {
-    let graph = fixture("versions");
+    let workspace = fixture("versions");
 
-    let failure = check_workspace(&graph).expect_err("the workspace should fail");
+    let failure = check_workspace(&workspace).expect_err("the workspace should fail");
 
     let Failure::Report(report) = &failure else {
         panic!("expected a failing report, got {failure:?}");
@@ -65,9 +65,9 @@ fn an_unused_exception_fails_the_check() {
 fn a_config_and_its_known_violations_are_found_in_dot_config() {
     // Both of the workspace's violations are known, in the `stowage-violations.toml` next to its
     // `.config/stowage.toml`.
-    let graph = fixture("dev-cycle");
+    let workspace = fixture("dev-cycle");
 
-    let report = check_workspace(&graph).expect("the workspace should pass");
+    let report = check_workspace(&workspace).expect("the workspace should pass");
 
     assert_eq!(report.violations(), []);
     assert_eq!(report.unused_exceptions(), []);
@@ -75,14 +75,14 @@ fn a_config_and_its_known_violations_are_found_in_dot_config() {
 
 #[test]
 fn a_missing_config_fails_the_check() {
-    let graph = fixture("features");
+    let workspace = fixture("features");
 
-    let failure = check_workspace(&graph).expect_err("the workspace should fail");
+    let failure = check_workspace(&workspace).expect_err("the workspace should fail");
 
     let Failure::Config(LoadConfigError::Missing { root }) = failure else {
         panic!("expected a missing config, got {failure:?}");
     };
-    assert_eq!(root, graph.workspace_root());
+    assert_eq!(root, workspace.root());
     // The message, with a root which reads the same on every platform.
     let failure = Failure::Config(LoadConfigError::Missing {
         root: PathBuf::from("/workspace"),
@@ -92,14 +92,14 @@ fn a_missing_config_fails_the_check() {
 
 #[test]
 fn an_invalid_config_fails_the_check_with_every_error() {
-    let graph = fixture("bin-only");
+    let workspace = fixture("bin-only");
 
-    let failure = check_workspace(&graph).expect_err("the workspace should fail");
+    let failure = check_workspace(&workspace).expect_err("the workspace should fail");
 
     let Failure::Config(LoadConfigError::Invalid { path, errors }) = failure else {
         panic!("expected an invalid config, got {failure:?}");
     };
-    assert_eq!(path, graph.workspace_root().join("stowage.toml"));
+    assert_eq!(path, workspace.root().join("stowage.toml"));
     // The message, with a path which reads the same on every platform.
     let failure = Failure::Config(LoadConfigError::Invalid {
         path: PathBuf::from("/workspace/stowage.toml"),
@@ -116,7 +116,7 @@ fn an_invalid_config_fails_the_check_with_every_error() {
 #[test]
 fn a_workspace_that_cant_be_loaded_fails_the_check_with_cargos_error() {
     let missing = fixture_manifest("missing");
-    let error = Graph::load_from(&missing).expect_err("the workspace shouldn't load");
+    let error = Workspace::load_from(&missing).expect_err("the workspace shouldn't load");
 
     let message = WithCauses(&error).to_string();
 
