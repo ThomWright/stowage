@@ -24,7 +24,12 @@ fn load(
     known_violations: Option<&str>,
     workspace: &Workspace,
 ) -> Result<Config, LoadConfigError> {
-    Config::from_sources(Path::new("/workspace"), config, known_violations, workspace)
+    Config::from_sources(
+        Path::new("/workspace"),
+        config,
+        known_violations,
+        workspace.graph().packages(),
+    )
 }
 
 /// The errors in a known violations file, which must be the file reported as invalid.

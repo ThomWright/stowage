@@ -112,25 +112,31 @@ impl Config {
             root: root.to_owned(),
         })?;
         let known_violations = read(&dir.join(KNOWN_VIOLATIONS_FILE))?;
-        Self::from_sources(dir, &config, known_violations.as_deref(), workspace)
+        Self::from_sources(
+            dir,
+            &config,
+            known_violations.as_deref(),
+            workspace.graph().packages(),
+        )
     }
 
-    /// Validates the text of a config's files against `workspace`, as described on
-    /// [`load`](Self::load). `dir` is where the files are, to say which one has a problem.
+    /// Validates the text of a config's files against `packages`, a workspace's packages, as
+    /// described on [`load`](Self::load). `dir` is where the files are, to say which one has a
+    /// problem.
     pub(crate) fn from_sources(
         dir: &Path,
         config: &str,
         known_violations: Option<&str>,
-        workspace: &Workspace,
+        packages: &[Package],
     ) -> Result<Self, LoadConfigError> {
         let mut parsed =
-            Self::parse(config, workspace).map_err(|errors| LoadConfigError::Invalid {
+            Self::parse_for(config, packages).map_err(|errors| LoadConfigError::Invalid {
                 path: dir.join(CONFIG_FILE),
                 errors,
             })?;
         if let Some(known_violations) = known_violations {
             parsed
-                .add_known_violations(known_violations, workspace)
+                .add_known_violations(known_violations, packages)
                 .map_err(|errors| LoadConfigError::Invalid {
                     path: dir.join(KNOWN_VIOLATIONS_FILE),
                     errors,
@@ -149,7 +155,7 @@ impl Config {
     fn add_known_violations(
         &mut self,
         source: &str,
-        workspace: &Workspace,
+        packages: &[Package],
     ) -> Result<(), ConfigErrors> {
         let KnownViolationsDef { violation } = toml::from_str(source)
             .map_err(|error| ConfigErrors(vec![ConfigError::Schema(SchemaError(error))]))?;
@@ -163,9 +169,7 @@ impl Config {
                 });
                 continue;
             };
-            if let Err(mut entry_errors) =
-                rule.add_known_violation(def, workspace.graph().packages())
-            {
+            if let Err(mut entry_errors) = rule.add_known_violation(def, packages) {
                 errors.append(&mut entry_errors);
             }
         }
@@ -184,12 +188,16 @@ impl Config {
     /// error. Otherwise returns every problem found: errors in named groups first, ordered by
     /// group name, then errors in rules, in the order the rules are written.
     pub fn parse(source: &str, workspace: &Workspace) -> Result<Self, ConfigErrors> {
+        Self::parse_for(source, workspace.graph().packages())
+    }
+
+    /// Parses a config and validates it against `packages`, a workspace's packages, as
+    /// [`parse`](Self::parse) does.
+    pub(crate) fn parse_for(source: &str, packages: &[Package]) -> Result<Self, ConfigErrors> {
         let ConfigDef { groups, forbid } = toml::from_str(source)
             .map_err(|error| ConfigErrors(vec![ConfigError::Schema(SchemaError(error))]))?;
 
-        let members: Vec<&Package> = workspace
-            .graph()
-            .packages()
+        let members: Vec<&Package> = packages
             .iter()
             .filter(|package| package.workspace_member)
             .collect();
@@ -206,7 +214,7 @@ impl Config {
                 def,
                 &groups,
                 &members,
-                workspace.graph().packages(),
+                packages,
                 &mut seen,
                 &mut errors,
             ));
