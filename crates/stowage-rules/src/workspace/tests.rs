@@ -8,7 +8,7 @@ fn resolution<'a>(graph: &'a Graph, source: &str) -> &'a Resolution {
     graph
         .resolutions()
         .iter()
-        .find(|r| graph.package(r.source).name == source)
+        .find(|r| graph.package(r.source).name() == source)
         .expect("source is a workspace member")
 }
 
@@ -32,9 +32,9 @@ fn edges(graph: &Graph, source: &str) -> BTreeSet<String> {
             };
             format!(
                 "{}@{} -> {}@{} ({kind})",
-                graph.package(e.from.package).name,
+                graph.package(e.from.package).name(),
                 platform(e.from.platform),
-                graph.package(e.to.package).name,
+                graph.package(e.to.package).name(),
                 platform(e.to.platform),
             )
         })
@@ -50,7 +50,7 @@ fn features(graph: &Graph, source: &str) -> BTreeSet<String> {
             let features: Vec<_> = features.iter().map(String::as_str).collect();
             format!(
                 "{}@{} [{}]",
-                graph.package(node.package).name,
+                graph.package(node.package).name(),
                 platform(node.platform),
                 features.join(",")
             )
@@ -180,10 +180,10 @@ fn describe<'a>(graph: &'a Graph, name: &str) -> Description<'a> {
     let p = graph
         .packages()
         .iter()
-        .find(|p| p.name == name)
+        .find(|p| p.name() == name)
         .expect("package exists");
     Description {
-        version: p.version.as_str(),
+        version: p.version(),
         workspace_member: p.workspace_member,
         has_bin: p.has_bin,
     }
@@ -278,7 +278,7 @@ fn resolution_matches_cargo_tree() {
         let workspace = fixture(fixture_name);
         let graph = workspace.graph();
         for resolution in graph.resolutions() {
-            let member = &graph.package(resolution.source).name;
+            let member = &graph.package(resolution.source).name();
             let ours: BTreeSet<String> = resolution
                 .features
                 .iter()
@@ -287,8 +287,8 @@ fn resolution_matches_cargo_tree() {
                     let package = graph.package(node.package);
                     format!(
                         "{} {} [{}]",
-                        package.name,
-                        package.version,
+                        package.name(),
+                        package.version(),
                         features.join(",")
                     )
                 })
@@ -317,8 +317,8 @@ fn every_optional_dependency_is_turned_on_by_a_chain_of_features() {
                     assert!(
                         features.chain(edge).is_some(),
                         "{fixture_name}: {} → {}",
-                        graph.package(edge.from.package).name,
-                        graph.package(edge.to.package).name,
+                        graph.package(edge.from.package).name(),
+                        graph.package(edge.to.package).name(),
                     );
                 }
             }

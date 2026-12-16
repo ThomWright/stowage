@@ -8,7 +8,7 @@ use std::fmt;
 
 use crate::check::{Block, FeatureChains, Outcome};
 use crate::diagnostic::ConfigWarning;
-use crate::graph::{EdgeKind, Graph, PackageIndex};
+use crate::graph::{EdgeKind, Graph, PackageId, PackageIndex};
 use crate::rule::{ExceptionLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 
 /// The result of checking a config against a workspace.
@@ -87,13 +87,11 @@ pub struct Report {
 pub struct Violation {
     rule: String,
     reason: String,
-    source: String,
-    source_version: String,
-    target: String,
-    target_version: String,
+    source: PackageId,
+    target: PackageId,
     target_groups: Vec<String>,
     kind: PathKind,
-    path: Vec<Hop>,
+    path: Vec<PackageId>,
     /// The index in `path` of the first hop by an edge of the path's kind, which is where the path
     /// becomes that kind. `None` for a normal path.
     kind_hop: Option<usize>,
@@ -102,7 +100,7 @@ pub struct Violation {
     optional_hops: Vec<OptionalHop>,
     ways_in: Vec<WayIn>,
     /// The violation this one is folded under, as described on [`Violation::caused_by`].
-    caused_by: Option<Hop>,
+    caused_by: Option<PackageId>,
 }
 
 /// A hop on the path of a [`Violation`] to an optional dependency, with the features turning it on.
@@ -112,15 +110,15 @@ struct OptionalHop {
     index: usize,
     /// Each crate on the chain of features turning the dependency on, from the source, with its
     /// features on the chain, as described on [`FeatureChain`](crate::workspace::FeatureChain).
-    chain: Vec<(Hop, Vec<String>)>,
+    chain: Vec<(PackageId, Vec<String>)>,
 }
 
 /// A way a [`Violation`]'s target is brought in: an edge on a forbidden path from the source to the
 /// target, from a workspace member to the target or to a crate outside the workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct WayIn {
-    member: Hop,
-    dependency: Hop,
+    member: PackageId,
+    dependency: PackageId,
     /// The most serious kind of the member's edges to the dependency on forbidden paths.
     kind: EdgeKind,
 }
@@ -136,14 +134,6 @@ pub struct UnusedException {
     location: ExceptionLocation,
 }
 
-/// One step along the path of a [`Violation`]: a dependency of the previous crate, or of the
-/// source crate for the first hop, on the crate reached by the hop.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Hop {
-    name: String,
-    version: String,
-}
-
 impl Report {
     /// Builds the report of `outcome`, found by checking `rules` against `graph`, with the
     /// features in `chains` turning on its examples' optional hops, and the config's `warnings`.
@@ -154,13 +144,7 @@ impl Report {
         graph: &Graph,
         warnings: Vec<ConfigWarning>,
     ) -> Self {
-        let hop = |package: PackageIndex| {
-            let package = graph.package(package);
-            Hop {
-                name: package.name.clone(),
-                version: package.version.clone(),
-            }
-        };
+        let id = |package: PackageIndex| graph.package(package).id.clone();
         let violations = outcome
             .violations
             .into_iter()
@@ -173,10 +157,8 @@ impl Report {
                 Violation {
                     rule: rule.name.clone(),
                     reason: rule.reason.clone(),
-                    source: source.name.clone(),
-                    source_version: source.version.clone(),
-                    target: target.name.clone(),
-                    target_version: target.version.clone(),
+                    source: source.id.clone(),
+                    target: target.id.clone(),
                     target_groups: rule
                         .to
                         .group_chain(target)
@@ -184,7 +166,7 @@ impl Report {
                         .map(str::to_owned)
                         .collect(),
                     kind: path.kind,
-                    path: path.edges.iter().map(|edge| hop(edge.to.package)).collect(),
+                    path: path.edges.iter().map(|edge| id(edge.to.package)).collect(),
                     kind_hop: match path.kind {
                         PathKind::Normal => None,
                         kind @ (PathKind::Build | PathKind::Dev) => path
@@ -201,7 +183,7 @@ impl Report {
                             chain: chain
                                 .packages
                                 .iter()
-                                .map(|(package, features)| (hop(*package), features.clone()))
+                                .map(|(package, features)| (id(*package), features.clone()))
                                 .collect(),
                         })
                         .collect(),
@@ -209,12 +191,12 @@ impl Report {
                         .ways_in
                         .into_iter()
                         .map(|((member, dependency), kind)| WayIn {
-                            member: hop(member),
-                            dependency: hop(dependency),
+                            member: id(member),
+                            dependency: id(dependency),
                             kind,
                         })
                         .collect(),
-                    caused_by: violation.caused_by.map(hop),
+                    caused_by: violation.caused_by.map(id),
                 }
             })
             .collect();
@@ -297,13 +279,13 @@ impl Violation {
         &self.reason
     }
 
-    /// The name of the workspace member that has the forbidden dependency.
-    pub fn source(&self) -> &str {
+    /// The workspace member with the forbidden dependency.
+    pub fn source(&self) -> &PackageId {
         &self.source
     }
 
-    /// The name of the target crate, at the end of the path.
-    pub fn target(&self) -> &str {
+    /// The target package, at the end of the path.
+    pub fn target(&self) -> &PackageId {
         &self.target
     }
 
@@ -322,10 +304,11 @@ impl Violation {
         self.kind
     }
 
-    /// The hops along a shortest path of the violation's [`kind`](Self::kind) from the source to
-    /// the target, in order. The first is one of the source's own dependencies, and the last
-    /// reaches the target, so a direct dependency's path is one hop.
-    pub fn path(&self) -> &[Hop] {
+    /// The packages along a shortest path of the violation's [`kind`](Self::kind) from the source
+    /// to the target, in order, after the source. The first is one of the source's own
+    /// dependencies, and the last is the target, so a direct dependency's path is the target
+    /// alone.
+    pub fn path(&self) -> &[PackageId] {
         &self.path
     }
 
@@ -335,20 +318,8 @@ impl Violation {
     ///
     /// Only set when that holds for every member with this violation, and those members are
     /// exactly the members with the other violation, so the report can show the two together.
-    pub fn caused_by(&self) -> Option<&str> {
-        self.caused_by.as_ref().map(|hop| hop.name.as_str())
-    }
-}
-
-impl Hop {
-    /// The name of the crate reached by the hop.
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    /// The version of the crate reached by the hop.
-    pub fn version(&self) -> &str {
-        &self.version
+    pub fn caused_by(&self) -> Option<&PackageId> {
+        self.caused_by.as_ref()
     }
 }
 
@@ -404,9 +375,9 @@ impl fmt::Display for Report {
     }
 }
 
-/// The targets of the violations caused by each violation, as (name, version, groups), keyed by
-/// the rule and the causing violation's target, as (rule, name, version).
-type Caused<'a> = BTreeMap<(&'a str, &'a str, &'a str), BTreeSet<(&'a str, &'a str, &'a [String])>>;
+/// The targets of the violations caused by each violation, with their groups, keyed by the rule and
+/// the causing violation's target.
+type Caused<'a> = BTreeMap<(&'a str, &'a PackageId), BTreeSet<(&'a PackageId, &'a [String])>>;
 
 /// Writes a target's named groups, outermost first, such as ` (infrastructure › sql)`, or nothing
 /// if it's in none.
@@ -433,10 +404,10 @@ impl Report {
             .map(|&index| &self.violations[index])
             .collect();
         let block = block.as_slice();
-        let target = self.crate_name(&example.target, &example.target_version);
+        let target = self.crate_name(&example.target);
         write!(f, "error[{}]: ", example.rule)?;
         if let [violation] = block {
-            let source = self.crate_name(&violation.source, &violation.source_version);
+            let source = self.crate_name(&violation.source);
             write!(f, "{source} depends on {target}")?;
         } else {
             write!(f, "{} depend on {target}", count(block.len(), "member"))?;
@@ -446,9 +417,9 @@ impl Report {
         let several_ways = ways_in.values().map(BTreeMap::len).sum::<usize>() > 1;
         let show_ways = block.len() > 1 || several_ways;
         f.write_str(if show_ways { "\n  e.g. " } else { "\n  " })?;
-        f.write_str(&self.crate_name(&example.source, &example.source_version))?;
-        for (index, hop) in example.path.iter().enumerate() {
-            write!(f, " → {}", self.crate_name(&hop.name, &hop.version))?;
+        f.write_str(&self.crate_name(&example.source))?;
+        for (index, package) in example.path.iter().enumerate() {
+            write!(f, " → {}", self.crate_name(package))?;
             if example.kind_hop == Some(index) {
                 f.write_str(kind_label(example.kind))?;
             }
@@ -472,13 +443,9 @@ impl Report {
         for violation in &self.violations {
             if let Some(cause) = &violation.caused_by {
                 caused
-                    .entry((&violation.rule, &cause.name, &cause.version))
+                    .entry((&violation.rule, cause))
                     .or_default()
-                    .insert((
-                        &violation.target,
-                        &violation.target_version,
-                        violation.target_groups.as_slice(),
-                    ));
+                    .insert((&violation.target, violation.target_groups.as_slice()));
             }
         }
         caused
@@ -491,17 +458,12 @@ impl Report {
         caused: &Caused<'_>,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
-        let key = (
-            example.rule.as_str(),
-            example.target.as_str(),
-            example.target_version.as_str(),
-        );
-        let Some(caused) = caused.get(&key) else {
+        let Some(caused) = caused.get(&(example.rule.as_str(), &example.target)) else {
             return Ok(());
         };
         let mut separator = "\n  also brings in: ";
-        for &(name, version, groups) in caused {
-            write!(f, "{separator}{}", self.crate_name(name, version))?;
+        for &(target, groups) in caused {
+            write!(f, "{separator}{}", self.crate_name(target))?;
             fmt_groups(groups, f)?;
             separator = ", ";
         }
@@ -514,22 +476,16 @@ impl Report {
     fn fmt_ways_in(
         &self,
         example: &Violation,
-        member: &Hop,
-        dependencies: &BTreeMap<&Hop, EdgeKind>,
+        member: &PackageId,
+        dependencies: &BTreeMap<&PackageId, EdgeKind>,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
-        let is_target =
-            |hop: &Hop| hop.name == example.target && hop.version == example.target_version;
-        write!(
-            f,
-            "\n  - {}",
-            self.crate_name(&member.name, &member.version)
-        )?;
+        write!(f, "\n  - {}", self.crate_name(member))?;
         let mut via = dependencies
             .iter()
-            .filter(|(hop, _)| !is_target(hop))
+            .filter(|&(&dependency, _)| *dependency != example.target)
             .peekable();
-        if let Some((_, kind)) = dependencies.iter().find(|(hop, _)| is_target(hop)) {
+        if let Some(kind) = dependencies.get(&example.target) {
             let kind = match PathKind::of_edge(*kind) {
                 PathKind::Normal => "",
                 PathKind::Build => ", build",
@@ -541,11 +497,11 @@ impl Report {
             }
         }
         let mut separator = " via ";
-        for (hop, kind) in via {
+        for (dependency, kind) in via {
             write!(
                 f,
                 "{separator}{}{}",
-                self.crate_name(&hop.name, &hop.version),
+                self.crate_name(dependency),
                 edge_kind_label(*kind)
             )?;
             separator = ", ";
@@ -560,22 +516,18 @@ impl Report {
         optional: &OptionalHop,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
-        let (from_name, from_version) = match optional.index.checked_sub(1) {
-            Some(previous) => (
-                &example.path[previous].name,
-                &example.path[previous].version,
-            ),
-            None => (&example.source, &example.source_version),
+        let from = match optional.index.checked_sub(1) {
+            Some(previous) => &example.path[previous],
+            None => &example.source,
         };
-        let hop = &example.path[optional.index];
-        let dependency = self.crate_name(&hop.name, &hop.version);
+        let dependency = self.crate_name(&example.path[optional.index]);
         write!(
             f,
             "\n  {}'s optional dependency on {dependency} is turned on by:\n    ",
-            self.crate_name(from_name, from_version)
+            self.crate_name(from)
         )?;
-        for (crate_, features) in &optional.chain {
-            f.write_str(&self.crate_name(&crate_.name, &crate_.version))?;
+        for (package, features) in &optional.chain {
+            f.write_str(&self.crate_name(package))?;
             if !features.is_empty() {
                 write!(f, "[{}]", features.join(" → "))?;
             }
@@ -586,18 +538,18 @@ impl Report {
         if let Some((source, features)) = optional.chain.first()
             && !features.is_empty()
         {
-            let source = self.crate_name(&source.name, &source.version);
+            let source = self.crate_name(source);
             write!(f, " ({source} is checked with all of its features on)")?;
         }
         Ok(())
     }
 
-    /// Returns a crate's name, with its version if the graph has more than one version of it.
-    fn crate_name(&self, name: &str, version: &str) -> String {
-        if self.ambiguous_names.contains(name) {
-            format!("{name}@{version}")
+    /// Returns a package's name, with its version if the graph has more than one version of it.
+    fn crate_name(&self, id: &PackageId) -> String {
+        if self.ambiguous_names.contains(&id.name) {
+            format!("{}@{}", id.name, id.version)
         } else {
-            name.to_owned()
+            id.name.clone()
         }
     }
 }
@@ -621,8 +573,8 @@ fn edge_kind_label(kind: EdgeKind) -> &'static str {
 /// several edges to a dependency, the kind is the most serious of them.
 fn ways_in_by_member<'a>(
     block: &[&'a Violation],
-) -> BTreeMap<&'a Hop, BTreeMap<&'a Hop, EdgeKind>> {
-    let mut by_member: BTreeMap<&Hop, BTreeMap<&Hop, EdgeKind>> = BTreeMap::new();
+) -> BTreeMap<&'a PackageId, BTreeMap<&'a PackageId, EdgeKind>> {
+    let mut by_member: BTreeMap<&PackageId, BTreeMap<&PackageId, EdgeKind>> = BTreeMap::new();
     for way in block.iter().flat_map(|violation| &violation.ways_in) {
         by_member
             .entry(&way.member)
@@ -646,7 +598,7 @@ fn ambiguous_names(graph: &Graph) -> BTreeSet<String> {
     graph
         .packages()
         .iter()
-        .filter(|package| !seen.insert(package.name.as_str()))
-        .map(|package| package.name.clone())
+        .filter(|package| !seen.insert(package.name()))
+        .map(|package| package.name().to_owned())
         .collect()
 }

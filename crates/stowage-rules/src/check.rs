@@ -98,7 +98,7 @@ type BlockKey<'g> = (usize, (&'g str, &'g str));
 /// crate there.
 fn crate_key(graph: &Graph, package: PackageIndex) -> (&str, &str) {
     let package = graph.package(package);
-    (&package.name, &package.version)
+    (package.name(), package.version())
 }
 
 /// Finds each block whose violations may stay folded: they're all caused by the same violation,

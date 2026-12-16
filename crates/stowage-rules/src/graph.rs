@@ -57,14 +57,44 @@ impl PackageIndex {
     }
 }
 
-/// A package in the graph: a workspace member or an external crate.
+/// A package in the graph: a workspace member or an external package.
 #[derive(Debug)]
 pub(crate) struct Package {
-    pub(crate) name: String,
-    pub(crate) version: String,
+    pub(crate) id: PackageId,
     pub(crate) workspace_member: bool,
     /// Has at least one bin target.
     pub(crate) has_bin: bool,
+}
+
+impl Package {
+    /// The package's name.
+    pub(crate) fn name(&self) -> &str {
+        &self.id.name
+    }
+
+    /// The package's version.
+    pub(crate) fn version(&self) -> &str {
+        &self.id.version
+    }
+}
+
+/// A package's identity in reports: its name and version.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct PackageId {
+    pub(crate) name: String,
+    pub(crate) version: String,
+}
+
+impl PackageId {
+    /// The package's name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The package's version.
+    pub fn version(&self) -> &str {
+        &self.version
+    }
 }
 
 /// Where a package in a resolution is built to run.

@@ -6,7 +6,7 @@
 mod properties;
 
 use super::{Block, Path, Violation, WaysIn, blocks};
-use crate::graph::{Edge, EdgeKind, Graph, Node, Package, PackageIndex, Platform};
+use crate::graph::{Edge, EdgeKind, Graph, Node, Package, PackageId, PackageIndex, Platform};
 use crate::rule::PathKind;
 
 /// Builds a violation of rule 0 by a direct dependency of `source` on `target`.
@@ -37,8 +37,10 @@ fn graph(names: &[&str]) -> Graph {
     let packages = names
         .iter()
         .map(|name| Package {
-            name: (*name).to_owned(),
-            version: "1.0.0".to_owned(),
+            id: PackageId {
+                name: (*name).to_owned(),
+                version: "1.0.0".to_owned(),
+            },
             workspace_member: true,
             has_bin: false,
         })

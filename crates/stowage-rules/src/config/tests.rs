@@ -61,7 +61,7 @@ fn reported(
         .check(workspace)
         .violations()
         .iter()
-        .map(|v| (v.source().to_owned(), v.target().to_owned()))
+        .map(|v| (v.source().name.clone(), v.target().name.clone()))
         .collect()
 }
 

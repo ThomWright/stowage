@@ -676,7 +676,7 @@ impl NamePattern {
     }
 
     fn matches(&self, package: &Package) -> bool {
-        self.glob.matches(&normalise(&package.name))
+        self.glob.matches(&normalise(package.name()))
     }
 }
 

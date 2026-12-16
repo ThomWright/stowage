@@ -23,7 +23,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use crate::graph::{Edge, EdgeKind, Graph, Node, Package, PackageIndex, Platform, Resolution};
+use crate::graph::{
+    Edge, EdgeKind, Graph, Node, Package, PackageId, PackageIndex, Platform, Resolution,
+};
 use guppy::graph::cargo::{BuildPlatform, CargoOptions, CargoResolverVersion, CargoSet};
 use guppy::graph::feature::{FeatureEdge, FeatureId, FeatureLabel, FeatureSet, StandardFeatures};
 use guppy::graph::{
@@ -284,8 +286,10 @@ impl MemberFeatures<'_> {
 /// Builds the package described by `metadata`.
 fn package(metadata: &PackageMetadata<'_>) -> Package {
     Package {
-        name: metadata.name().to_owned(),
-        version: metadata.version().to_string(),
+        id: PackageId {
+            name: metadata.name().to_owned(),
+            version: metadata.version().to_string(),
+        },
         workspace_member: metadata.in_workspace(),
         has_bin: metadata
             .build_targets()

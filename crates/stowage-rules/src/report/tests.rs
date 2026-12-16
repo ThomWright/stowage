@@ -3,13 +3,13 @@
 
 use std::collections::BTreeSet;
 
-use super::{Hop, Report, Violation, WayIn};
+use super::{Report, Violation, WayIn};
 use crate::check::Block;
-use crate::graph::EdgeKind;
+use crate::graph::{EdgeKind, PackageId};
 use crate::rule::PathKind;
 
-fn hop(name: &str) -> Hop {
-    Hop {
+fn id(name: &str) -> PackageId {
+    PackageId {
         name: name.to_owned(),
         version: "1.0.0".to_owned(),
     }
@@ -44,19 +44,17 @@ fn violation_of(
             PathKind::Dev => Some(0),
         },
         reason: "Because.".to_owned(),
-        source: source.to_owned(),
-        source_version: "1.0.0".to_owned(),
-        target: target.to_owned(),
-        target_version: "1.0.0".to_owned(),
+        source: id(source),
+        target: id(target),
         target_groups: Vec::new(),
         kind,
-        path: path.iter().map(|name| hop(name)).collect(),
+        path: path.iter().map(|name| id(name)).collect(),
         optional_hops: Vec::new(),
         ways_in: ways_in
             .iter()
             .map(|&(member, dependency, kind)| WayIn {
-                member: hop(member),
-                dependency: hop(dependency),
+                member: id(member),
+                dependency: id(dependency),
                 kind,
             })
             .collect(),

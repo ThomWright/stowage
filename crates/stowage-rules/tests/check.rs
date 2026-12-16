@@ -10,7 +10,7 @@ mod common;
 
 use std::sync::LazyLock;
 
-use stowage_rules::{Config, ConfigError, Hop, PathKind, Workspace};
+use stowage_rules::{Config, ConfigError, PackageId, PathKind, Workspace};
 
 static ORDERS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("orders"));
 static ORDERS_BROKEN: LazyLock<Workspace> = LazyLock::new(|| common::fixture("orders-broken"));
@@ -36,8 +36,8 @@ fn violations(toml: &str, workspace: &Workspace) -> Vec<Found> {
         .map(|v| {
             (
                 v.rule().to_owned(),
-                v.source().to_owned(),
-                v.target().to_owned(),
+                v.source().name().to_owned(),
+                v.target().name().to_owned(),
                 v.target_groups().to_vec(),
                 v.kind(),
             )
@@ -52,7 +52,7 @@ fn report(toml: &str, workspace: &Workspace) -> String {
         .to_string()
 }
 
-/// Each violation's (source, path), with each hop as `name@version`.
+/// Each violation's (source, path), with each package on the path as `name@version`.
 fn paths(toml: &str, workspace: &Workspace) -> Vec<(String, Vec<String>)> {
     let config = Config::parse(toml, workspace).expect("config is valid");
     config
@@ -63,9 +63,9 @@ fn paths(toml: &str, workspace: &Workspace) -> Vec<(String, Vec<String>)> {
             let path = v
                 .path()
                 .iter()
-                .map(|hop| format!("{}@{}", hop.name(), hop.version()))
+                .map(|package| format!("{}@{}", package.name(), package.version()))
                 .collect();
-            (v.source().to_owned(), path)
+            (v.source().name().to_owned(), path)
         })
         .collect()
 }
@@ -733,7 +733,7 @@ fn violations_carry_a_shortest_path_from_the_source_to_the_target() {
     let paths: Vec<(&str, Vec<&str>)> = report
         .violations()
         .iter()
-        .map(|v| (v.rule(), v.path().iter().map(Hop::name).collect()))
+        .map(|v| (v.rule(), v.path().iter().map(PackageId::name).collect()))
         .collect();
     assert_eq!(
         paths,
@@ -1453,7 +1453,13 @@ fn a_violation_reached_only_through_another_is_folded_under_it() {
     let caused_by: Vec<_> = report
         .violations()
         .iter()
-        .map(|v| (v.source(), v.target(), v.caused_by()))
+        .map(|v| {
+            (
+                v.source().name(),
+                v.target().name(),
+                v.caused_by().map(PackageId::name),
+            )
+        })
         .collect();
     assert_eq!(
         caused_by,

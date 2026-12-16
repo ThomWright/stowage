@@ -15,7 +15,9 @@ use proptest::sample::{Index, select, subsequence};
 use super::super::search::search_rule;
 use super::super::{Block, Outcome, Path, Violation, WaysIn, check};
 use crate::config::Config;
-use crate::graph::{Edge, EdgeKind, Graph, Node, Package, PackageIndex, Platform, Resolution};
+use crate::graph::{
+    Edge, EdgeKind, Graph, Node, Package, PackageId, PackageIndex, Platform, Resolution,
+};
 use crate::rule::Rule;
 
 /// The names of generated packages. Few enough that packages often share a name, with different
@@ -47,8 +49,10 @@ impl WorkspaceSpec {
         self.packages
             .iter()
             .map(|&(name, version, workspace_member, has_bin)| Package {
-                name: name.to_owned(),
-                version: version.to_owned(),
+                id: PackageId {
+                    name: name.to_owned(),
+                    version: version.to_owned(),
+                },
                 workspace_member,
                 has_bin,
             })
@@ -448,7 +452,7 @@ fn expected(rules: &[Rule], graph: &Graph) -> Findings {
     // crate, and that crate's block has the same sources.
     let crate_of = |package: PackageIndex| {
         let package = graph.package(package);
-        (package.name.as_str(), package.version.as_str())
+        (package.name(), package.version())
     };
     let block_of = |rule: usize, target: PackageIndex| {
         found
@@ -606,7 +610,7 @@ proptest! {
             let expected: BTreeSet<_> = pairs(&check(without.rules(), &graph))
                 .into_iter()
                 .filter(|&(other, _, target)| {
-                    other != rule || graph.package(target).name != except
+                    other != rule || graph.package(target).name() != except
                 })
                 .collect();
             prop_assert_eq!(pairs(&outcome), expected);

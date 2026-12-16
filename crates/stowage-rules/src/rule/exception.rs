@@ -44,7 +44,7 @@ fn names_make_sense(rule: &Rule, packages: &[Package], from: &str, to: &str) -> 
         let name = normalise(name);
         packages
             .iter()
-            .filter(move |package| normalise(&package.name) == name)
+            .filter(move |package| normalise(package.name()) == name)
     };
     (
         named(from).any(|package| rule.is_source(package)),
@@ -181,7 +181,7 @@ impl Exceptions {
 
     /// Finds the index of the exception for `source` depending on `target`, if there is one.
     pub(crate) fn find(&self, source: &Package, target: &Package) -> Option<usize> {
-        self.find_key(&(normalise(&source.name), normalise(&target.name)))
+        self.find_key(&(normalise(source.name()), normalise(target.name())))
     }
 
     /// Returns the exception at `index` in [`iter`](Self::iter)'s order.

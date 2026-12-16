@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use super::{GroupDef, Groups};
 use crate::diagnostic::{ConfigError, GroupId};
-use crate::graph::Package;
+use crate::graph::{Package, PackageId};
 
 fn parse(toml: &str) -> Groups {
     let defs: BTreeMap<String, GroupDef> =
@@ -15,8 +15,10 @@ fn parse(toml: &str) -> Groups {
 /// Builds a workspace member with only a lib target.
 fn member(name: &str) -> Package {
     Package {
-        name: name.to_owned(),
-        version: "0.1.0".to_owned(),
+        id: PackageId {
+            name: name.to_owned(),
+            version: "0.1.0".to_owned(),
+        },
         workspace_member: true,
         has_bin: false,
     }
