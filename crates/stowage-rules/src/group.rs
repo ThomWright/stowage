@@ -52,17 +52,17 @@ impl GroupDef {
     pub(crate) fn references(&self) -> impl Iterator<Item = &String> {
         let except: Box<dyn Iterator<Item = &String>> = match &self.except {
             Some(SelectorDef::Group(def)) => Box::new(def.references()),
-            Some(SelectorDef::Crates(_)) | None => Box::new(std::iter::empty()),
+            Some(SelectorDef::Names(_)) | None => Box::new(std::iter::empty()),
         };
         self.group.iter().flatten().chain(except)
     }
 }
 
-/// A selector as written: a crate name or a list of them, or a table with a group's keys.
+/// A selector as written: a package name or a list of them, or a table with a group's keys.
 #[derive(Debug)]
 pub(crate) enum SelectorDef {
-    /// Crate names, each a glob.
-    Crates(Vec<String>),
+    /// Package names, each a glob.
+    Names(Vec<String>),
     /// A table with a group's keys.
     Group(Box<GroupDef>),
 }
@@ -97,11 +97,11 @@ fn except<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<SelectorD
     deserializer.deserialize_any(SelectorVisitor).map(Some)
 }
 
-/// Deserialises a rule's `from` or `to`: a crate name or a list of them (shorthand for a group
+/// Deserialises a rule's `from` or `to`: a package name or a list of them (shorthand for a group
 /// with just `name`), or a table with a group's keys.
 pub(crate) fn selector<'de, D: Deserializer<'de>>(deserializer: D) -> Result<GroupDef, D::Error> {
     Ok(match deserializer.deserialize_any(SelectorVisitor)? {
-        SelectorDef::Crates(names) => GroupDef {
+        SelectorDef::Names(names) => GroupDef {
             name: Some(names),
             ..GroupDef::default()
         },
@@ -119,7 +119,7 @@ impl<'de> Visitor<'de> for SelectorVisitor {
     }
 
     fn visit_str<E: Error>(self, name: &str) -> Result<SelectorDef, E> {
-        Ok(SelectorDef::Crates(vec![name.to_owned()]))
+        Ok(SelectorDef::Names(vec![name.to_owned()]))
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<SelectorDef, A::Error> {
@@ -131,7 +131,7 @@ impl<'de> Visitor<'de> for SelectorVisitor {
                 table: "a list here takes crate names only; to refer to several named groups, write `{ group = [...] }`",
             },
         )?;
-        Ok(SelectorDef::Crates(names))
+        Ok(SelectorDef::Names(names))
     }
 
     fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<SelectorDef, A::Error> {
@@ -174,7 +174,7 @@ pub(crate) enum Reference {
     Unknown,
 }
 
-/// A glob over crate names: `*` matches any run of characters, and `?` matches exactly one.
+/// A glob over package names: `*` matches any run of characters, and `?` matches exactly one.
 ///
 /// Names are compared the way crates.io decides whether two names are the same crate: ignoring
 /// case, and treating `-` and `_` as the same. So `serde_json` matches `serde-json`, and
@@ -411,11 +411,11 @@ impl Group {
             None => None,
         };
         let except_def = match except {
-            Some(SelectorDef::Crates(patterns)) if patterns.is_empty() => {
+            Some(SelectorDef::Names(patterns)) if patterns.is_empty() => {
                 errors.push(ConfigError::EmptyExceptList { group: id.clone() });
                 None
             }
-            Some(SelectorDef::Crates(patterns)) => Some(GroupDef {
+            Some(SelectorDef::Names(patterns)) => Some(GroupDef {
                 name: Some(patterns),
                 ..GroupDef::default()
             }),
@@ -514,7 +514,7 @@ impl Group {
     /// `except` is checked as described on [`Group::except_errors`].
     ///
     /// Only a group claiming to hold members is checked: one with `workspace = true`, or a
-    /// rule's `from`, whose crates are only checked if they're members.
+    /// rule's `from`, whose packages are only checked if they're members.
     pub(crate) fn member_errors(&self, id: &GroupId, members: &[&Package]) -> Vec<ConfigError> {
         if !members.iter().any(|member| self.matches(member)) {
             return vec![ConfigError::GroupMatchesNoMembers { group: id.clone() }];
@@ -641,7 +641,7 @@ impl NamePattern {
     }
 
     /// Parses a name pattern, rejecting an empty pattern, a `!` prefix, and characters which
-    /// can't appear in a crate name.
+    /// can't appear in a package name.
     ///
     /// Rejecting those characters means syntax such as `[abc]` or `{a,b}` fails loudly instead of
     /// silently matching nothing, and adding that syntax later can't change what an existing
@@ -651,7 +651,7 @@ impl NamePattern {
         if pattern.is_empty() {
             return Err(ConfigError::EmptyPattern { group: group() });
         }
-        // Crate names can't contain `!`, so this is someone negating the way other tools do, and
+        // Package names can't contain `!`, so this is someone negating the way other tools do, and
         // deserves a pointer to `except`.
         if pattern.starts_with('!') {
             return Err(ConfigError::PrefixNegation {
@@ -680,7 +680,7 @@ impl NamePattern {
     }
 }
 
-/// Returns the form of a crate name used for comparison, as described on [`NamePattern`].
+/// Returns the form of a package name used for comparison, as described on [`NamePattern`].
 pub(crate) fn normalise(name: &str) -> String {
     name.to_lowercase().replace('_', "-")
 }

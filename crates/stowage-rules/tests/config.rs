@@ -1,7 +1,7 @@
 //! Parsing and validating `stowage.toml` through the public API, against the `features` fixture
 //! workspace, whose members are `api`, `domain` and `shared`, none of which has a bin target. Its
-//! external crates are `dual`, `serde` and `sqlx-core`. The rules for a valid config are tested in
-//! `src/config/tests/parsing.rs`, against the same packages built by hand.
+//! external packages are `dual`, `serde` and `sqlx-core`. The rules for a valid config are tested
+//! in `src/config/tests/parsing.rs`, against the same packages built by hand.
 
 #![expect(
     clippy::expect_used,

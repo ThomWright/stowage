@@ -1,6 +1,6 @@
 # bin-only
 
-A dependency on a crate with no lib target.
+A dependency on a package with no lib target.
 
 ```text
 harness ──(dev)──► tool (bin only)

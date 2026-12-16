@@ -384,7 +384,7 @@ fn except_may_leave_a_named_group_out_of_the_sources() {
     );
 }
 
-/// Deny by default: every external crate except those allowed. A target isn't labelled with a
+/// Deny by default: every external package except those allowed. A target isn't labelled with a
 /// group left out with `except`, since it isn't in that group.
 #[test]
 fn except_may_leave_a_named_group_out_of_the_targets() {
@@ -404,8 +404,8 @@ fn except_may_leave_a_named_group_out_of_the_targets() {
     );
 }
 
-/// A transitive rule searches through a crate left out of its targets, so `except` can say a
-/// crate may only build on certain others.
+/// A transitive rule searches through a package left out of its targets, so `except` can say a
+/// package may only build on certain others.
 #[test]
 fn a_transitive_rule_searches_through_crates_left_out_of_its_targets() {
     // `api` reaches `dual` only through `domain`, which isn't a target. `domain`'s optional
@@ -431,7 +431,7 @@ fn a_transitive_rule_searches_through_crates_left_out_of_its_targets() {
 
 #[test]
 fn only_workspace_members_are_sources() {
-    // `dual → sqlx-core` is an edge from an external crate, so it isn't checked. `shared` reaches
+    // `dual → sqlx-core` is an edge from an external package, so it isn't checked. `shared` reaches
     // `sqlx-core` through its own optional `sqlx` feature, which is on when it's the source.
     let toml = r#"
         [[forbid]]
@@ -474,7 +474,7 @@ fn violations_carry_the_rules_reason() {
         reasons.first(),
         Some(&(
             "domain-is-the-bottom-layer",
-            "Every other crate builds on the domain."
+            "Every other package builds on the domain."
         ))
     );
 }
@@ -790,7 +790,7 @@ fn domain_rules_allowing(entries: &str) -> String {
         name = "domain-is-the-bottom-layer"
         from = "orders-domain"
         to = {{ workspace = true }}
-        reason = "Every other crate builds on the domain."
+        reason = "Every other package builds on the domain."
 
         [[forbid]]
         name = "domain-is-independent-of-infrastructure"
@@ -873,7 +873,7 @@ fn an_allow_entry_matches_its_source_and_target_whatever_the_path() {
     );
 }
 
-/// `orders-domain → db-pool → sqlx-core`, with both crates forbidden.
+/// `orders-domain → db-pool → sqlx-core`, with both packages forbidden.
 const POOL_AND_SQLX: &str = r#"
     [[forbid]]
     name = "domain-is-independent-of-infrastructure"
@@ -1031,7 +1031,7 @@ fn an_allow_entry_matching_no_violation_is_unused() {
         name = "domain-is-the-bottom-layer"
         from = "orders-domain"
         to = { workspace = true }
-        reason = "Every other crate builds on the domain."
+        reason = "Every other package builds on the domain."
         allow = [
             { from = "orders-domain", to = "orders-ids", reason = "Used." },
             { from = "orders-domain", to = "orders-db", reason = "Unused." },
@@ -1074,7 +1074,7 @@ fn a_check_passes_with_no_violations_and_no_unused_exceptions() {
         name = "domain-is-the-bottom-layer"
         from = "orders-domain"
         to = { workspace = true }
-        reason = "Every other crate builds on the domain."
+        reason = "Every other package builds on the domain."
         allow = [{ from = "orders-domain", to = "orders-ids", reason = "r" }]
     "#;
     // `orders` follows the rule, so the entry matches nothing.
@@ -1083,7 +1083,7 @@ fn a_check_passes_with_no_violations_and_no_unused_exceptions() {
         name = "domain-is-the-bottom-layer"
         from = "orders-domain"
         to = { workspace = true }
-        reason = "Every other crate builds on the domain."
+        reason = "Every other package builds on the domain."
         allow = [{ from = "orders-domain", to = "orders-db", reason = "r" }]
     "#;
     assert!(passed(ORDERS_RULES, &ORDERS));
@@ -1101,11 +1101,11 @@ fn the_report_shows_each_violation_with_its_path_and_reason() {
     insta::assert_snapshot!(report(ORDERS_RULES, &ORDERS_BROKEN), @"
     error[domain-is-the-bottom-layer]: orders-domain depends on orders-ids
       orders-domain → orders-ids
-      reason: Every other crate builds on the domain.
+      reason: Every other package builds on the domain.
 
     error[only-test-harnesses-depend-on-entrypoints]: orders-api depends on orders-worker
       orders-api → orders-worker
-      reason: Code needed by another crate belongs in a library.
+      reason: Code needed by another package belongs in a library.
 
     error[nothing-depends-on-test-harnesses]: orders-worker depends on orders-tests
       orders-worker → orders-tests (dev)
@@ -1119,7 +1119,7 @@ fn the_report_shows_each_violation_with_its_path_and_reason() {
       orders-domain → serde
       orders-domain's optional dependency on serde is turned on by:
         orders-domain[serde] → serde (orders-domain is checked with all of its features on)
-      reason: A serialised form is a contract owned by another crate.
+      reason: A serialised form is a contract owned by another package.
 
     5 violations of 5 rules
     ");
@@ -1250,7 +1250,7 @@ const NO_SQL: &str = r#"
     from = { workspace = true }
     to = "sqlx-core"
     reach = "transitive"
-    reason = "Storage belongs in one crate."
+    reason = "Storage belongs in one package."
 "#;
 
 #[test]
@@ -1263,7 +1263,7 @@ fn a_block_lists_the_members_whose_own_dependencies_bring_the_target_in() {
       brought in by:
       - orders-db via db-pool
       - orders-domain via db-pool
-      reason: Storage belongs in one crate.
+      reason: Storage belongs in one package.
 
     5 violations of 1 rule
     "#);
@@ -1276,7 +1276,7 @@ fn a_direct_rule_shares_a_block_between_members_depending_on_one_target() {
         name = "no-db-pool"
         from = { workspace = true }
         to = "db-pool"
-        reason = "Storage belongs in one crate."
+        reason = "Storage belongs in one package."
     "#;
     insta::assert_snapshot!(report(toml, &ORDERS_BROKEN), @"
     error[no-db-pool]: 2 members depend on db-pool
@@ -1284,7 +1284,7 @@ fn a_direct_rule_shares_a_block_between_members_depending_on_one_target() {
       brought in by:
       - orders-db (directly)
       - orders-domain (directly)
-      reason: Storage belongs in one crate.
+      reason: Storage belongs in one package.
 
     2 violations of 1 rule
     ");
@@ -1299,7 +1299,7 @@ fn a_block_for_one_member_lists_its_ways_in_if_it_has_several() {
       brought in by:
       - orders-db via db-pool
       - orders-domain via db-pool
-      reason: Storage belongs in one crate.
+      reason: Storage belongs in one package.
 
     1 violation of 1 rule
     "#);
@@ -1318,7 +1318,7 @@ fn a_block_labels_build_dependencies() {
         from = { workspace = true }
         to = { group = "sql" }
         reach = "transitive"
-        reason = "Storage belongs in one crate."
+        reason = "Storage belongs in one package."
     "#;
     insta::assert_snapshot!(report(toml, &FEATURES), @"
     error[no-sql]: 3 members depend on sqlx-core (sql)
@@ -1328,7 +1328,7 @@ fn a_block_labels_build_dependencies() {
       brought in by:
       - domain via dual (build)
       - shared (directly)
-      reason: Storage belongs in one crate.
+      reason: Storage belongs in one package.
 
     3 violations of 1 rule
     ");
@@ -1401,7 +1401,7 @@ fn a_report_may_show_only_unused_exceptions() {
         name = "domain-is-the-bottom-layer"
         from = "orders-domain"
         to = { workspace = true }
-        reason = "Every other crate builds on the domain."
+        reason = "Every other package builds on the domain."
         allow = [
             { from = "orders-domain", to = "orders-ids", reason = "Used." },
             { from = "orders-domain", to = "orders-db", reason = "Unused." },
@@ -1422,13 +1422,13 @@ fn the_report_shows_unused_exceptions_after_the_violations() {
         name = "domain-is-the-bottom-layer"
         from = "orders-domain"
         to = { workspace = true }
-        reason = "Every other crate builds on the domain."
+        reason = "Every other package builds on the domain."
         allow = [{ from = "orders-domain", to = "orders-db", reason = "Unused." }]
     "#;
     insta::assert_snapshot!(report(toml, &ORDERS_BROKEN), @"
     error[domain-is-the-bottom-layer]: orders-domain depends on orders-ids
       orders-domain → orders-ids
-      reason: Every other crate builds on the domain.
+      reason: Every other package builds on the domain.
 
     error[domain-is-the-bottom-layer]: unused exception for orders-domain → orders-db
       the `allow` entry matches no violation; remove it

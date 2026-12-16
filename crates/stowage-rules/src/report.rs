@@ -20,7 +20,7 @@ use crate::rule::{ExceptionLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 ///
 /// A block holds the violations of a rule with the same target. It shows the shortest of their
 /// paths as an example, and lists the ways the target is brought in: each member with its own
-/// dependencies on the rule's forbidden paths, where each dependency is the target or a crate
+/// dependencies on the rule's forbidden paths, where each dependency is the target or a package
 /// outside the workspace. Removing those dependencies fixes every violation in the block, so a
 /// member reaching the target only through other members isn't listed.
 ///
@@ -30,11 +30,11 @@ use crate::rule::{ExceptionLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 ///   brought in by:
 ///   - orders-db via db-pool
 ///   - orders-domain via db-pool
-///   reason: Storage belongs in one crate.
+///   reason: Storage belongs in one package.
 /// ```
 ///
 /// Where the example path has a hop to an optional dependency, the block shows the features turning
-/// it on, from the source. Each crate on the chain is followed by its features on the chain, in
+/// it on, from the source. Each package on the chain is followed by its features on the chain, in
 /// order, and each arrow means "turns on":
 ///
 /// ```text
@@ -42,7 +42,7 @@ use crate::rule::{ExceptionLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 ///   orders-domain → db-pool → sqlx-core
 ///   db-pool's optional dependency on sqlx-core is turned on by:
 ///     orders-domain → db-pool[default → postgres] → sqlx-core
-///   reason: Storage belongs in one crate.
+///   reason: Storage belongs in one package.
 /// ```
 ///
 /// A chain starting at one of the source's own features ends by saying that the source is checked
@@ -85,7 +85,7 @@ pub struct Report {
     blocks: Vec<Block>,
 }
 
-/// A dependency forbidden by a rule: a source crate depending on a target crate.
+/// A dependency forbidden by a rule: a source package depending on a target package.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Violation {
     rule: String,
@@ -111,13 +111,13 @@ pub struct Violation {
 struct OptionalHop {
     /// The index in the violation's `path` of the hop to the optional dependency.
     index: usize,
-    /// Each crate on the chain of features turning the dependency on, from the source, with its
+    /// Each package on the chain of features turning the dependency on, from the source, with its
     /// features on the chain, as described on [`FeatureChain`](crate::workspace::FeatureChain).
     chain: Vec<(PackageId, Vec<String>)>,
 }
 
 /// A way a [`Violation`]'s target is brought in: an edge on a forbidden path from the source to the
-/// target, from a workspace member to the target or to a crate outside the workspace.
+/// target, from a workspace member to the target or to a package outside the workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct WayIn {
     member: PackageId,
@@ -226,8 +226,8 @@ impl Report {
             blocks: outcome.blocks,
         }
     }
-    /// Every violation, ordered by rule (in the order the rules are written), then source crate,
-    /// then target crate.
+    /// Every violation, ordered by rule (in the order the rules are written), then source package,
+    /// then target package.
     pub fn violations(&self) -> &[Violation] {
         &self.violations
     }
@@ -256,12 +256,12 @@ impl UnusedException {
         &self.rule
     }
 
-    /// The exception's source crate, as written.
+    /// The exception's source package, as written.
     pub fn source(&self) -> &str {
         &self.source
     }
 
-    /// The exception's target crate, as written.
+    /// The exception's target package, as written.
     pub fn target(&self) -> &str {
         &self.target
     }
@@ -538,7 +538,7 @@ impl Report {
             f.write_str(" → ")?;
         }
         f.write_str(&dependency)?;
-        // The chain starts at the source, so features of its first crate are the source's own.
+        // The chain starts at the source, so features of its first package are the source's own.
         if let Some((source, features)) = optional.chain.first()
             && !features.is_empty()
         {

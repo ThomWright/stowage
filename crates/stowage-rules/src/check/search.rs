@@ -1,5 +1,5 @@
-//! The search for paths from a source crate to the targets of a rule, and for the ways each target
-//! is brought in.
+//! The search for paths from a source package to the targets of a rule, and for the ways each
+//! target is brought in.
 
 #[cfg(test)]
 mod tests;
@@ -10,17 +10,17 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use crate::graph::{Edge, EdgeKind, Node, PackageIndex, Resolution};
 use crate::rule::{PathKind, Reach, Target};
 
-/// A path of dependencies from a source crate to a target.
+/// A path of dependencies from a source package to a target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Path {
-    /// In order from the source crate. Never empty.
+    /// In order from the source package. Never empty.
     pub(crate) edges: Vec<Edge>,
     /// The kind of the path's least serious edge: any build edge makes it a build path, and a dev
     /// first edge makes it a dev path.
     pub(crate) kind: PathKind,
 }
 
-/// What a search of one source crate's resolution finds for a rule.
+/// What a search of one source package's resolution finds for a rule.
 #[derive(Debug, Default)]
 pub(super) struct RuleSearch {
     /// The path to report for each forbidden target reached by a path of a kind checked by the
@@ -35,16 +35,16 @@ pub(super) struct RuleSearch {
     pub(super) folded: BTreeMap<PackageIndex, PackageIndex>,
 }
 
-/// Searches the resolution of a source crate for violations of a rule, and for the exceptions
-/// which are used. `target` says what each crate is to the rule, for this source, and
-/// `is_member` whether a crate is a workspace member.
+/// Searches the resolution of a source package for violations of a rule, and for the exceptions
+/// which are used. `target` says what each package is to the rule, for this source, and
+/// `is_member` whether a package is a workspace member.
 ///
 /// # What a violation is
 ///
-/// A path is a sequence of edges from the source crate `S` through its resolution, with no node
+/// A path is a sequence of edges from the source package `S` through its resolution, with no node
 /// twice, except that it can end back at `S`. Its kind is dev if it starts with a dev edge,
-/// otherwise build if it has a build edge, otherwise normal. A crate `T` is forbidden if it's a
-/// [`Target::Forbidden`], so a crate with an exception isn't, and `T` may be `S` itself.
+/// otherwise build if it has a build edge, otherwise normal. A package `T` is forbidden if it's a
+/// [`Target::Forbidden`], so a package with an exception isn't, and `T` may be `S` itself.
 ///
 /// - A path to `T` violates the rule if `T` is forbidden, the path's kind is in `kinds`, and the
 ///   path is a single edge if `reach` is direct.
@@ -52,9 +52,9 @@ pub(super) struct RuleSearch {
 ///   the most serious kind.
 /// - An exception for `T` is used if a path to `T` would violate the rule without it.
 ///
-/// A path goes on through forbidden crates, so every forbidden crate reached is reported, not
+/// A path goes on through forbidden packages, so every forbidden package reached is reported, not
 /// only the first on each path. That way an exception removes only its own violation, and
-/// forbidding another crate or checking another kind of path never removes one.
+/// forbidding another package or checking another kind of path never removes one.
 pub(super) fn search_rule(
     resolution: &Resolution,
     target: impl Fn(PackageIndex) -> Target,
@@ -97,15 +97,15 @@ type State = (Node, Option<PathKind>);
 /// A step of the search: from one state, along an edge, to the next.
 type Step = (State, Edge, State);
 
-/// Returns every step of a breadth-first search from the source crate of `resolution`, in the order
-/// found.
+/// Returns every step of a breadth-first search from the source package of `resolution`, in the
+/// order found.
 ///
-/// The search starts from the source crate on the platform it's built for, and follows its own
-/// dependencies for a direct reach, or dependencies through any number of crates for a transitive
+/// The search starts from the source package on the platform it's built for, and follows its own
+/// dependencies for a direct reach, or dependencies through any number of packages for a transitive
 /// one.
 ///
 /// - Dev edges are followed only on the first hop.
-/// - A path back to the source crate ends there, so the source can be a target of its own rule.
+/// - A path back to the source package ends there, so the source can be a target of its own rule.
 ///
 /// It searches (node, path kind) states, so that a node reached by a less serious path is still
 /// searched through by a more serious one. Each state is searched once, but every step into it is
@@ -209,7 +209,7 @@ fn report(reported: &mut BTreeMap<PackageIndex, Path>, target: PackageIndex, pat
 }
 
 /// The ways in to one target: each edge on a forbidden path from the source to the target, from a
-/// workspace member to the target or to a crate outside the workspace, as a (member, dependency)
+/// workspace member to the target or to a package outside the workspace, as a (member, dependency)
 /// pair. Each has the most serious kind of the member's edges to the dependency on forbidden paths.
 pub(crate) type WaysIn = BTreeMap<(PackageIndex, PackageIndex), EdgeKind>;
 

@@ -17,7 +17,7 @@ fn member(name: &str) -> Package {
     }
 }
 
-/// Builds a crate from outside the workspace called `name`, with only a lib target.
+/// Builds a package from outside the workspace called `name`, with only a lib target.
 fn external(name: &str) -> Package {
     Package {
         workspace_member: false,

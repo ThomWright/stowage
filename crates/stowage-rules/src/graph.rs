@@ -80,7 +80,7 @@ impl Package {
 }
 
 /// A package's identity, as Cargo defines its package ID: its name, version and origin. No two
-/// packages in a graph share one, though they can share a name and version, such as a path crate
+/// packages in a graph share one, though they can share a name and version, such as a path package
 /// and its crates.io copy.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PackageId {

@@ -241,7 +241,7 @@ impl Config {
     /// Checks every rule against `workspace`, which should be the workspace the config was validated
     /// against.
     ///
-    /// Each rule is checked from each of its source crates in turn, with all of the source's own
+    /// Each rule is checked from each of its source packages in turn, with all of the source's own
     /// features on, as described on [`Workspace`].
     pub fn check(&self, workspace: &Workspace) -> Report {
         let outcome = check::check(&self.rules, workspace.graph());

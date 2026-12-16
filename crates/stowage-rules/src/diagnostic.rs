@@ -27,7 +27,7 @@ pub enum ConfigError {
         group: String,
     },
 
-    /// A name pattern contains a character that can't appear in a crate name and isn't a
+    /// A name pattern contains a character that can't appear in a package name and isn't a
     /// wildcard.
     #[error(
         "{group}: name pattern `{pattern}` contains `{character}`; patterns may only contain letters, digits, `-`, `_`, `*` and `?`"
@@ -41,7 +41,7 @@ pub enum ConfigError {
         character: char,
     },
 
-    /// A name pattern starts with `!`, as other tools write negation. Stowage leaves crates out
+    /// A name pattern starts with `!`, as other tools write negation. Stowage leaves packages out
     /// of a group with `except`.
     #[error(
         "{group}: name pattern `{pattern}` starts with `!`, but a `!` prefix doesn't negate; to leave crates out of a group, use `except`"
@@ -60,7 +60,7 @@ pub enum ConfigError {
         group: GroupId,
     },
 
-    /// A group's `name`, or a rule's list of crate names, is an empty list, so the group would
+    /// A group's `name`, or a rule's list of package names, is an empty list, so the group would
     /// match nothing.
     #[error("{group}: the list of crate names is empty, so it would match nothing")]
     EmptyNameList {
@@ -233,7 +233,7 @@ pub enum ConfigError {
         to: String,
     },
 
-    /// An `allow` entry's `to` isn't a crate forbidden by the rule.
+    /// An `allow` entry's `to` isn't a package forbidden by the rule.
     #[error(
         "rule `{rule}`: `allow` entry for `{from}` → `{to}`: `{to}` isn't forbidden by the rule"
     )]
@@ -283,7 +283,7 @@ pub enum ConfigError {
         to: String,
     },
 
-    /// A known violation's `to` isn't a crate forbidden by its rule.
+    /// A known violation's `to` isn't a package forbidden by its rule.
     #[error("rule `{rule}`: known violation `{from}` → `{to}`: `{to}` isn't forbidden by the rule")]
     KnownViolationToNotTarget {
         /// The rule's name.
@@ -352,7 +352,7 @@ pub enum ConfigError {
 pub enum GroupId {
     /// A group defined in `[groups]`, by its name.
     Named(String),
-    /// A group written in a rule: a crate name, a list of them, or an inline group.
+    /// A group written in a rule: a package name, a list of them, or an inline group.
     Inline {
         /// The rule's name.
         rule: String,

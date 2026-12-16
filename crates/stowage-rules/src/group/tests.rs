@@ -25,7 +25,7 @@ fn member(name: &str) -> Package {
     }
 }
 
-/// Builds a crate from outside the workspace, with only a lib target.
+/// Builds a package from outside the workspace, with only a lib target.
 fn external(name: &str) -> Package {
     Package {
         workspace_member: false,
@@ -197,7 +197,7 @@ fn references_may_be_nested() {
 }
 
 /// The chain runs from the groups the group refers to, down to the innermost named group
-/// containing the crate, taking the first group in written order at each step.
+/// containing the package, taking the first group in written order at each step.
 #[test]
 fn the_group_chain_names_each_group_down_to_the_crate() {
     let groups = parse(

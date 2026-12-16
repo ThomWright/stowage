@@ -1,6 +1,6 @@
 //! The README's examples are valid, so they can't drift from the config format or the report.
 //!
-//! Configs are checked against the `orders` fixture workspace, whose crate names appear in the
+//! Configs are checked against the `orders` fixture workspace, whose package names appear in the
 //! README, and the getting started report against `orders-broken`.
 
 mod common;

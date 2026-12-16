@@ -42,7 +42,7 @@ impl RuleScenario {
         let forbidden = |package: PackageIndex| {
             self.scenario.targets.contains(&package) && !excepted.contains(&package)
         };
-        // A path violates the rule if it ends at a forbidden crate, its kind is checked by the
+        // A path violates the rule if it ends at a forbidden package, its kind is checked by the
         // rule, and it's a single edge if the rule is direct.
         let violates = |path: &[Edge]| {
             forbidden(end(path))
@@ -56,7 +56,7 @@ impl RuleScenario {
             }
         }
         // A way in is an edge on a violating path to the target, from a workspace member to the
-        // target or to a crate outside the workspace, with the most serious kind of such edges.
+        // target or to a package outside the workspace, with the most serious kind of such edges.
         let is_member = |package| self.scenario.members.contains(&package);
         let mut ways_in: BTreeMap<PackageIndex, WaysIn> = BTreeMap::new();
         for (&target, paths) in &violations {
@@ -314,7 +314,7 @@ proptest! {
         prop_assert!(fewer.violations().is_subset(&rule.violations()));
     }
 
-    /// Forbidding another crate never removes a violation.
+    /// Forbidding another package never removes a violation.
     #[test]
     fn adding_a_target_never_removes_a_violation(
         rule in rule_scenarios(),

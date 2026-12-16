@@ -27,7 +27,7 @@ pub(crate) struct Outcome {
     pub(crate) blocks: Vec<Block>,
 }
 
-/// A dependency forbidden by a rule: a source crate depending on a target crate.
+/// A dependency forbidden by a rule: a source package depending on a target package.
 #[derive(Debug)]
 pub(crate) struct Violation {
     /// The index of the violated rule in the config's rules.

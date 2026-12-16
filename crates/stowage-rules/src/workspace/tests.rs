@@ -164,7 +164,7 @@ fn dependencies_on_bin_only_crates_are_ignored() {
     let workspace = fixture("bin-only");
     let graph = workspace.graph();
 
-    // Cargo ignores a dependency on a crate with no lib target, with a warning.
+    // Cargo ignores a dependency on a package with no lib target, with a warning.
     assert_eq!(edges(graph, "harness"), set(&[]));
 }
 
@@ -284,7 +284,7 @@ fn cargo_tree(fixture_name: &str, member: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// Every fixture with no dependencies on bin-only crates, which `cargo tree` lists but Cargo
+/// Every fixture with no dependencies on bin-only packages, which `cargo tree` lists but Cargo
 /// ignores.
 const FIXTURES: [&str; 8] = [
     "dev-cycle",

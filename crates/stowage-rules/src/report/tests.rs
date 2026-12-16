@@ -33,7 +33,7 @@ fn violation(
     violation_of("t", source, path, kind, ways_in)
 }
 
-/// Builds a violation as made by [`violation`], to `target`, the last crate of `path`.
+/// Builds a violation as made by [`violation`], to `target`, the last package of `path`.
 fn violation_of(
     target: &str,
     source: &str,

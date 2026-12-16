@@ -1,4 +1,4 @@
-//! Exceptions to a rule: a source crate may depend on a target crate, despite the rule.
+//! Exceptions to a rule: a source package may depend on a target package, despite the rule.
 
 use super::Rule;
 use super::def::{AllowDef, KnownViolationDef};
@@ -14,13 +14,13 @@ pub(crate) const KNOWN_VIOLATIONS_FILE: &str = "stowage-violations.toml";
 #[derive(Debug, Default)]
 pub(crate) struct Exceptions(Vec<Exception>);
 
-/// An exception to a rule: its source crate `from` may depend on its target crate `to`, through
-/// any path. Covers every version of either crate.
+/// An exception to a rule: its source package `from` may depend on its target package `to`, through
+/// any path. Covers every version of either package.
 #[derive(Debug)]
 pub(crate) struct Exception {
-    /// The source crate's name as written.
+    /// The source package's name as written.
     pub(crate) from: String,
-    /// The target crate's name as written.
+    /// The target package's name as written.
     pub(crate) to: String,
     pub(crate) location: ExceptionLocation,
     /// The source and target names, normalised as in groups.
@@ -37,7 +37,7 @@ pub enum ExceptionLocation {
     KnownViolations,
 }
 
-/// Returns whether an exception's crates make sense for a rule: (whether `from` names one of the
+/// Returns whether an exception's packages make sense for a rule: (whether `from` names one of the
 /// rule's sources, whether `to` names one of its targets), among `packages`.
 fn names_make_sense(rule: &Rule, packages: &[Package], from: &str, to: &str) -> (bool, bool) {
     let named = |name: &str| {

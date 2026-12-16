@@ -14,7 +14,7 @@ use crate::{Config, LoadConfigError, LoadError, Report, Workspace};
 /// directory or in the root's `.config` directory, and panics if any are broken. Violations
 /// listed in `stowage-violations.toml`, next to it, are known, so they don't fail the check.
 ///
-/// Call it from a test, which `cargo test` runs in the directory of the crate it belongs to:
+/// Call it from a test, which `cargo test` runs in the directory of the package it belongs to:
 ///
 /// ```no_run
 /// #[test]

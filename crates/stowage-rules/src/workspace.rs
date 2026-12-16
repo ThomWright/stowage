@@ -42,7 +42,7 @@ use guppy::{DependencyKind, MetadataCommand};
 /// the features requested by the member, directly or transitively, so a feature turned on only
 /// by another member is off. This is what
 /// `cargo tree -p <member> --all-features -e normal,build,dev --target all` shows, except that
-/// a dependency on a crate with no lib target is left out, as Cargo ignores it when building.
+/// a dependency on a package with no lib target is left out, as Cargo ignores it when building.
 ///
 /// Features are resolved as Cargo's resolver 2 does, so a workspace on resolver 1, such as a
 /// virtual workspace without `resolver = "2"`, may see differences.

@@ -168,13 +168,13 @@ struct RuleSpec {
     from: String,
     /// The TOML of `to`'s conditions, other than `except`.
     to: String,
-    /// The name of the crate left out of `to`, if any.
+    /// The name of the package left out of `to`, if any.
     except: Option<&'static str>,
     reach: &'static str,
     kinds: Vec<&'static str>,
     /// Picks of the `allow` entries' sources and targets, among the rule's.
     picks: Vec<(Index, Index)>,
-    /// The `allow` entries, as (source, target), each a crate name. Worked out from `picks` once
+    /// The `allow` entries, as (source, target), each a package name. Worked out from `picks` once
     /// the rule's sources and targets are known.
     allow: Vec<(&'static str, &'static str)>,
 }
@@ -444,7 +444,7 @@ impl From<&Outcome> for Findings {
 }
 
 /// Works out what checking `rules` against `graph` should find. Trusts [`search_rule`] for what's
-/// found from one source, and [`Rule`] for which crates it selects.
+/// found from one source, and [`Rule`] for which packages it selects.
 fn expected(rules: &[Rule], graph: &Graph) -> Findings {
     // Every violation of each rule from each of its sources, and each exception used by any.
     let mut found = Vec::new();
@@ -628,7 +628,8 @@ proptest! {
         }
     }
 
-    /// Leaving a crate out of a rule's `to` removes the violations of that crate, and no others.
+    /// Leaving a package out of a rule's `to` removes the violations of that package, and no
+    /// others.
     #[test]
     fn except_removes_only_violations_of_its_crate(case in cases()) {
         let graph = case.workspace.graph();

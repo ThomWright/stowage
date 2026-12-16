@@ -1,6 +1,6 @@
 # features
 
-Which features are on when each workspace member is resolved as the source crate.
+Which features are on when each workspace member is resolved as the source package.
 
 ```text
 api ──────────► domain ──────────────► shared ┄┄[sqlx]┄┄► sqlx-core
@@ -9,7 +9,7 @@ api ──────────► domain ───────────�
  │               │ └──(build)──────────► dual[sqlx] ──► sqlx-core
  └──────────────────────────────────► shared[sqlx]
 
-┄┄[f]┄┄►  optional, turned on by the depending crate's feature f
+┄┄[f]┄┄►  optional, turned on by the depending package's feature f
 ```
 
 It covers three things:

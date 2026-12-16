@@ -12,7 +12,7 @@ use super::{Path, Step, WaysIn, search, steps, ways_in};
 use crate::graph::{Edge, EdgeKind, Node, PackageIndex, Platform, Resolution};
 use crate::rule::{PathKind, Reach};
 
-/// The index of every resolution's source crate.
+/// The index of every resolution's source package.
 const SOURCE: usize = 0;
 
 const ALL_KINDS: [PathKind; 3] = [PathKind::Normal, PathKind::Build, PathKind::Dev];
@@ -63,7 +63,7 @@ fn resolution(edges: impl IntoIterator<Item = Edge>) -> Resolution {
     resolution_on(Platform::Target, edges)
 }
 
-/// Builds a resolution of a source crate built for `platform`: the host for a proc macro.
+/// Builds a resolution of a source package built for `platform`: the host for a proc macro.
 fn resolution_on(platform: Platform, edges: impl IntoIterator<Item = Edge>) -> Resolution {
     Resolution {
         source: at(SOURCE),
@@ -158,7 +158,7 @@ mod examples {
         );
     }
 
-    /// Such as a crate that's a dev-dependency of the source, and also a normal dependency of one
+    /// Such as a package that's a dev-dependency of the source, and also a normal dependency of one
     /// of the source's other dependencies.
     #[test]
     fn a_crate_reached_first_by_a_less_serious_path_is_still_searched_through() {
@@ -358,7 +358,7 @@ mod examples {
     }
 }
 
-/// Which crates bring each target in, as listed in a report's blocks.
+/// Which packages bring each target in, as listed in a report's blocks.
 mod ways_in {
     use super::*;
 
@@ -733,11 +733,11 @@ mod properties {
     enum Shape {
         /// A normal dependency.
         Normal,
-        /// A dev-dependency, which only the source crate has.
+        /// A dev-dependency, which only the source package has.
         Dev,
         /// A build dependency, or a normal dependency on a proc macro, which runs on the host.
         Build,
-        /// A dev-dependency on a proc macro, which only the source crate has.
+        /// A dev-dependency on a proc macro, which only the source package has.
         DevProcMacro,
         /// A normal dependency of a package on the host.
         NormalOnHost,
@@ -935,7 +935,7 @@ mod properties {
             }
         }
 
-        /// Property 7: each edge of a reported path from a member, to a crate outside the
+        /// Property 7: each edge of a reported path from a member, to a package outside the
         /// workspace or to the target, is one of the target's ways in. So a reported path leaves
         /// the workspace by a listed way in.
         #[test]

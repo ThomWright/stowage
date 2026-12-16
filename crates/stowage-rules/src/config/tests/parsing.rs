@@ -1,6 +1,6 @@
 //! Parsing and validating `stowage.toml` against packages like those of the `features` fixture
 //! workspace: members `api`, `domain` and `shared`, none of which has a bin target, and external
-//! crates `dual`, `serde` and `sqlx-core`.
+//! packages `dual`, `serde` and `sqlx-core`.
 
 use crate::graph::{Origin, Package, PackageId};
 use crate::{Config, ConfigError, ConfigWarning, GroupId};
@@ -67,13 +67,13 @@ fn config_without_rules_is_warned_about() {
     assert_eq!(warnings(""), [ConfigWarning::NoRules]);
 }
 
-// Ways of naming crates in a rule. Each of these configs is valid.
+// Ways of naming packages in a rule. Each of these configs is valid.
 
 #[test]
 fn rules_may_name_crates_directly() {
     let toml = r#"
         [[forbid]]
-        name = "one-crate"
+        name = "one-package"
         from = "domain"
         to = "serde"
         reason = "r"
@@ -178,7 +178,7 @@ fn except_may_leave_out_a_named_or_inline_group() {
         reason = "r"
 
         [[forbid]]
-        name = "outer-crates-avoid-infrastructure"
+        name = "outer-packages-avoid-infrastructure"
         from = { workspace = true, except = { group = "core" } }
         to = { workspace = false, except = { group = "serialisation" } }
         reason = "r"
@@ -310,7 +310,7 @@ fn schema_errors_point_at_the_problem() {
 
 #[test]
 fn rule_schema_errors_point_at_the_problem() {
-    // A list is of crate names only.
+    // A list is of package names only.
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
@@ -354,7 +354,7 @@ fn rule_schema_errors_point_at_the_problem() {
 
 #[test]
 fn group_reference_schema_errors_point_at_the_problem() {
-    // A table has no `not` key: `except` leaves crates out of a group.
+    // A table has no `not` key: `except` leaves packages out of a group.
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
@@ -462,7 +462,7 @@ fn group_schema_errors_point_at_the_problem() {
       |                                ^^^^^^^^^^^^^^^^^^^^^^^
     table matchers like `{ regex = "..." }` aren't supported; use a glob string
     "#);
-    // `except` takes what `from` and `to` take, so a list is of crate names only.
+    // `except` takes what `from` and `to` take, so a list is of package names only.
     insta::assert_snapshot!(schema_error(r#"[groups]
         a = { workspace = true, except = ["api", { group = "tests" }] }"#), @r#"
     TOML parse error at line 2, column 50
@@ -745,7 +745,7 @@ fn groups_of_members_must_match_a_member() {
             renamed = { name = "orders-domain", workspace = true }
             # No member has a bin target.
             entrypoints = { workspace = true, bin = true }
-            # Only matches an external crate, which is fine on its own.
+            # Only matches an external package, which is fine on its own.
             serialisation = { name = "serde" }
 
             [[forbid]]
@@ -870,7 +870,7 @@ fn crates_and_inline_groups_in_from_must_match_a_member() {
             to = "serde"
             reason = "r"
 
-            # A bare string is a crate name. Every member is `{ workspace = true }`.
+            # A bare string is a package name. Every member is `{ workspace = true }`.
             [[forbid]]
             name = "built-in"
             from = "workspace"
@@ -938,7 +938,7 @@ fn every_name_pattern_in_a_group_of_members_must_match_a_member() {
             [groups]
             # A typo.
             core = { name = ["domain", "sahred"], workspace = true }
-            # `dual` is an external crate, so it's never in this group.
+            # `dual` is an external package, so it's never in this group.
             mixed = { name = ["domain", "dual"], workspace = true }
             # Not checked, though a rule uses it as a source: without `workspace = true`, it
             # doesn't claim to hold members.
@@ -986,7 +986,7 @@ fn every_except_pattern_in_a_group_of_members_must_leave_out_a_member() {
             [groups]
             # A typo.
             libraries = { workspace = true, except = ["api", "sahred"] }
-            # `serde` is an external crate, so it's never in this group.
+            # `serde` is an external package, so it's never in this group.
             members = { workspace = true, except = "serde" }
             # `domain` is a member, but isn't in this group anyway.
             api = { name = "api", workspace = true, except = "domain" }
@@ -1037,13 +1037,13 @@ fn each_part_of_an_except_table_in_a_group_of_members_must_leave_out_a_member() 
             tests = { name = "*-tests" }
             serialisation = { name = "serde" }
             core = { name = ["domain", "shared"] }
-            # No member is a test crate.
+            # No member is a test package.
             libraries = { workspace = true, except = { group = "tests" } }
-            # `serde` is an external crate, so it's never in this group.
+            # `serde` is an external package, so it's never in this group.
             members = { workspace = true, except = { group = ["core", "serialisation"] } }
             # `domain` is left out, but `*-tests` leaves out nothing.
             layers = { workspace = true, except = { name = ["domain", "*-tests"] } }
-            # Every crate in this group is a member.
+            # Every package in this group is a member.
             externals = { workspace = true, except = { workspace = false } }
             # `core` is left out, but `*-tests` keeps nothing in it.
             nested = { workspace = true, except = { group = "core", except = "*-tests" } }
@@ -1111,7 +1111,7 @@ fn a_group_whose_except_leaves_out_every_member_matches_none() {
 
 #[test]
 fn crates_and_groups_of_external_crates_may_match_nothing() {
-    // Forbidding a crate before anyone adds it is the point of these rules.
+    // Forbidding a package before anyone adds it is the point of these rules.
     let toml = r#"
         [groups]
         amqp = { name = "lapin" }
@@ -1332,7 +1332,7 @@ fn rules_and_groups_using_an_invalid_group_get_no_extra_error() {
 }
 
 // `allow` entries: exceptions to a rule, for a (source, target) pair. Each names a source of the
-// rule and a crate forbidden by it.
+// rule and a package forbidden by it.
 
 /// Returns the TOML of a rule forbidding the domain and the API from depending on `sqlx-core` or
 /// `serde`, with `allow` set to `entries`.
@@ -1399,7 +1399,7 @@ fn an_allow_entry_from_a_crate_not_checked_by_the_rule_is_an_error() {
             r#"[
                 { from = "shared", to = "serde", reason = "Not a source." },
                 { from = "dual", to = "serde", reason = "Not a workspace member." },
-                { from = "*", to = "serde", reason = "Not a crate name." },
+                { from = "*", to = "serde", reason = "Not a package name." },
             ]"#
         )),
         [
