@@ -97,7 +97,8 @@ type State = (Node, Option<PathKind>);
 /// A step of the search: from one state, along an edge, to the next.
 type Step = (State, Edge, State);
 
-/// Every step of a breadth-first search from the source crate of `resolution`, in the order found.
+/// Returns every step of a breadth-first search from the source crate of `resolution`, in the order
+/// found.
 ///
 /// The search starts from the source crate on the platform it's built for, and follows its own
 /// dependencies for a direct reach, or dependencies through any number of crates for a transitive
@@ -149,7 +150,7 @@ fn steps(resolution: &Resolution, reach: Reach) -> Vec<Step> {
     steps
 }
 
-/// The path to report for each target reached by `steps`, as found by [`steps`].
+/// Finds the path to report for each target reached by `steps`, as found by [`steps`].
 ///
 /// Only paths whose kind is in `kinds` are reported. For each target, the path reported is the
 /// shortest of the most serious kind. Of equally short paths, the one whose sequence of edges comes
@@ -179,7 +180,7 @@ fn search(
     reported
 }
 
-/// The edges of the first path to `state`, by following `first_steps` back to the start.
+/// Returns the edges of the first path to `state`, by following `first_steps` back to the start.
 fn path_to(first_steps: &BTreeMap<State, (State, Edge)>, state: State) -> Vec<Edge> {
     let mut edges = Vec::new();
     let mut state = state;
@@ -270,7 +271,7 @@ fn ways_in(
     found
 }
 
-/// Each of `violations` folded under another: `T` is folded under `U` if `U` is another of
+/// Finds each of `violations` folded under another: `T` is folded under `U` if `U` is another of
 /// `violations`, and every path to `T` found by [`steps`] whose kind is in `kinds` goes through
 /// `U`. Of several such `U`, `T` is folded under the first, in package order, which isn't folded
 /// itself: the outermost.
@@ -383,7 +384,7 @@ impl Violations {
         self.0.iter().all(|&word| word == 0)
     }
 
-    /// The indexes in the set, in order.
+    /// Returns the indexes in the set, in order.
     fn iter(&self) -> impl Iterator<Item = usize> + '_ {
         self.0.iter().enumerate().flat_map(|(word_index, &word)| {
             (0..64)

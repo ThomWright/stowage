@@ -37,7 +37,7 @@ impl RuleScenario {
         )
     }
 
-    /// The model's answer for the rule, with the exceptions in `excepted`.
+    /// Works out the model's answer for the rule, with the exceptions in `excepted`.
     fn model(&self, excepted: &[PackageId]) -> Model {
         let forbidden = |package: PackageId| {
             self.scenario.targets.contains(&package) && !excepted.contains(&package)
@@ -76,7 +76,7 @@ impl RuleScenario {
         }
     }
 
-    /// Each violation folded under another, by the definition on [`RuleSearch::folded`]: `T`
+    /// Finds each violation folded under another, by the definition on [`RuleSearch::folded`]: `T`
     /// is folded under `U` if `U` is another violation, and every violating path to `T` goes
     /// through `U`. Of several such `U`, it's the one which isn't folded itself.
     fn folded(&self) -> BTreeMap<PackageId, PackageId> {
@@ -111,8 +111,8 @@ impl RuleScenario {
             .collect()
     }
 
-    /// The indexes of the exceptions used: those for a target which is a violation without the
-    /// exception.
+    /// Finds the indexes of the exceptions used: those for a target which is a violation without
+    /// the exception.
     fn used(&self) -> BTreeSet<usize> {
         (0..self.excepted.len())
             .filter(|&index| {
@@ -131,7 +131,7 @@ struct Model {
     ways_in: BTreeMap<PackageId, WaysIn>,
 }
 
-/// How serious a path's kind is, most serious first, then its length: the order a report
+/// Ranks a path by how serious its kind is, most serious first, then its length: the order a report
 /// prefers paths in.
 fn rank(path: &[Edge]) -> (u8, usize) {
     let kind = match kind_of(path) {
@@ -142,7 +142,7 @@ fn rank(path: &[Edge]) -> (u8, usize) {
     (kind, path.len())
 }
 
-/// A path's kind: dev if it starts with a dev edge, otherwise build if it has a build edge,
+/// Returns a path's kind: dev if it starts with a dev edge, otherwise build if it has a build edge,
 /// otherwise normal.
 fn kind_of(path: &[Edge]) -> PathKind {
     if path[0].kind == EdgeKind::Dev {
@@ -158,8 +158,8 @@ fn end(path: &[Edge]) -> PackageId {
     path[path.len() - 1].to.package
 }
 
-/// Every path from the source: at least one edge, and no node twice, except that the last node
-/// may be the source's.
+/// Lists every path from the source: at least one edge, and no node twice, except that the last
+/// node may be the source's.
 fn all_paths(edges: &BTreeSet<Edge>, source: Node) -> Vec<Vec<Edge>> {
     fn extend(
         edges: &BTreeSet<Edge>,
@@ -196,7 +196,7 @@ fn all_paths(edges: &BTreeSet<Edge>, source: Node) -> Vec<Vec<Edge>> {
 }
 
 impl RuleScenario {
-    /// The targets which are violations, according to the model.
+    /// Finds the targets which are violations, according to the model.
     fn violations(&self) -> BTreeSet<PackageId> {
         self.model(&self.excepted).violations.into_keys().collect()
     }
@@ -211,7 +211,7 @@ impl RuleScenario {
     }
 }
 
-/// Scenarios with exceptions for any of their targets.
+/// Generates scenarios with exceptions for any of their targets.
 fn rule_scenarios() -> impl Strategy<Value = RuleScenario> {
     scenarios()
         .prop_flat_map(|scenario| {

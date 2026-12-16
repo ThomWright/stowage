@@ -15,7 +15,7 @@ fn hop(name: &str) -> Hop {
     }
 }
 
-/// A violation of rule `r` from `source` to `t` along `path`, of `kind`, with `ways_in` as
+/// Builds a violation of rule `r` from `source` to `t` along `path`, of `kind`, with `ways_in` as
 /// (member, dependency, kind).
 fn violation(
     source: &str,
@@ -26,7 +26,7 @@ fn violation(
     violation_of("t", source, path, kind, ways_in)
 }
 
-/// A violation as made by [`violation`], to `target`, the last crate of `path`.
+/// Builds a violation as made by [`violation`], to `target`, the last crate of `path`.
 fn violation_of(
     target: &str,
     source: &str,
@@ -64,7 +64,8 @@ fn violation_of(
     }
 }
 
-/// The report of `violations`, in one block, with the first of the shortest paths as its example.
+/// Renders the report of `violations`, in one block, with the first of the shortest paths as its
+/// example.
 fn report(violations: Vec<Violation>) -> String {
     let example = (0..violations.len())
         .min_by_key(|&index| violations[index].path.len())

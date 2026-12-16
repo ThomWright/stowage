@@ -167,12 +167,12 @@ impl Workspace {
 }
 
 impl Features {
-    /// Whether the dependency of `edge` is optional, as described on [`is_optional`].
+    /// Returns whether the dependency of `edge` is optional, as described on [`is_optional`].
     pub(crate) fn is_optional(&self, edge: Edge) -> bool {
         self.optional_link(edge).is_some()
     }
 
-    /// The link of `edge`, if its dependency is optional, as described on
+    /// Finds the link of `edge`, if its dependency is optional, as described on
     /// [`is_optional`](Self::is_optional).
     fn optional_link(&self, edge: Edge) -> Option<PackageLink<'_>> {
         let from = &self.guppy_ids[edge.from.package.index()];
@@ -184,9 +184,9 @@ impl Features {
             .find(|link| link.to().id() == to && is_optional(link, edge))
     }
 
-    /// The features in the resolution of `member`, which must be a workspace member. `None` if
-    /// they can't be resolved, which doesn't happen, as the member was resolved with the same
-    /// options when the graph was loaded.
+    /// Resolves the features in the resolution of `member`, which must be a workspace member.
+    /// `None` if they can't be resolved, which doesn't happen, as the member was resolved with the
+    /// same options when the graph was loaded.
     ///
     /// Features are resolved again for each call, rather than kept from loading, because keeping
     /// every member's features makes loading a big workspace much slower.
@@ -213,7 +213,7 @@ impl Features {
 }
 
 impl MemberFeatures<'_> {
-    /// The shortest chain of features turning on the dependency of `edge`, if it's
+    /// Finds the shortest chain of features turning on the dependency of `edge`, if it's
     /// [optional](Features::is_optional). `edge` must be in the member's resolution. `None` if it
     /// isn't optional, or no chain turns it on, which doesn't happen for an edge in the member's
     /// resolution.
@@ -244,15 +244,16 @@ impl MemberFeatures<'_> {
         None
     }
 
-    /// Whether a chain can start at `node`: the member itself, or one of its own named features.
-    /// Not one of its `dep:` features, as a named feature turns each of those on, and says more.
+    /// Returns whether a chain can start at `node`: the member itself, or one of its own named
+    /// features. Not one of its `dep:` features, as a named feature turns each of those on, and
+    /// says more.
     fn is_member_root(&self, (feature, platform): FeatureNode<'_>) -> bool {
         feature.package_id() == self.member
             && platform == self.platform
             && !feature.is_optional_dependency()
     }
 
-    /// The chain from `root` to the start of a search, by following `next`.
+    /// Builds the chain from `root` to the start of a search, by following `next`.
     fn feature_chain(
         &self,
         root: FeatureNode<'_>,
@@ -280,7 +281,7 @@ impl MemberFeatures<'_> {
     }
 }
 
-/// The package described by `metadata`.
+/// Builds the package described by `metadata`.
 fn package(metadata: &PackageMetadata<'_>) -> Package {
     Package {
         name: metadata.name().to_owned(),
@@ -301,7 +302,7 @@ impl From<BuildPlatform> for Platform {
     }
 }
 
-/// The options for resolving a member as described on [`Workspace`].
+/// Returns the options for resolving a member as described on [`Workspace`].
 fn cargo_options() -> CargoOptions<'static> {
     let mut options = CargoOptions::new();
     options
@@ -409,8 +410,8 @@ fn resolve(
     })
 }
 
-/// Each feature in a member's resolution with the features which turn it on, from the features on
-/// the target and on the host. Each list is sorted, so a search picks the same chain of equally
+/// Maps each feature in a member's resolution with the features which turn it on, from the features
+/// on the target and on the host. Each list is sorted, so a search picks the same chain of equally
 /// short ones every time. A link from a package to its own base feature is left out, as it turns
 /// nothing on.
 ///
@@ -479,9 +480,9 @@ fn turned_on_by<'g>(
     turned_on_by
 }
 
-/// Whether the dependency of `link` is optional in every declaration giving `edge`, on every
-/// platform. A declaration gives `edge` if it gives an edge between the same platforms, and dev
-/// only if `edge` is: a package on the host has a single edge for its normal and
+/// Returns whether the dependency of `link` is optional in every declaration giving `edge`, on
+/// every platform. A declaration gives `edge` if it gives an edge between the same platforms, and
+/// dev only if `edge` is: a package on the host has a single edge for its normal and
 /// build-dependencies on a package.
 fn is_optional(link: &PackageLink<'_>, edge: Edge) -> bool {
     let proc_macro = link.to().is_proc_macro();
@@ -509,9 +510,9 @@ const DECLARED_KINDS: [DependencyKind; 3] = [
     DependencyKind::Development,
 ];
 
-/// The edges given by a declaration of a dependency on a package, from a package on each platform
-/// to the dependency, with their kinds. A proc macro is always on the host, and only runs while
-/// the package depending on it is built.
+/// Returns the edges given by a declaration of a dependency on a package, from a package on each
+/// platform to the dependency, with their kinds. A proc macro is always on the host, and only runs
+/// while the package depending on it is built.
 ///
 /// These are the edges a declaration can give. Which of them are in a member's resolution depends
 /// on what's built: for example, a dependency's dev-dependencies are never built.
@@ -530,7 +531,7 @@ fn declared_edges(
     }
 }
 
-/// The named features enabled on each node of `cargo_set`.
+/// Collects the named features enabled on each node of `cargo_set`.
 #[cfg(test)]
 fn features<'g>(
     cargo_set: &CargoSet<'g>,
@@ -548,8 +549,8 @@ fn features<'g>(
     features
 }
 
-/// The platform a workspace member is built for: the host for a proc macro, as by Cargo, and the
-/// target for anything else.
+/// Returns the platform a workspace member is built for: the host for a proc macro, as by Cargo,
+/// and the target for anything else.
 fn member_platform(member: &PackageMetadata<'_>) -> Platform {
     if member.is_proc_macro() {
         Platform::Host
@@ -558,7 +559,7 @@ fn member_platform(member: &PackageMetadata<'_>) -> Platform {
     }
 }
 
-/// The kind of a link followed by `CargoSet` from a package on the host platform, as it's
+/// Returns the kind of a link followed by `CargoSet` from a package on the host platform, as it's
 /// declared. It is dev only when it comes from the source member, because a dependency's
 /// dev-dependencies are never built.
 fn declared_kind(link: &PackageLink<'_>) -> EdgeKind {
@@ -571,8 +572,9 @@ fn declared_kind(link: &PackageLink<'_>) -> EdgeKind {
     }
 }
 
-/// The kind of a link followed by `CargoSet` from a package on the target platform. It is dev only
-/// when it comes from the source member, because a dependency's dev-dependencies are never built.
+/// Returns the kind of a link followed by `CargoSet` from a package on the target platform. It is
+/// dev only when it comes from the source member, because a dependency's dev-dependencies are never
+/// built.
 fn normal_or_dev(link: &PackageLink<'_>) -> EdgeKind {
     if link.normal().is_present() {
         EdgeKind::Normal

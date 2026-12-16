@@ -34,7 +34,8 @@ fn load(
     )
 }
 
-/// The errors in a known violations file, which must be the file reported as invalid.
+/// Loads a config and returns the errors in its known violations file, which must be the file
+/// reported as invalid.
 fn errors(config: &str, known_violations: &str, workspace: &Workspace) -> Vec<ConfigError> {
     match load(config, Some(known_violations), workspace) {
         Err(LoadConfigError::Invalid { path, errors }) => {
@@ -49,7 +50,7 @@ fn errors(config: &str, known_violations: &str, workspace: &Workspace) -> Vec<Co
     }
 }
 
-/// The (source, target) of each violation reported.
+/// Loads and checks a config, and returns the (source, target) of each violation reported.
 fn reported(
     config: &str,
     known_violations: Option<&str>,

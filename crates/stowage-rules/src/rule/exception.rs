@@ -37,8 +37,8 @@ pub enum ExceptionLocation {
     KnownViolations,
 }
 
-/// Whether an exception's crates make sense for a rule: (whether `from` names one of the rule's
-/// sources, whether `to` names one of its targets), among `packages`.
+/// Returns whether an exception's crates make sense for a rule: (whether `from` names one of the
+/// rule's sources, whether `to` names one of its targets), among `packages`.
 fn names_make_sense(rule: &Rule, packages: &[Package], from: &str, to: &str) -> (bool, bool) {
     let named = |name: &str| {
         let name = normalise(name);
@@ -174,12 +174,12 @@ impl Exceptions {
         }
     }
 
-    /// The index of the first exception with `key`, if there is one.
+    /// Finds the index of the first exception with `key`, if there is one.
     fn find_key(&self, key: &(String, String)) -> Option<usize> {
         self.0.iter().position(|exception| exception.key == *key)
     }
 
-    /// The index of the exception for `source` depending on `target`, if there is one.
+    /// Finds the index of the exception for `source` depending on `target`, if there is one.
     pub(crate) fn find(&self, source: &Package, target: &Package) -> Option<usize> {
         self.find_key(&(normalise(&source.name), normalise(&target.name)))
     }

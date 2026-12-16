@@ -63,7 +63,7 @@ fn resolution(edges: impl IntoIterator<Item = Edge>) -> Resolution {
     resolution_on(Platform::Target, edges)
 }
 
-/// A resolution of a source crate built for `platform`: the host for a proc macro.
+/// Builds a resolution of a source crate built for `platform`: the host for a proc macro.
 fn resolution_on(platform: Platform, edges: impl IntoIterator<Item = Edge>) -> Resolution {
     Resolution {
         source: id(SOURCE),
@@ -380,7 +380,7 @@ mod ways_in {
         (id(target), id(member), id(dependency), kind)
     }
 
-    /// The ways in to `targets` for paths of `kinds`, in order.
+    /// Finds the ways in to `targets` for paths of `kinds`, in order.
     fn ways_of_kinds(
         edges: &[Edge],
         targets: &[usize],
@@ -574,7 +574,7 @@ mod folding {
     const U: usize = 3;
     const V: usize = 4;
 
-    /// Each violation folded under another, as (target, violation it's folded under), for a
+    /// Finds each violation folded under another, as (target, violation it's folded under), for a
     /// transitive rule forbidding `forbidden` and with exceptions for `excepted`.
     fn folded_of_kinds(
         edges: &[Edge],
@@ -693,7 +693,7 @@ mod properties {
     }
 
     impl Scenario {
-        /// The node the search starts from.
+        /// Returns the node the search starts from.
         fn source(&self) -> Node {
             on(SOURCE, self.platform)
         }
@@ -754,7 +754,7 @@ mod properties {
         Shape::BuildOnHost,
     ];
 
-    /// A node of package `index` on `platform`.
+    /// Returns a node of package `index` on `platform`.
     fn on(index: usize, platform: Platform) -> Node {
         match platform {
             Platform::Target => on_target(index),
@@ -762,7 +762,7 @@ mod properties {
         }
     }
 
-    /// An edge of `shape` from package `from` to package `to`, for a source built for
+    /// Returns an edge of `shape` from package `from` to package `to`, for a source built for
     /// `platform`, or `None` if Cargo can't produce it.
     ///
     /// Cargo allows a cycle only through a dev-dependency, so other than a dev edge, or one back
@@ -826,7 +826,7 @@ mod properties {
             )
     }
 
-    /// The nodes a path visits, in order, starting with the source.
+    /// Returns the nodes a path visits, in order, starting with the source.
     fn nodes(path: &Path) -> Vec<Node> {
         let first = path.edges.first().map(|edge| edge.from);
         first

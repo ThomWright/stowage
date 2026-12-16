@@ -250,7 +250,7 @@ impl Config {
     }
 }
 
-/// Where a workspace's config may be, in the order they're looked at.
+/// Returns where a workspace's config may be, in the order they're looked at.
 pub(crate) fn config_candidates(root: &Path) -> [PathBuf; 2] {
     [
         root.join(CONFIG_FILE),
@@ -258,7 +258,7 @@ pub(crate) fn config_candidates(root: &Path) -> [PathBuf; 2] {
     ]
 }
 
-/// The config to use, out of the [candidates](config_candidates) `found` to exist.
+/// Chooses the config to use, out of the [candidates](config_candidates) `found` to exist.
 ///
 /// # Errors
 ///
@@ -275,7 +275,7 @@ pub(crate) fn choose_config(root: &Path, found: &[PathBuf]) -> Result<PathBuf, L
     }
 }
 
-/// Whether there's a file at `path`.
+/// Returns whether there's a file at `path`.
 fn exists(path: &Path) -> Result<bool, LoadConfigError> {
     path.try_exists().map_err(|error| LoadConfigError::Read {
         path: path.to_owned(),
@@ -283,7 +283,7 @@ fn exists(path: &Path) -> Result<bool, LoadConfigError> {
     })
 }
 
-/// The text of the file at `path`, or `None` if there's no such file.
+/// Reads the text of the file at `path`, or `None` if there's no such file.
 fn read(path: &Path) -> Result<Option<String>, LoadConfigError> {
     match fs::read_to_string(path) {
         Ok(source) => Ok(Some(source)),
@@ -295,7 +295,7 @@ fn read(path: &Path) -> Result<Option<String>, LoadConfigError> {
     }
 }
 
-/// The names of the groups referred to by a rule or by another group.
+/// Finds the names of the groups referred to by a rule or by another group.
 fn referred_groups(groups: &BTreeMap<String, GroupDef>, rules: &[RuleDef]) -> BTreeSet<String> {
     let rule_references = rules.iter().flat_map(|rule| [rule.from(), rule.to()]);
     groups
@@ -306,8 +306,8 @@ fn referred_groups(groups: &BTreeMap<String, GroupDef>, rules: &[RuleDef]) -> BT
         .collect()
 }
 
-/// Warnings about a config: a group referred to by no rule and no group, and a config without
-/// rules. An unused group's warning covers the groups it refers to.
+/// Finds the warnings about a config: a group referred to by no rule and no group, and a config
+/// without rules. An unused group's warning covers the groups it refers to.
 fn warnings(groups: &Groups, rules: &[Rule], referred: &BTreeSet<String>) -> Vec<ConfigWarning> {
     let mut warnings: Vec<ConfigWarning> = groups
         .names()

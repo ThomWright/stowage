@@ -5,7 +5,7 @@
 use crate::graph::Package;
 use crate::{Config, ConfigError, ConfigWarning, GroupId};
 
-/// The packages of the `features` fixture workspace, sorted by name.
+/// Builds the packages of the `features` fixture workspace, sorted by name.
 fn packages() -> Vec<Package> {
     let package = |name: &str, workspace_member| Package {
         name: name.to_owned(),
@@ -37,7 +37,7 @@ fn errors(toml: &str) -> Vec<ConfigError> {
         .collect()
 }
 
-/// The message of the single schema error in `toml`.
+/// Returns the message of the single schema error in `toml`.
 fn schema_error(toml: &str) -> String {
     match errors(toml).as_slice() {
         [ConfigError::Schema(error)] => error.to_string(),
@@ -49,12 +49,12 @@ fn s(value: &str) -> String {
     value.to_owned()
 }
 
-/// A group defined in `[groups]`.
+/// Returns the ID of a group defined in `[groups]`.
 fn named(group: &str) -> GroupId {
     GroupId::Named(s(group))
 }
 
-/// A group written in a rule's `from` or `to`.
+/// Returns the ID of a group written in a rule's `from` or `to`.
 fn inline(rule: &str, key: &'static str) -> GroupId {
     GroupId::Inline { rule: s(rule), key }
 }
@@ -1331,8 +1331,8 @@ fn rules_and_groups_using_an_invalid_group_get_no_extra_error() {
 // `allow` entries: exceptions to a rule, for a (source, target) pair. Each names a source of the
 // rule and a crate forbidden by it.
 
-/// A rule forbidding the domain and the API from depending on `sqlx-core` or `serde`, with
-/// `allow` set to `entries`.
+/// Returns the TOML of a rule forbidding the domain and the API from depending on `sqlx-core` or
+/// `serde`, with `allow` set to `entries`.
 fn rule_allowing(entries: &str) -> String {
     format!(
         r#"

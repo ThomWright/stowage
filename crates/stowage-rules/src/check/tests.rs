@@ -5,7 +5,7 @@ use super::{Block, Path, Violation, WaysIn, blocks};
 use crate::graph::{Edge, EdgeKind, Graph, Node, Package, PackageId, Platform};
 use crate::rule::PathKind;
 
-/// A violation of rule 0 by a direct dependency of `source` on `target`.
+/// Builds a violation of rule 0 by a direct dependency of `source` on `target`.
 fn violation(source: usize, target: usize) -> Violation {
     let node = |index| Node {
         package: PackageId::from_index(index),
@@ -28,7 +28,7 @@ fn violation(source: usize, target: usize) -> Violation {
     }
 }
 
-/// A graph of packages with `names`, in order, and no resolutions.
+/// Builds a graph of packages with `names`, in order, and no resolutions.
 fn graph(names: &[&str]) -> Graph {
     let packages = names
         .iter()

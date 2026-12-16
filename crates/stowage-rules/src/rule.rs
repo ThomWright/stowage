@@ -87,12 +87,12 @@ impl PathKind {
 }
 
 impl Rule {
-    /// Whether `package` is a source of the rule: a workspace member selected by `from`.
+    /// Returns whether `package` is a source of the rule: a workspace member selected by `from`.
     pub(crate) fn is_source(&self, package: &Package) -> bool {
         package.workspace_member && self.from.matches(package)
     }
 
-    /// What the rule says about `source` depending on `package`.
+    /// Returns what the rule says about `source` depending on `package`.
     pub(crate) fn target(&self, source: &Package, package: &Package) -> Target {
         if !self.to.matches(package) {
             Target::Unselected

@@ -4,7 +4,7 @@ use super::{PathKind, Reach, Rule, RuleDef};
 use crate::graph::Package;
 use crate::group::{Group, GroupDef, Groups};
 
-/// A workspace member called `name`, with only a lib target.
+/// Builds a workspace member called `name`, with only a lib target.
 fn member(name: &str) -> Package {
     Package {
         name: name.to_owned(),
@@ -14,7 +14,7 @@ fn member(name: &str) -> Package {
     }
 }
 
-/// A crate from outside the workspace called `name`, with only a lib target.
+/// Builds a crate from outside the workspace called `name`, with only a lib target.
 fn external(name: &str) -> Package {
     Package {
         workspace_member: false,
@@ -50,7 +50,7 @@ fn rule(toml: &str) -> Rule {
     rule.expect("rule refers only to valid groups")
 }
 
-/// The names of `candidates` in `group`.
+/// Returns the names of `candidates` in `group`.
 fn selected<'a>(group: &Group, candidates: &[&'a str]) -> Vec<&'a str> {
     candidates
         .iter()

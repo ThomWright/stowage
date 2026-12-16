@@ -257,8 +257,8 @@ impl Report {
         &self.warnings
     }
 
-    /// Whether the workspace passed the check: no rule is broken, and every exception matches a
-    /// violation. Warnings don't fail the check.
+    /// Returns whether the workspace passed the check: no rule is broken, and every exception
+    /// matches a violation. Warnings don't fail the check.
     pub fn passed(&self) -> bool {
         self.violations.is_empty() && self.unused_exceptions.is_empty()
     }
@@ -466,7 +466,7 @@ impl Report {
         write!(f, "\n  reason: {}", example.reason)
     }
 
-    /// The targets of the violations [caused by](Violation::caused_by) each violation.
+    /// Finds the targets of the violations [caused by](Violation::caused_by) each violation.
     fn caused(&self) -> Caused<'_> {
         let mut caused = Caused::new();
         for violation in &self.violations {
@@ -592,7 +592,7 @@ impl Report {
         Ok(())
     }
 
-    /// A crate's name, with its version if the graph has more than one version of it.
+    /// Returns a crate's name, with its version if the graph has more than one version of it.
     fn crate_name(&self, name: &str, version: &str) -> String {
         if self.ambiguous_names.contains(name) {
             format!("{name}@{version}")
@@ -602,7 +602,7 @@ impl Report {
     }
 }
 
-/// The label of a path of `kind`, such as " (dev)". A normal path has none.
+/// Returns the label of a path of `kind`, such as " (dev)". A normal path has none.
 fn kind_label(kind: PathKind) -> &'static str {
     match kind {
         PathKind::Normal => "",
@@ -611,13 +611,14 @@ fn kind_label(kind: PathKind) -> &'static str {
     }
 }
 
-/// The label after a way in by an edge of `kind`, such as " (build)". A normal edge has none.
+/// Returns the label after a way in by an edge of `kind`, such as " (build)". A normal edge has
+/// none.
 fn edge_kind_label(kind: EdgeKind) -> &'static str {
     kind_label(PathKind::of_edge(kind))
 }
 
-/// The ways in of a block's violations, by member, then dependency. Where a member has several
-/// edges to a dependency, the kind is the most serious of them.
+/// Collects the ways in of a block's violations, by member, then dependency. Where a member has
+/// several edges to a dependency, the kind is the most serious of them.
 fn ways_in_by_member<'a>(
     block: &[&'a Violation],
 ) -> BTreeMap<&'a Hop, BTreeMap<&'a Hop, EdgeKind>> {
@@ -633,13 +634,13 @@ fn ways_in_by_member<'a>(
     by_member
 }
 
-/// `n` of `noun`, such as "1 rule" or "2 rules".
+/// Formats `n` of `noun`, such as "1 rule" or "2 rules".
 fn count(n: usize, noun: &str) -> String {
     let plural = if n == 1 { "" } else { "s" };
     format!("{n} {noun}{plural}")
 }
 
-/// The crate names shared by more than one package in `graph`.
+/// Finds the crate names shared by more than one package in `graph`.
 fn ambiguous_names(graph: &Graph) -> BTreeSet<String> {
     let mut seen = BTreeSet::new();
     graph

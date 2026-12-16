@@ -19,7 +19,7 @@ fn platform(platform: Platform) -> &'static str {
     }
 }
 
-/// The source's resolved edges, as `from@platform -> to@platform (kind)`.
+/// Describes the source's resolved edges, as `from@platform -> to@platform (kind)`.
 fn edges(graph: &Graph, source: &str) -> BTreeSet<String> {
     resolution(graph, source)
         .edges
@@ -41,7 +41,7 @@ fn edges(graph: &Graph, source: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The source's resolved packages, as `name@platform [features]`.
+/// Describes the source's resolved packages, as `name@platform [features]`.
 fn features(graph: &Graph, source: &str) -> BTreeSet<String> {
     resolution(graph, source)
         .features
@@ -220,8 +220,8 @@ fn packages_describe_membership_and_targets() {
     );
 }
 
-/// The (package, version, features) triples reported by `cargo tree` for `member`, using the
-/// same settings as [`Workspace`](super::Workspace).
+/// Runs `cargo tree` for `member`, with the same settings as [`Workspace`](super::Workspace), and
+/// returns the (package, version, features) triples it reports.
 fn cargo_tree(fixture_name: &str, member: &str) -> BTreeSet<String> {
     let output = Command::new(env!("CARGO"))
         .args([

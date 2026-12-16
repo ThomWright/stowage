@@ -392,7 +392,7 @@ pub enum ConfigWarning {
     NoRules,
 }
 
-/// The message for a [`ConfigError::GroupCycle`] on `groups`.
+/// Returns the message for a [`ConfigError::GroupCycle`] on `groups`.
 fn cycle_message(groups: &[String]) -> String {
     let names: Vec<String> = groups.iter().map(|group| format!("`{group}`")).collect();
     match names.as_slice() {
@@ -403,8 +403,8 @@ fn cycle_message(groups: &[String]) -> String {
 }
 
 impl ConfigError {
-    /// The name of the `[groups]` group containing the error, if any.
-    /// Errors in a rule have none, even if they're about a group in the rule.
+    /// Returns the name of the `[groups]` group containing the error, if any. Errors in a rule have
+    /// none, even if they're about a group in the rule.
     pub(crate) fn group(&self) -> Option<&str> {
         match self {
             Self::InvalidGroupName { group } => Some(group),
@@ -447,7 +447,7 @@ impl ConfigError {
 }
 
 impl SchemaError {
-    /// Where the problem is in the config, as a byte range, if it's known.
+    /// Returns where the problem is in the config, as a byte range, if it's known.
     pub fn span(&self) -> Option<Range<usize>> {
         self.0.span()
     }

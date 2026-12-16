@@ -12,7 +12,7 @@ fn parse(toml: &str) -> Groups {
     groups
 }
 
-/// A workspace member with only a lib target.
+/// Builds a workspace member with only a lib target.
 fn member(name: &str) -> Package {
     Package {
         name: name.to_owned(),
@@ -22,7 +22,7 @@ fn member(name: &str) -> Package {
     }
 }
 
-/// A crate from outside the workspace, with only a lib target.
+/// Builds a crate from outside the workspace, with only a lib target.
 fn external(name: &str) -> Package {
     Package {
         workspace_member: false,

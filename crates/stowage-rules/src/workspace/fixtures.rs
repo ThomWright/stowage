@@ -6,7 +6,7 @@ use guppy::MetadataCommand;
 
 use super::Workspace;
 
-/// The root manifest of the fixture workspace called `name`.
+/// Returns the root manifest of the fixture workspace called `name`.
 pub(crate) fn fixture_manifest(name: &str) -> PathBuf {
     [
         env!("CARGO_MANIFEST_DIR"),

@@ -39,7 +39,7 @@ pub(crate) struct GroupDef {
 }
 
 impl GroupDef {
-    /// Whether the definition has any of the conditions which limit what it matches.
+    /// Returns whether the definition has any of the conditions which limit what it matches.
     fn has_conditions(&self) -> bool {
         self.group.is_some()
             || self.name.is_some()
@@ -47,7 +47,8 @@ impl GroupDef {
             || self.bin.is_some()
     }
 
-    /// The names of the groups referred to by the definition, including those in its `except`.
+    /// Returns the names of the groups referred to by the definition, including those in its
+    /// `except`.
     pub(crate) fn references(&self) -> impl Iterator<Item = &String> {
         let except: Box<dyn Iterator<Item = &String>> = match &self.except {
             Some(SelectorDef::Group(def)) => Box::new(def.references()),
@@ -284,7 +285,7 @@ impl Groups {
         errors
     }
 
-    /// What the group name `name` refers to.
+    /// Finds what the group name `name` refers to.
     pub(crate) fn resolve(&self, name: &str) -> Reference {
         match self.valid.get(name) {
             Some(group) => Reference::Valid(Arc::clone(group)),
@@ -298,13 +299,13 @@ impl Groups {
         self.valid.get(name)
     }
 
-    /// The name of every valid group, in name order.
+    /// Returns the name of every valid group, in name order.
     pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
         self.valid.keys().map(String::as_str)
     }
 }
 
-/// The sets of groups among `defs` which refer to each other in a cycle, including a group
+/// Finds the sets of groups among `defs` which refer to each other in a cycle, including a group
 /// referring to itself. Each set is in name order, and the sets are ordered by their first group.
 fn cycles(defs: &BTreeMap<String, GroupDef>) -> Vec<Vec<String>> {
     let reached: BTreeMap<&str, BTreeSet<&str>> = defs
@@ -328,7 +329,7 @@ fn cycles(defs: &BTreeMap<String, GroupDef>) -> Vec<Vec<String>> {
     cycles
 }
 
-/// The groups among `defs` reached from the group `start` by following references. `start` is
+/// Finds the groups among `defs` reached from the group `start` by following references. `start` is
 /// among them only if it's on a cycle.
 fn reachable<'a>(defs: &'a BTreeMap<String, GroupDef>, start: &'a str) -> BTreeSet<&'a str> {
     let mut reached = BTreeSet::new();
@@ -442,7 +443,7 @@ impl Group {
         })
     }
 
-    /// Whether `package` is in the group.
+    /// Returns whether `package` is in the group.
     pub(crate) fn matches(&self, package: &Package) -> bool {
         self.meets_conditions(package)
             && !self
@@ -451,9 +452,9 @@ impl Group {
                 .is_some_and(|except| except.matches(package))
     }
 
-    /// The named groups containing `package`, from one referred to by this group down to the
-    /// innermost, taking the first in written order at each step. Empty if the group refers to
-    /// no named group containing `package`.
+    /// Finds the named groups containing `package`, from one referred to by this group down to the
+    /// innermost, taking the first in written order at each step. Empty if the group refers to no
+    /// named group containing `package`.
     pub(crate) fn group_chain(&self, package: &Package) -> Vec<&str> {
         let mut chain = Vec::new();
         let mut group = self;
@@ -469,14 +470,14 @@ impl Group {
         chain
     }
 
-    /// Whether the group has `workspace = true`, so it claims to hold members, and is checked
-    /// against them.
+    /// Returns whether the group has `workspace = true`, so it claims to hold members, and is
+    /// checked against them.
     pub(crate) fn claims_members(&self) -> bool {
         self.workspace == Some(true)
     }
 
-    /// Whether the group refers directly to any of the named groups in `names`, including in its
-    /// `except`.
+    /// Returns whether the group refers directly to any of the named groups in `names`, including
+    /// in its `except`.
     fn refers_to_any(&self, names: &BTreeSet<String>) -> bool {
         self.groups
             .iter()
@@ -488,7 +489,7 @@ impl Group {
                 .is_some_and(|except| except.refers_to_any(names))
     }
 
-    /// Whether `package` meets all of the group's conditions, ignoring `except`.
+    /// Returns whether `package` meets all of the group's conditions, ignoring `except`.
     fn meets_conditions(&self, package: &Package) -> bool {
         self.groups
             .as_ref()
@@ -500,17 +501,17 @@ impl Group {
             && self.meets_flags(package)
     }
 
-    /// Whether `package` meets the group's `workspace` and `bin` conditions.
+    /// Returns whether `package` meets the group's `workspace` and `bin` conditions.
     fn meets_flags(&self, package: &Package) -> bool {
         self.workspace
             .is_none_or(|workspace| workspace == package.workspace_member)
             && self.bin.is_none_or(|bin| bin == package.has_bin)
     }
 
-    /// Errors for a group which matches no workspace member, or has a part with no effect on
-    /// which members it matches, as described on [`ConfigError::GroupMatchesNoMembers`],
-    /// [`ConfigError::ReferenceMatchesNoMembers`] and [`ConfigError::PatternMatchesNoMembers`].
-    /// Its `except` is checked as described on [`Group::except_errors`].
+    /// Finds the errors for a group which matches no workspace member, or has a part with no effect
+    /// on which members it matches, as described on [`ConfigError::GroupMatchesNoMembers`],
+    /// [`ConfigError::ReferenceMatchesNoMembers`] and [`ConfigError::PatternMatchesNoMembers`]. Its
+    /// `except` is checked as described on [`Group::except_errors`].
     ///
     /// Only a group claiming to hold members is checked: one with `workspace = true`, or a
     /// rule's `from`, whose crates are only checked if they're members.
@@ -537,9 +538,9 @@ impl Group {
         errors
     }
 
-    /// Errors for a group's `except` which has a part leaving out none of `members`, the members
-    /// meeting the group's conditions. The parts are the `except`'s references and name patterns,
-    /// as described on [`ConfigError::ExceptReferenceMatchesNoMembers`] and
+    /// Finds the errors for a group's `except` which has a part leaving out none of `members`, the
+    /// members meeting the group's conditions. The parts are the `except`'s references and name
+    /// patterns, as described on [`ConfigError::ExceptReferenceMatchesNoMembers`] and
     /// [`ConfigError::ExceptMatchesNoMembers`], or the `except` as a whole if it has neither. An
     /// `except` inside it is checked as a whole. Each error is against `id`, the group's.
     fn except_errors(&self, id: &GroupId, members: &[&Package]) -> Vec<ConfigError> {
@@ -577,7 +578,7 @@ impl Group {
         errors
     }
 
-    /// The members among `members` meeting the group's conditions, ignoring `except`.
+    /// Finds the members among `members` meeting the group's conditions, ignoring `except`.
     fn members_meeting_conditions<'a>(&self, members: &[&'a Package]) -> Vec<&'a Package> {
         members
             .iter()
@@ -586,8 +587,8 @@ impl Group {
             .collect()
     }
 
-    /// The groups referred to by the group which hold none of `members` meeting its `workspace`
-    /// and `bin` conditions.
+    /// Finds the groups referred to by the group which hold none of `members` meeting its
+    /// `workspace` and `bin` conditions.
     fn unmatched_references<'a>(
         &'a self,
         members: &'a [&Package],
@@ -603,8 +604,8 @@ impl Group {
             .map(|named| named.name.as_str())
     }
 
-    /// The group's name patterns which match none of `members` meeting its `workspace` and `bin`
-    /// conditions.
+    /// Finds the group's name patterns which match none of `members` meeting its `workspace` and
+    /// `bin` conditions.
     fn unmatched_names<'a>(&'a self, members: &'a [&Package]) -> impl Iterator<Item = &'a str> {
         self.names
             .iter()
@@ -618,7 +619,7 @@ impl Group {
     }
 }
 
-/// Whether `name` is allowed as the name of a group or rule: letters, digits, `-` and `_`.
+/// Returns whether `name` is allowed as the name of a group or rule: letters, digits, `-` and `_`.
 pub(crate) fn is_valid_name(name: &str) -> bool {
     !name.is_empty()
         && name
@@ -679,7 +680,7 @@ impl NamePattern {
     }
 }
 
-/// The form of a crate name used for comparison, as described on [`NamePattern`].
+/// Returns the form of a crate name used for comparison, as described on [`NamePattern`].
 pub(crate) fn normalise(name: &str) -> String {
     name.to_lowercase().replace('_', "-")
 }
