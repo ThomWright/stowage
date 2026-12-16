@@ -1,12 +1,12 @@
 # Stowage's own rules.
 
 [[forbid]]
-name = "test-only-crates-stay-in-tests"
+name = "test-only-packages-stay-in-tests"
 from = { workspace = true }
 to = ["insta", "proptest"]
 reach = "transitive"
 kinds = ["normal", "build"]
-reason = "Test-only crates are dev-dependencies."
+reason = "Test-only packages are dev-dependencies."
 
 [[forbid]]
 name = "no-async-runtime"

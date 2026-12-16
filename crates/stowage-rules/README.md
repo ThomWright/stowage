@@ -2,7 +2,7 @@
 
 Declarative dependency rules for Cargo workspaces.
 
-Projects split up into a workspace often have rules about which crates may depend on which. Stowage allows you to define these rules in a `stowage.toml` at the workspace root, and write a test which checks them.
+Projects split up into a workspace often have rules about which packages may depend on which. Stowage allows you to define these rules in a `stowage.toml` at the workspace root, and write a test which checks them.
 
 Stowage is in early development and not yet published.
 
@@ -10,7 +10,7 @@ The [glossary](https://github.com/ThomWright/stowage/blob/main/GLOSSARY.md) defi
 
 ## Getting started
 
-Add Stowage as a dev-dependency of any crate in the workspace:
+Add Stowage as a dev-dependency of any workspace member:
 
 ```toml
 [dev-dependencies]
@@ -24,7 +24,7 @@ Write the rules in `stowage.toml`, next to the workspace's root `Cargo.toml`, or
 name = "domain-is-the-bottom-layer"
 from = "orders-domain"
 to = { workspace = true }
-reason = "Every other crate builds on the domain."
+reason = "Every other package builds on the domain."
 
 [[forbid]]
 name = "domain-is-independent-of-sql"
@@ -48,7 +48,7 @@ The test fails with a report of each broken rule:
 ```text
 error[domain-is-the-bottom-layer]: orders-domain depends on orders-ids
   orders-domain → orders-ids
-  reason: Every other crate builds on the domain.
+  reason: Every other package builds on the domain.
 
 error[domain-is-independent-of-sql]: orders-domain depends on sqlx-core
   orders-domain → db-pool → sqlx-core
@@ -61,55 +61,55 @@ For a complete workspace, see [`examples/shop`](https://github.com/ThomWright/st
 
 ## Rules
 
-Each `[[forbid]]` table forbids crates in `from` from depending on crates in `to`:
+Each `[[forbid]]` table forbids packages in `from` from depending on packages in `to`:
 
 | Key | Value | Default |
 | --- | --- | --- |
 | `name` | A unique name for reports: letters, digits, `-` and `_`. | Required |
-| `from` | The source crates, [chosen](#choosing-crates) from the workspace members. | Required |
-| `to` | The forbidden crates, [chosen](#choosing-crates) from every package. | Required |
+| `from` | The source packages, [chosen](#choosing-packages) from the workspace members. | Required |
+| `to` | The forbidden packages, [chosen](#choosing-packages) from every package. | Required |
 | `reach` | `"direct"` for each source's own dependencies, or `"transitive"` for dependencies of dependencies too. | `"direct"` |
 | `kinds` | The [path kinds](#path-kinds) forbidden: `"normal"`, `"build"` and `"dev"`. | All three |
 | `reason` | Why, shown in the report. | Required |
 | `allow` | [Exceptions](#exceptions): dependencies which aren't violations. | None |
 
-The report groups violations by rule and forbidden crate. For each, it shows an example path, and lists the members whose own dependencies bring the crate in: removing those dependencies fixes every violation in the group.
+The report groups violations by rule and forbidden package. For each, it shows an example path, and lists the members whose own dependencies bring the package in: removing those dependencies fixes every violation in the group.
 
 Mistakes in `stowage.toml`, such as a misspelt key or an unknown group, fail the test before any rule is checked.
 
-## Choosing crates
+## Choosing packages
 
-`from` and `to` each take a crate name, a list of crate names, an inline group or named groups.
+`from` and `to` each take a package name, a list of package names, an inline group or named groups.
 
-A crate name can use `*` to match any run of characters and `?` to match exactly one. Case, and `-` versus `_`, are ignored, as on crates.io.
+A package name can use `*` to match any run of characters and `?` to match exactly one. Case, and `-` versus `_`, are ignored, as on crates.io.
 
 An inline group is a table of conditions, and selects the packages which meet all of them:
 
-- `name`: a crate name, or a list of them.
+- `name`: a package name, or a list of them.
 - `group`: a named group, or a list of them, of which the package is in at least one.
-- `workspace`: `true` for workspace members, `false` for external crates.
+- `workspace`: `true` for workspace members, `false` for external packages.
 - `bin`: `true` for packages with a bin target, `false` for those without.
-- `except`: crates to leave out, even if they meet the other conditions. It takes anything `from` and `to` take: crate names, an inline group or named groups.
+- `except`: packages to leave out, even if they meet the other conditions. It takes anything `from` and `to` take: package names, an inline group or named groups.
 
-A list selects a crate if it matches any name in it, but keys in a table must all match:
+A list selects a package if it matches any name in it, but keys in a table must all match:
 
 ```toml
 [[forbid]]
 name = "nothing-depends-on-entrypoints"
 from = { workspace = true }
-# Either of these crates.
+# Either of these packages.
 to = ["orders-api", "orders-worker"]
-reason = "Code needed by another crate belongs in a library."
+reason = "Code needed by another package belongs in a library."
 
 [[forbid]]
 name = "only-test-harnesses-depend-on-entrypoints"
 from = { workspace = true, except = "*-tests" }
 # Workspace members which have a bin target.
 to = { workspace = true, bin = true }
-reason = "Code needed by another crate belongs in a library."
+reason = "Code needed by another package belongs in a library."
 ```
 
-To use the same crates in several rules, name the group in `[groups]`, and refer to it with `{ group = "name" }`, or `{ group = [...] }` for several groups. Reports name the group each forbidden crate is in:
+To use the same packages in several rules, name the group in `[groups]`, and refer to it with `{ group = "name" }`, or `{ group = [...] }` for several groups. Reports name the group each forbidden package is in:
 
 ```toml
 [groups]
@@ -119,16 +119,16 @@ serialisation = { name = ["serde", "serde_*"] }
 name = "domain-does-not-serialise"
 from = "orders-domain"
 to = { group = "serialisation" }
-reason = "A serialised form is a contract owned by another crate."
+reason = "A serialised form is a contract owned by another package."
 
 [[forbid]]
 name = "ids-do-not-serialise"
 from = "orders-ids"
 to = { group = "serialisation" }
-reason = "A serialised form is a contract owned by another crate."
+reason = "A serialised form is a contract owned by another package."
 ```
 
-A named group can refer to other groups with `group`, as an inline group can, but groups can't refer to each other in a cycle. Reports name each group down to the one with the forbidden crate, such as `sqlx-core (infrastructure › sql)`:
+A named group can refer to other groups with `group`, as an inline group can, but groups can't refer to each other in a cycle. Reports name each group down to the one with the forbidden package, such as `sqlx-core (infrastructure › sql)`:
 
 ```toml
 [groups]
@@ -144,7 +144,7 @@ reach = "transitive"
 reason = "The domain's logic is tested without infrastructure."
 ```
 
-With `except`, a rule can forbid everything but a few crates. Here the core may depend on the rest of the core, and on nothing else in the workspace:
+With `except`, a rule can forbid everything but a few packages. Here the core may depend on the rest of the core, and on nothing else in the workspace:
 
 ```toml
 [groups]
@@ -159,20 +159,20 @@ reason = "The core's logic is tested on its own."
 
 ## Exceptions
 
-An `allow` entry is an intentional exception to a rule: a dependency of one source crate on one target crate, with a reason. It covers every path from the source to the target, and every version of either crate:
+An `allow` entry is an intentional exception to a rule: a dependency of one source on one target, with a reason. It covers every path from the source to the target, and every version of either package:
 
 ```toml
 [[forbid]]
 name = "nothing-depends-on-entrypoints"
 from = { workspace = true }
 to = ["orders-api", "orders-worker"]
-reason = "Code needed by another crate belongs in a library."
+reason = "Code needed by another package belongs in a library."
 allow = [
   { from = "orders-tests", to = "orders-api", reason = "The service is tested through its entrypoint." },
 ]
 ```
 
-`except` in `from` leaves a crate out of a rule altogether, so the rule checks none of its dependencies. `allow` leaves out only the dependency it names.
+`except` in `from` leaves a package out of a rule altogether, so the rule checks none of its dependencies. `allow` leaves out only the dependency it names.
 
 An entry matching no violation fails the test, so an exception can't outlive the dependency it was for.
 
@@ -196,22 +196,22 @@ Known violations are debt, to be fixed. For a dependency which is meant to stay,
 
 ### Path kinds
 
-| Kind | The path | So the crate |
+| Kind | The path | So the package |
 | --- | --- | --- |
 | `normal` | has only normal edges | is linked into the source |
 | `build` | has a build edge, and doesn't start with a dev edge | only runs while the source is built, as a proc macro does |
 | `dev` | starts with a dev edge | is only in the source's tests, examples and benches |
 
-For example, this rule allows test-only crates only as dev-dependencies:
+For example, this rule allows test-only packages only as dev-dependencies:
 
 ```toml
 [[forbid]]
-name = "test-only-crates-stay-in-tests"
+name = "test-only-packages-stay-in-tests"
 from = { workspace = true }
 to = ["insta", "proptest"]
 reach = "transitive"
 kinds = ["normal", "build"]
-reason = "Users shouldn't build test-only crates."
+reason = "Users shouldn't build test-only packages."
 ```
 
 ### Features
@@ -239,8 +239,8 @@ opt-level = 3
 
 That brings the 566 members down to 3 seconds, close to a release build. The costs:
 
-- **Slower clean builds** – about 5 to 10 seconds more on the same laptop, to optimise these crates. Rebuilds after changing your own code don't pay it.
-- **Harder debugging inside these crates** – a debugger shows optimised code, with variables optimised out. Your own crates aren't affected.
-- **Applies to every use of these crates** – wherever they're used in the workspace, not just in Stowage's test.
+- **Slower clean builds** – about 5 to 10 seconds more on the same laptop, to optimise these packages. Rebuilds after changing your own code don't pay it.
+- **Harder debugging inside these packages** – a debugger shows optimised code, with variables optimised out. Your own packages aren't affected.
+- **Applies to every use of these packages** – wherever they're used in the workspace, not just in Stowage's test.
 
 `[profile.dev.package."*"]` optimises every dependency instead. It's only slightly faster, but makes clean builds much slower, since it applies to all of the workspace's dependencies.

@@ -5,13 +5,13 @@ serialisation = { name = ["serde", "serde_*"] }
 name = "domain-is-the-bottom-layer"
 from = "shop-domain"
 to = { workspace = true }
-reason = "Every other crate builds on the domain."
+reason = "Every other package builds on the domain."
 
 [[forbid]]
 name = "only-test-harnesses-depend-on-entrypoints"
 from = { workspace = true, except = "*-tests" }
 to = { workspace = true, bin = true }
-reason = "Code needed by another crate belongs in a library."
+reason = "Code needed by another package belongs in a library."
 
 [[forbid]]
 name = "nothing-depends-on-test-harnesses"
@@ -24,4 +24,4 @@ name = "domain-does-not-serialise"
 from = "shop-domain"
 to = { group = "serialisation" }
 reach = "transitive"
-reason = "A serialised form is a contract, owned by the crate that stores or sends it."
+reason = "A serialised form is a contract, owned by the package that stores or sends it."
