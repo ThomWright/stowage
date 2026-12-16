@@ -133,8 +133,9 @@ fn steps(resolution: &Resolution, reach: Reach) -> Vec<Step> {
             if edge.kind == EdgeKind::Dev && !first_hop {
                 continue;
             }
-            let next_kind =
-                kind.map_or(path_kind(edge.kind), |kind| kind.max(path_kind(edge.kind)));
+            let next_kind = kind.map_or(PathKind::of_edge(edge.kind), |kind| {
+                kind.max(PathKind::of_edge(edge.kind))
+            });
             let next = (edge.to, Some(next_kind));
             steps.push((state, *edge, next));
             // Anything reached through the source again is also reached from the start, by a
@@ -388,14 +389,5 @@ impl Violations {
                 .filter(move |bit| word & (1 << bit) != 0)
                 .map(move |bit| word_index * 64 + bit)
         })
-    }
-}
-
-/// The kind of a path made of just one edge of `kind`.
-pub(super) fn path_kind(kind: EdgeKind) -> PathKind {
-    match kind {
-        EdgeKind::Normal => PathKind::Normal,
-        EdgeKind::Build => PathKind::Build,
-        EdgeKind::Dev => PathKind::Dev,
     }
 }

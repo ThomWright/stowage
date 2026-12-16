@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 use serde::Deserialize;
 
 use crate::diagnostic::{ConfigError, GroupId};
-use crate::graph::Package;
+use crate::graph::{EdgeKind, Package};
 use crate::group::{Group, Groups, is_valid_name};
 
 pub(crate) use def::{KnownViolationDef, RuleDef};
@@ -73,6 +73,17 @@ pub enum PathKind {
     /// The path starts with a dev edge, so the target only exists in the source crate's tests,
     /// examples and benches.
     Dev,
+}
+
+impl PathKind {
+    /// Returns the kind of a path made of just one edge of `kind`.
+    pub(crate) fn of_edge(kind: EdgeKind) -> Self {
+        match kind {
+            EdgeKind::Normal => Self::Normal,
+            EdgeKind::Build => Self::Build,
+            EdgeKind::Dev => Self::Dev,
+        }
+    }
 }
 
 impl Rule {

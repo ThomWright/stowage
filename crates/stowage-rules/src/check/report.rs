@@ -4,7 +4,6 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use super::search::path_kind;
 use super::{Hop, OptionalHop, Report, Violation};
 use crate::graph::EdgeKind;
 use crate::rule::{ExceptionLocation, KNOWN_VIOLATIONS_FILE, PathKind};
@@ -225,7 +224,7 @@ impl Report {
             .filter(|(hop, _)| !is_target(hop))
             .peekable();
         if let Some((_, kind)) = dependencies.iter().find(|(hop, _)| is_target(hop)) {
-            let kind = match path_kind(*kind) {
+            let kind = match PathKind::of_edge(*kind) {
                 PathKind::Normal => "",
                 PathKind::Build => ", build",
                 PathKind::Dev => ", dev",
@@ -308,7 +307,7 @@ fn kind_label(kind: PathKind) -> &'static str {
 
 /// The label after a way in by an edge of `kind`, such as " (build)". A normal edge has none.
 fn edge_kind_label(kind: EdgeKind) -> &'static str {
-    kind_label(path_kind(kind))
+    kind_label(PathKind::of_edge(kind))
 }
 
 /// The ways in of a block's violations, by member, then dependency. Where a member has several

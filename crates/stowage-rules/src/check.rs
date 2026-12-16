@@ -12,7 +12,7 @@ use crate::graph::{Edge, EdgeKind, Graph, PackageId};
 use crate::rule::{ExceptionLocation, PathKind, Rule};
 use crate::workspace::{FeatureChain, Features, MemberFeatures};
 use report::{blocks, example};
-use search::{path_kind, search_rule};
+use search::search_rule;
 
 /// The result of checking a config against a workspace.
 ///
@@ -439,7 +439,7 @@ fn check_rule(rule: &Rule, graph: &Graph) -> RuleResult {
                     kind @ (PathKind::Build | PathKind::Dev) => path
                         .edges
                         .iter()
-                        .position(|edge| path_kind(edge.kind) == kind),
+                        .position(|edge| PathKind::of_edge(edge.kind) == kind),
                 },
                 optional_hops: Vec::new(),
                 ways_in: found
