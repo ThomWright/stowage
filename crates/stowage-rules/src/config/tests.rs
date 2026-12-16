@@ -1,7 +1,9 @@
 //! Tests of loading a config from the text of its files: known violations, and how they're
 //! checked.
 //!
-//! Parsing a single `stowage.toml` is tested through [`Config::parse`], in `tests/config.rs`.
+//! Parsing a single `stowage.toml` is tested in [`parsing`].
+
+mod parsing;
 
 use std::path::Path;
 use std::sync::LazyLock;
