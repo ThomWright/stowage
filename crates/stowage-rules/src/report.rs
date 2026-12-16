@@ -8,7 +8,7 @@ use std::fmt;
 
 use crate::check::{Block, FeatureChains, Outcome};
 use crate::diagnostic::ConfigWarning;
-use crate::graph::{EdgeKind, Graph, PackageId};
+use crate::graph::{EdgeKind, Graph, PackageIndex};
 use crate::rule::{ExceptionLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 
 /// The result of checking a config against a workspace.
@@ -154,7 +154,7 @@ impl Report {
         graph: &Graph,
         warnings: Vec<ConfigWarning>,
     ) -> Self {
-        let hop = |package: PackageId| {
+        let hop = |package: PackageIndex| {
             let package = graph.package(package);
             Hop {
                 name: package.name.clone(),

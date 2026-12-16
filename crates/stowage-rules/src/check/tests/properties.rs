@@ -15,7 +15,7 @@ use proptest::sample::{Index, select, subsequence};
 use super::super::search::search_rule;
 use super::super::{Block, Outcome, Path, Violation, WaysIn, check};
 use crate::config::Config;
-use crate::graph::{Edge, EdgeKind, Graph, Node, Package, PackageId, Platform, Resolution};
+use crate::graph::{Edge, EdgeKind, Graph, Node, Package, PackageIndex, Platform, Resolution};
 use crate::rule::Rule;
 
 /// The names of generated packages. Few enough that packages often share a name, with different
@@ -69,7 +69,7 @@ impl WorkspaceSpec {
     /// built for the host.
     fn resolution(&self, member: usize) -> Resolution {
         let node = |index, platform| Node {
-            package: PackageId::from_index(index),
+            package: PackageIndex::from_index(index),
             platform,
         };
         let source = node(member, Platform::Target);
@@ -363,11 +363,11 @@ fn cases() -> impl Strategy<Value = Case> {
 #[derive(Debug, Clone, PartialEq)]
 struct Found {
     rule: usize,
-    source: PackageId,
-    target: PackageId,
+    source: PackageIndex,
+    target: PackageIndex,
     path: Path,
     ways_in: WaysIn,
-    caused_by: Option<PackageId>,
+    caused_by: Option<PackageIndex>,
 }
 
 impl From<&Violation> for Found {
@@ -446,19 +446,19 @@ fn expected(rules: &[Rule], graph: &Graph) -> Findings {
 
     // A violation stays folded only if every violation of its block is folded under the same
     // crate, and that crate's block has the same sources.
-    let crate_of = |package: PackageId| {
+    let crate_of = |package: PackageIndex| {
         let package = graph.package(package);
         (package.name.as_str(), package.version.as_str())
     };
-    let block_of = |rule: usize, target: PackageId| {
+    let block_of = |rule: usize, target: PackageIndex| {
         found
             .iter()
             .filter(move |other| other.rule == rule && crate_of(other.target) == crate_of(target))
     };
-    let sources_of = |rule, target| -> BTreeSet<PackageId> {
+    let sources_of = |rule, target| -> BTreeSet<PackageIndex> {
         block_of(rule, target).map(|other| other.source).collect()
     };
-    let caused_by: Vec<Option<PackageId>> = found
+    let caused_by: Vec<Option<PackageIndex>> = found
         .iter()
         .map(|violation| {
             violation.caused_by.filter(|&cause| {
@@ -511,7 +511,7 @@ fn expected(rules: &[Rule], graph: &Graph) -> Findings {
 }
 
 /// Returns each violation's (rule, source, target).
-fn pairs(outcome: &Outcome) -> BTreeSet<(usize, PackageId, PackageId)> {
+fn pairs(outcome: &Outcome) -> BTreeSet<(usize, PackageIndex, PackageIndex)> {
     outcome
         .violations
         .iter()

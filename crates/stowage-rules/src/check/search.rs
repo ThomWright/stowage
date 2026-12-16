@@ -7,7 +7,7 @@ mod tests;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use crate::graph::{Edge, EdgeKind, Node, PackageId, Resolution};
+use crate::graph::{Edge, EdgeKind, Node, PackageIndex, Resolution};
 use crate::rule::{PathKind, Reach, Target};
 
 /// A path of dependencies from a source crate to a target.
@@ -25,14 +25,14 @@ pub(crate) struct Path {
 pub(super) struct RuleSearch {
     /// The path to report for each forbidden target reached by a path of a kind checked by the
     /// rule, as found by [`search`].
-    pub(super) violations: BTreeMap<PackageId, Path>,
+    pub(super) violations: BTreeMap<PackageIndex, Path>,
     /// The ways in to each target of `violations`, as found by [`ways_in`].
-    pub(super) ways_in: BTreeMap<PackageId, WaysIn>,
+    pub(super) ways_in: BTreeMap<PackageIndex, WaysIn>,
     /// The indexes of the rule's exceptions for a target which would otherwise be a violation.
     pub(super) used: BTreeSet<usize>,
     /// Each target of `violations` folded under another, as found by [`folded`]: removing the
     /// other removes it too.
-    pub(super) folded: BTreeMap<PackageId, PackageId>,
+    pub(super) folded: BTreeMap<PackageIndex, PackageIndex>,
 }
 
 /// Searches the resolution of a source crate for violations of a rule, and for the exceptions
@@ -57,8 +57,8 @@ pub(super) struct RuleSearch {
 /// forbidding another crate or checking another kind of path never removes one.
 pub(super) fn search_rule(
     resolution: &Resolution,
-    target: impl Fn(PackageId) -> Target,
-    is_member: impl Fn(PackageId) -> bool,
+    target: impl Fn(PackageIndex) -> Target,
+    is_member: impl Fn(PackageIndex) -> bool,
     reach: Reach,
     kinds: &BTreeSet<PathKind>,
 ) -> RuleSearch {
@@ -85,7 +85,7 @@ pub(super) fn search_rule(
             Target::Unselected => unreachable!("only selected targets are reported"),
         }
     }
-    let violations: BTreeSet<PackageId> = found.violations.keys().copied().collect();
+    let violations: BTreeSet<PackageIndex> = found.violations.keys().copied().collect();
     found.folded = folded(&steps, &violations, kinds);
     found
 }
@@ -157,12 +157,12 @@ fn steps(resolution: &Resolution, reach: Reach) -> Vec<Step> {
 /// first, in the order of [`Edge`], is reported.
 fn search(
     steps: &[Step],
-    is_target: impl Fn(PackageId) -> bool,
+    is_target: impl Fn(PackageIndex) -> bool,
     kinds: &BTreeSet<PathKind>,
-) -> BTreeMap<PackageId, Path> {
+) -> BTreeMap<PackageIndex, Path> {
     // The first step into each state, which ends the first path to it.
     let mut first_steps: BTreeMap<State, (State, Edge)> = BTreeMap::new();
-    let mut reported: BTreeMap<PackageId, Path> = BTreeMap::new();
+    let mut reported: BTreeMap<PackageIndex, Path> = BTreeMap::new();
     for &(from, edge, to) in steps {
         if first_steps.contains_key(&to) {
             continue;
@@ -195,7 +195,7 @@ fn path_to(first_steps: &BTreeMap<State, (State, Edge)>, state: State) -> Vec<Ed
 /// Keeps `path` as the path reported for `target` if there's none yet, or if it's more serious
 /// than the one reported so far. [`search`] finds paths in order of length, then of their edges,
 /// so a later path of the same kind is never the one to report.
-fn report(reported: &mut BTreeMap<PackageId, Path>, target: PackageId, path: Path) {
+fn report(reported: &mut BTreeMap<PackageIndex, Path>, target: PackageIndex, path: Path) {
     match reported.entry(target) {
         Entry::Vacant(entry) => {
             entry.insert(path);
@@ -211,7 +211,7 @@ fn report(reported: &mut BTreeMap<PackageId, Path>, target: PackageId, path: Pat
 /// The ways in to one target: each edge on a forbidden path from the source to the target, from a
 /// workspace member to the target or to a crate outside the workspace, as a (member, dependency)
 /// pair. Each has the most serious kind of the member's edges to the dependency on forbidden paths.
-pub(crate) type WaysIn = BTreeMap<(PackageId, PackageId), EdgeKind>;
+pub(crate) type WaysIn = BTreeMap<(PackageIndex, PackageIndex), EdgeKind>;
 
 /// Finds the ways in to each target reached by a forbidden path, as described on [`WaysIn`].
 /// `is_member` says whether a package is a workspace member.
@@ -220,10 +220,10 @@ pub(crate) type WaysIn = BTreeMap<(PackageId, PackageId), EdgeKind>;
 /// for each target by [`search`].
 fn ways_in(
     steps: &[Step],
-    is_target: impl Fn(PackageId) -> bool,
-    is_member: impl Fn(PackageId) -> bool,
+    is_target: impl Fn(PackageIndex) -> bool,
+    is_member: impl Fn(PackageIndex) -> bool,
     kinds: &BTreeSet<PathKind>,
-) -> BTreeMap<PackageId, WaysIn> {
+) -> BTreeMap<PackageIndex, WaysIn> {
     // The ends of forbidden paths, and the steps into each state, to work back from them.
     let ends: BTreeSet<State> = steps
         .iter()
@@ -237,7 +237,7 @@ fn ways_in(
         steps_into.entry(*to).or_default().push(*from);
     }
 
-    let targets: BTreeSet<PackageId> = ends.iter().map(|(node, _)| node.package).collect();
+    let targets: BTreeSet<PackageIndex> = ends.iter().map(|(node, _)| node.package).collect();
     let mut found = BTreeMap::new();
     for target in targets {
         // The states from which a forbidden path continues to the target.
@@ -277,14 +277,14 @@ fn ways_in(
 /// itself: the outermost.
 fn folded(
     steps: &[Step],
-    violations: &BTreeSet<PackageId>,
+    violations: &BTreeSet<PackageIndex>,
     kinds: &BTreeSet<PathKind>,
-) -> BTreeMap<PackageId, PackageId> {
+) -> BTreeMap<PackageIndex, PackageIndex> {
     // A violation can only be folded under another.
     let Some(&(start, _, _)) = steps.first().filter(|_| violations.len() > 1) else {
         return BTreeMap::new();
     };
-    let violations: Vec<PackageId> = violations.iter().copied().collect();
+    let violations: Vec<PackageIndex> = violations.iter().copied().collect();
     let index = |package| violations.binary_search(&package).ok();
     // The steps out of each state, and the states in an order where each comes after every state
     // with a step into it, so one pass over them is enough. Steps only go back to the source, from

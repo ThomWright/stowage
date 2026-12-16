@@ -7,7 +7,7 @@ mod tests;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::graph::{Graph, PackageId};
+use crate::graph::{Graph, PackageIndex};
 use crate::rule::Rule;
 use crate::workspace::{FeatureChain, Features, MemberFeatures};
 use search::search_rule;
@@ -33,8 +33,8 @@ pub(crate) struct Outcome {
 pub(crate) struct Violation {
     /// The index of the violated rule in the config's rules.
     pub(crate) rule: usize,
-    pub(crate) source: PackageId,
-    pub(crate) target: PackageId,
+    pub(crate) source: PackageIndex,
+    pub(crate) target: PackageIndex,
     /// The path reported: the shortest of the most serious kind.
     pub(crate) path: Path,
     /// Each (member, dependency) edge bringing the target in, with its most serious kind.
@@ -42,7 +42,7 @@ pub(crate) struct Violation {
     /// The target of the violation this one is folded under: removing that one removes this one,
     /// for every source of this one's block. Only set if every violation of the block is folded
     /// under the same violation, and the two blocks have the same sources.
-    pub(crate) caused_by: Option<PackageId>,
+    pub(crate) caused_by: Option<PackageIndex>,
 }
 
 /// The violations of a rule with the same target, shown together in a report.
@@ -96,7 +96,7 @@ type BlockKey<'g> = (usize, (&'g str, &'g str));
 /// Returns the name and version of `package`, which identify a crate in a report. Two packages
 /// with the same name and version, such as a workspace member and its published copy, are one
 /// crate there.
-fn crate_key(graph: &Graph, package: PackageId) -> (&str, &str) {
+fn crate_key(graph: &Graph, package: PackageIndex) -> (&str, &str) {
     let package = graph.package(package);
     (&package.name, &package.version)
 }
@@ -105,7 +105,7 @@ fn crate_key(graph: &Graph, package: PackageId) -> (&str, &str) {
 /// and its block has exactly the same sources. Otherwise removing that dependency wouldn't remove
 /// the block for every member listed in it.
 fn whole_blocks_folded<'g>(violations: &[Violation], graph: &'g Graph) -> BTreeSet<BlockKey<'g>> {
-    let mut sources: BTreeMap<BlockKey<'_>, BTreeSet<PackageId>> = BTreeMap::new();
+    let mut sources: BTreeMap<BlockKey<'_>, BTreeSet<PackageIndex>> = BTreeMap::new();
     let mut causes: BTreeMap<BlockKey<'_>, BTreeSet<Option<(&str, &str)>>> = BTreeMap::new();
     for violation in violations {
         let key = (violation.rule, crate_key(graph, violation.target));
@@ -165,7 +165,7 @@ fn blocks(violations: &[Violation], graph: &Graph) -> Vec<Block> {
 /// Only examples get them, because finding them means resolving the source's features again,
 /// which for every source of a big workspace takes seconds.
 pub(crate) fn explain(outcome: &Outcome, features: &Features) -> FeatureChains {
-    let mut member_features: BTreeMap<PackageId, Option<MemberFeatures<'_>>> = BTreeMap::new();
+    let mut member_features: BTreeMap<PackageIndex, Option<MemberFeatures<'_>>> = BTreeMap::new();
     let mut chains = FeatureChains::new();
     for block in &outcome.blocks {
         let violation = &outcome.violations[block.example];
@@ -201,7 +201,7 @@ fn check_rule(index: usize, rule: &Rule, graph: &Graph) -> (Vec<Violation>, BTre
         .iter()
         .filter(|resolution| rule.is_source(graph.package(resolution.source)))
         .collect();
-    // Package IDs are ordered by name, then version.
+    // Package indexes are ordered by name, then version.
     resolutions.sort_by_key(|resolution| resolution.source);
     let mut violations = Vec::new();
     let mut used = BTreeSet::new();

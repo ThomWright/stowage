@@ -9,7 +9,7 @@ use proptest::prelude::*;
 use proptest::sample::{select, subsequence};
 
 use super::{Path, Step, WaysIn, search, steps, ways_in};
-use crate::graph::{Edge, EdgeKind, Node, PackageId, Platform, Resolution};
+use crate::graph::{Edge, EdgeKind, Node, PackageIndex, Platform, Resolution};
 use crate::rule::{PathKind, Reach};
 
 /// The index of every resolution's source crate.
@@ -17,20 +17,20 @@ const SOURCE: usize = 0;
 
 const ALL_KINDS: [PathKind; 3] = [PathKind::Normal, PathKind::Build, PathKind::Dev];
 
-fn id(index: usize) -> PackageId {
-    PackageId::from_index(index)
+fn at(index: usize) -> PackageIndex {
+    PackageIndex::from_index(index)
 }
 
 fn on_target(index: usize) -> Node {
     Node {
-        package: id(index),
+        package: at(index),
         platform: Platform::Target,
     }
 }
 
 fn on_host(index: usize) -> Node {
     Node {
-        package: id(index),
+        package: at(index),
         platform: Platform::Host,
     }
 }
@@ -66,7 +66,7 @@ fn resolution(edges: impl IntoIterator<Item = Edge>) -> Resolution {
 /// Builds a resolution of a source crate built for `platform`: the host for a proc macro.
 fn resolution_on(platform: Platform, edges: impl IntoIterator<Item = Edge>) -> Resolution {
     Resolution {
-        source: id(SOURCE),
+        source: at(SOURCE),
         platform,
         // The search doesn't read features.
         features: BTreeMap::new(),
@@ -75,7 +75,7 @@ fn resolution_on(platform: Platform, edges: impl IntoIterator<Item = Edge>) -> R
 }
 
 /// Searches for paths of every kind.
-fn reports(edges: &[Edge], targets: &[usize], reach: Reach) -> BTreeMap<PackageId, Path> {
+fn reports(edges: &[Edge], targets: &[usize], reach: Reach) -> BTreeMap<PackageIndex, Path> {
     reports_of_kinds(edges, targets, &ALL_KINDS, reach)
 }
 
@@ -84,8 +84,8 @@ fn reports_of_kinds(
     targets: &[usize],
     kinds: &[PathKind],
     reach: Reach,
-) -> BTreeMap<PackageId, Path> {
-    let targets: BTreeSet<PackageId> = targets.iter().copied().map(id).collect();
+) -> BTreeMap<PackageIndex, Path> {
+    let targets: BTreeSet<PackageIndex> = targets.iter().copied().map(at).collect();
     let is_target = |package| targets.contains(&package);
     let steps = steps(&resolution(edges.iter().copied()), reach);
     search(&steps, is_target, &kinds.iter().copied().collect())
@@ -122,7 +122,7 @@ mod examples {
         let edges = [&via_a_and_b[..], &via_c[..]].concat();
         assert_eq!(
             reports(&edges, &[T], Reach::Transitive),
-            BTreeMap::from([(id(T), path(PathKind::Normal, &via_c))])
+            BTreeMap::from([(at(T), path(PathKind::Normal, &via_c))])
         );
     }
 
@@ -139,7 +139,7 @@ mod examples {
         let edges = [via_b, via_a].concat();
         assert_eq!(
             reports(&edges, &[T], Reach::Transitive),
-            BTreeMap::from([(id(T), path(PathKind::Normal, &via_a))])
+            BTreeMap::from([(at(T), path(PathKind::Normal, &via_a))])
         );
     }
 
@@ -154,7 +154,7 @@ mod examples {
         let edges = [&build_path[..], &normal_path[..]].concat();
         assert_eq!(
             reports(&edges, &[T], Reach::Transitive),
-            BTreeMap::from([(id(T), path(PathKind::Normal, &normal_path))])
+            BTreeMap::from([(at(T), path(PathKind::Normal, &normal_path))])
         );
     }
 
@@ -174,7 +174,7 @@ mod examples {
         let edges = [&dev_path[..], &normal_path[..]].concat();
         assert_eq!(
             reports(&edges, &[T], Reach::Transitive),
-            BTreeMap::from([(id(T), path(PathKind::Normal, &normal_path))])
+            BTreeMap::from([(at(T), path(PathKind::Normal, &normal_path))])
         );
     }
 
@@ -188,7 +188,7 @@ mod examples {
         let edges = [&build_path[..], &normal_path[..]].concat();
         assert_eq!(
             reports_of_kinds(&edges, &[T], &[PathKind::Build], Reach::Transitive),
-            BTreeMap::from([(id(T), path(PathKind::Build, &build_path))])
+            BTreeMap::from([(at(T), path(PathKind::Build, &build_path))])
         );
         assert_eq!(
             reports_of_kinds(&edges, &[T], &[PathKind::Dev], Reach::Transitive),
@@ -251,7 +251,7 @@ mod examples {
         for (name, edges, kind) in cases {
             assert_eq!(
                 reports(&edges, &[T], Reach::Transitive),
-                BTreeMap::from([(id(T), path(kind, &edges))]),
+                BTreeMap::from([(at(T), path(kind, &edges))]),
                 "{name}"
             );
         }
@@ -265,8 +265,8 @@ mod examples {
         assert_eq!(
             reports(&edges, &[T, U], Reach::Transitive),
             BTreeMap::from([
-                (id(T), path(PathKind::Normal, &to_t)),
-                (id(U), path(PathKind::Normal, &edges)),
+                (at(T), path(PathKind::Normal, &to_t)),
+                (at(U), path(PathKind::Normal, &edges)),
             ])
         );
     }
@@ -284,8 +284,8 @@ mod examples {
         assert_eq!(
             reports(&edges, &[T, U], Reach::Transitive),
             BTreeMap::from([
-                (id(T), path(PathKind::Normal, &to_t)),
-                (id(U), path(PathKind::Normal, &[to_t, t_to_u].concat())),
+                (at(T), path(PathKind::Normal, &to_t)),
+                (at(U), path(PathKind::Normal, &[to_t, t_to_u].concat())),
             ])
         );
     }
@@ -300,7 +300,7 @@ mod examples {
         let edges = [&two_hops_to_t[..], &one_hop_to_u[..]].concat();
         assert_eq!(
             reports(&edges, &[T, U], Reach::Direct),
-            BTreeMap::from([(id(U), path(PathKind::Build, &one_hop_to_u))])
+            BTreeMap::from([(at(U), path(PathKind::Build, &one_hop_to_u))])
         );
     }
 
@@ -324,7 +324,7 @@ mod examples {
         ];
         assert_eq!(
             reports(&edges, &[S], Reach::Transitive),
-            BTreeMap::from([(id(S), path(PathKind::Dev, &edges))])
+            BTreeMap::from([(at(S), path(PathKind::Dev, &edges))])
         );
     }
 
@@ -338,7 +338,7 @@ mod examples {
         ];
         assert_eq!(
             reports(&edges, &[T], Reach::Transitive),
-            BTreeMap::from([(id(T), path(PathKind::Normal, &edges[2..]))])
+            BTreeMap::from([(at(T), path(PathKind::Normal, &edges[2..]))])
         );
     }
 
@@ -353,7 +353,7 @@ mod examples {
         let edges = [&to_t[..], &[back_to_a]].concat();
         assert_eq!(
             reports(&edges, &[T], Reach::Transitive),
-            BTreeMap::from([(id(T), path(PathKind::Normal, &to_t))])
+            BTreeMap::from([(at(T), path(PathKind::Normal, &to_t))])
         );
     }
 }
@@ -374,10 +374,10 @@ mod ways_in {
     const MEMBERS: [usize; 2] = [M, N];
 
     /// A way in to `target`: `member`'s dependency on `dependency`, by an edge of `kind`.
-    type Way = (PackageId, PackageId, PackageId, EdgeKind);
+    type Way = (PackageIndex, PackageIndex, PackageIndex, EdgeKind);
 
     fn way(target: usize, member: usize, dependency: usize, kind: EdgeKind) -> Way {
-        (id(target), id(member), id(dependency), kind)
+        (at(target), at(member), at(dependency), kind)
     }
 
     /// Finds the ways in to `targets` for paths of `kinds`, in order.
@@ -387,9 +387,9 @@ mod ways_in {
         kinds: &[PathKind],
         reach: Reach,
     ) -> Vec<Way> {
-        let targets: BTreeSet<PackageId> = targets.iter().copied().map(id).collect();
-        let members: BTreeSet<PackageId> =
-            [SOURCE].iter().chain(&MEMBERS).copied().map(id).collect();
+        let targets: BTreeSet<PackageIndex> = targets.iter().copied().map(at).collect();
+        let members: BTreeSet<PackageIndex> =
+            [SOURCE].iter().chain(&MEMBERS).copied().map(at).collect();
         let is_target = |package| targets.contains(&package);
         let steps = steps(&resolution(edges.iter().copied()), reach);
         ways_in(
@@ -581,11 +581,11 @@ mod folding {
         forbidden: &[usize],
         excepted: &[usize],
         kinds: &[PathKind],
-    ) -> Vec<(PackageId, PackageId)> {
-        let target = |package: PackageId| {
-            if let Some(index) = excepted.iter().position(|&e| id(e) == package) {
+    ) -> Vec<(PackageIndex, PackageIndex)> {
+        let target = |package: PackageIndex| {
+            if let Some(index) = excepted.iter().position(|&e| at(e) == package) {
                 Target::Excepted(index)
-            } else if forbidden.iter().any(|&f| id(f) == package) {
+            } else if forbidden.iter().any(|&f| at(f) == package) {
                 Target::Forbidden
             } else {
                 Target::Unselected
@@ -594,7 +594,7 @@ mod folding {
         search_rule(
             &resolution(edges.iter().copied()),
             target,
-            |package| package == id(SOURCE),
+            |package| package == at(SOURCE),
             Reach::Transitive,
             &kinds.iter().copied().collect(),
         )
@@ -607,7 +607,7 @@ mod folding {
         edges: &[Edge],
         forbidden: &[usize],
         excepted: &[usize],
-    ) -> Vec<(PackageId, PackageId)> {
+    ) -> Vec<(PackageIndex, PackageIndex)> {
         folded_of_kinds(edges, forbidden, excepted, &ALL_KINDS)
     }
 
@@ -617,7 +617,7 @@ mod folding {
             normal(on_target(S), on_target(U)),
             normal(on_target(U), on_target(T)),
         ];
-        assert_eq!(folded(&edges, &[U, T], &[]), [(id(T), id(U))]);
+        assert_eq!(folded(&edges, &[U, T], &[]), [(at(T), at(U))]);
     }
 
     #[test]
@@ -641,7 +641,7 @@ mod folding {
         ];
         assert_eq!(
             folded(&edges, &[U, V, T], &[]),
-            [(id(T), id(V)), (id(U), id(V))]
+            [(at(T), at(V)), (at(U), at(V))]
         );
     }
 
@@ -665,7 +665,7 @@ mod folding {
         assert_eq!(folded(&edges, &[U, T], &[]), []);
         assert_eq!(
             folded_of_kinds(&edges, &[U, T], &[], &[PathKind::Normal, PathKind::Build]),
-            [(id(T), id(U))]
+            [(at(T), at(U))]
         );
     }
 }
@@ -683,9 +683,9 @@ mod properties {
     #[derive(Debug, Clone)]
     struct Scenario {
         edges: BTreeSet<Edge>,
-        targets: BTreeSet<PackageId>,
+        targets: BTreeSet<PackageIndex>,
         /// The workspace members, which always include the source.
-        members: BTreeSet<PackageId>,
+        members: BTreeSet<PackageIndex>,
         kinds: BTreeSet<PathKind>,
         reach: Reach,
         /// The platform the source is built for: the host if it's a proc macro.
@@ -698,7 +698,7 @@ mod properties {
             on(SOURCE, self.platform)
         }
 
-        fn is_target(&self, package: PackageId) -> bool {
+        fn is_target(&self, package: PackageIndex) -> bool {
             self.targets.contains(&package)
         }
 
@@ -709,7 +709,7 @@ mod properties {
             )
         }
 
-        fn search(&self) -> BTreeMap<PackageId, Path> {
+        fn search(&self) -> BTreeMap<PackageIndex, Path> {
             search(
                 &self.steps(),
                 |package| self.is_target(package),
@@ -717,7 +717,7 @@ mod properties {
             )
         }
 
-        fn ways_in(&self) -> BTreeMap<PackageId, WaysIn> {
+        fn ways_in(&self) -> BTreeMap<PackageIndex, WaysIn> {
             ways_in(
                 &self.steps(),
                 |package| self.is_target(package),
@@ -817,8 +817,8 @@ mod properties {
                         .into_iter()
                         .filter_map(|(shape, from, to)| edge(shape, from, to, platform))
                         .collect(),
-                    targets: targets.into_iter().map(id).collect(),
-                    members: [SOURCE].into_iter().chain(members).map(id).collect(),
+                    targets: targets.into_iter().map(at).collect(),
+                    members: [SOURCE].into_iter().chain(members).map(at).collect(),
                     kinds: kinds.into_iter().collect(),
                     reach,
                     platform,
@@ -912,12 +912,12 @@ mod properties {
         ) {
             // Made a target, and normal paths searched for, rather than discarding scenarios
             // where they aren't, which would discard about half of them.
-            scenario.targets.insert(id(target));
+            scenario.targets.insert(at(target));
             scenario.kinds.insert(PathKind::Normal);
             let shortcut = normal(scenario.source(), on(target, scenario.platform));
             scenario.edges.insert(shortcut);
             prop_assert_eq!(
-                scenario.search().remove(&id(target)),
+                scenario.search().remove(&at(target)),
                 Some(path(PathKind::Normal, &[shortcut]))
             );
         }
@@ -926,9 +926,9 @@ mod properties {
         /// never lists ways in to a target it doesn't report, or reports a target with none.
         #[test]
         fn a_target_has_ways_in_exactly_when_it_is_reported(scenario in scenarios()) {
-            let reported: BTreeSet<PackageId> = scenario.search().into_keys().collect();
+            let reported: BTreeSet<PackageIndex> = scenario.search().into_keys().collect();
             let ways_in = scenario.ways_in();
-            let brought_in: BTreeSet<PackageId> = ways_in.keys().copied().collect();
+            let brought_in: BTreeSet<PackageIndex> = ways_in.keys().copied().collect();
             prop_assert_eq!(reported, brought_in);
             for (target, ways) in ways_in {
                 prop_assert!(!ways.is_empty(), "{target:?} has an empty set of ways in");

@@ -13,11 +13,11 @@ use crate::rule::Target;
 #[derive(Debug)]
 struct RuleScenario {
     scenario: Scenario,
-    excepted: Vec<PackageId>,
+    excepted: Vec<PackageIndex>,
 }
 
 impl RuleScenario {
-    fn target(&self, package: PackageId) -> Target {
+    fn target(&self, package: PackageIndex) -> Target {
         if let Some(index) = self.excepted.iter().position(|&p| p == package) {
             Target::Excepted(index)
         } else if self.scenario.targets.contains(&package) {
@@ -38,8 +38,8 @@ impl RuleScenario {
     }
 
     /// Works out the model's answer for the rule, with the exceptions in `excepted`.
-    fn model(&self, excepted: &[PackageId]) -> Model {
-        let forbidden = |package: PackageId| {
+    fn model(&self, excepted: &[PackageIndex]) -> Model {
+        let forbidden = |package: PackageIndex| {
             self.scenario.targets.contains(&package) && !excepted.contains(&package)
         };
         // A path violates the rule if it ends at a forbidden crate, its kind is checked by the
@@ -49,7 +49,7 @@ impl RuleScenario {
                 && self.scenario.kinds.contains(&kind_of(path))
                 && (self.scenario.reach == Reach::Transitive || path.len() == 1)
         };
-        let mut violations: BTreeMap<PackageId, Vec<Vec<Edge>>> = BTreeMap::new();
+        let mut violations: BTreeMap<PackageIndex, Vec<Vec<Edge>>> = BTreeMap::new();
         for path in all_paths(&self.scenario.edges, self.scenario.source()) {
             if violates(&path) {
                 violations.entry(end(&path)).or_default().push(path);
@@ -58,7 +58,7 @@ impl RuleScenario {
         // A way in is an edge on a violating path to the target, from a workspace member to the
         // target or to a crate outside the workspace, with the most serious kind of such edges.
         let is_member = |package| self.scenario.members.contains(&package);
-        let mut ways_in: BTreeMap<PackageId, WaysIn> = BTreeMap::new();
+        let mut ways_in: BTreeMap<PackageIndex, WaysIn> = BTreeMap::new();
         for (&target, paths) in &violations {
             let ways = ways_in.entry(target).or_default();
             for edge in paths.iter().flatten() {
@@ -79,13 +79,13 @@ impl RuleScenario {
     /// Finds each violation folded under another, by the definition on [`RuleSearch::folded`]: `T`
     /// is folded under `U` if `U` is another violation, and every violating path to `T` goes
     /// through `U`. Of several such `U`, it's the one which isn't folded itself.
-    fn folded(&self) -> BTreeMap<PackageId, PackageId> {
+    fn folded(&self) -> BTreeMap<PackageIndex, PackageIndex> {
         let violations = self.model(&self.excepted).violations;
         // The other violations on every violating path to each target.
-        let on_every_path: BTreeMap<PackageId, BTreeSet<PackageId>> = violations
+        let on_every_path: BTreeMap<PackageIndex, BTreeSet<PackageIndex>> = violations
             .iter()
             .map(|(&target, paths)| {
-                let through = |path: &Vec<Edge>| -> BTreeSet<PackageId> {
+                let through = |path: &Vec<Edge>| -> BTreeSet<PackageIndex> {
                     path[..path.len() - 1]
                         .iter()
                         .map(|edge| edge.to.package)
@@ -127,8 +127,8 @@ impl RuleScenario {
 /// The violations found by the model: every violating path to each target, and the ways in to
 /// each target.
 struct Model {
-    violations: BTreeMap<PackageId, Vec<Vec<Edge>>>,
-    ways_in: BTreeMap<PackageId, WaysIn>,
+    violations: BTreeMap<PackageIndex, Vec<Vec<Edge>>>,
+    ways_in: BTreeMap<PackageIndex, WaysIn>,
 }
 
 /// Ranks a path by how serious its kind is, most serious first, then its length: the order a report
@@ -154,7 +154,7 @@ fn kind_of(path: &[Edge]) -> PathKind {
     }
 }
 
-fn end(path: &[Edge]) -> PackageId {
+fn end(path: &[Edge]) -> PackageIndex {
     path[path.len() - 1].to.package
 }
 
@@ -197,7 +197,7 @@ fn all_paths(edges: &BTreeSet<Edge>, source: Node) -> Vec<Vec<Edge>> {
 
 impl RuleScenario {
     /// Finds the targets which are violations, according to the model.
-    fn violations(&self) -> BTreeSet<PackageId> {
+    fn violations(&self) -> BTreeSet<PackageIndex> {
         self.model(&self.excepted).violations.into_keys().collect()
     }
 
@@ -321,7 +321,7 @@ proptest! {
         package in 0..MAX_PACKAGES,
     ) {
         let more = rule.with_scenario(|scenario| {
-            scenario.targets.insert(id(package));
+            scenario.targets.insert(at(package));
         });
         prop_assert!(rule.violations().is_subset(&more.violations()));
     }

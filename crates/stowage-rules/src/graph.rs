@@ -18,7 +18,7 @@ impl Graph {
     /// Creates a graph of `packages` and `resolutions`.
     ///
     /// `packages` must be sorted by name, then version, which is the order of their
-    /// [`PackageId`]s. `resolutions` must have one resolution for each workspace member, and refer
+    /// [`PackageIndex`]s. `resolutions` must have one resolution for each workspace member, and refer
     /// only to packages in `packages`.
     pub(crate) fn new(packages: Vec<Package>, resolutions: Vec<Resolution>) -> Self {
         Self {
@@ -31,7 +31,7 @@ impl Graph {
         &self.packages
     }
 
-    pub(crate) fn package(&self, id: PackageId) -> &Package {
+    pub(crate) fn package(&self, id: PackageIndex) -> &Package {
         &self.packages[id.0]
     }
 
@@ -40,13 +40,13 @@ impl Graph {
     }
 }
 
-/// Identifies a package within one [`Graph`]. Ordered as the graph's packages are: by name, then
+/// The index of a package in one [`Graph`]'s packages, so ordered as they are: by name, then
 /// version.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) struct PackageId(usize);
+pub(crate) struct PackageIndex(usize);
 
-impl PackageId {
-    /// Returns the ID of the package at `index` in a graph's packages.
+impl PackageIndex {
+    /// Wraps `index`, a position in a graph's packages.
     pub(crate) fn from_index(index: usize) -> Self {
         Self(index)
     }
@@ -85,7 +85,7 @@ pub(crate) enum Platform {
 /// A package built for a [`Platform`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct Node {
-    pub(crate) package: PackageId,
+    pub(crate) package: PackageIndex,
     pub(crate) platform: Platform,
 }
 
@@ -114,7 +114,7 @@ pub(crate) struct Edge {
 /// transitive, each built for a platform, and the dependency edges between them.
 #[derive(Debug)]
 pub(crate) struct Resolution {
-    pub(crate) source: PackageId,
+    pub(crate) source: PackageIndex,
     /// The platform the source member is built for.
     pub(crate) platform: Platform,
     /// Every node in the resolution, with the named features enabled on it. Not built outside

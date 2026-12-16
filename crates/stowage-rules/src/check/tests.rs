@@ -6,19 +6,19 @@
 mod properties;
 
 use super::{Block, Path, Violation, WaysIn, blocks};
-use crate::graph::{Edge, EdgeKind, Graph, Node, Package, PackageId, Platform};
+use crate::graph::{Edge, EdgeKind, Graph, Node, Package, PackageIndex, Platform};
 use crate::rule::PathKind;
 
 /// Builds a violation of rule 0 by a direct dependency of `source` on `target`.
 fn violation(source: usize, target: usize) -> Violation {
     let node = |index| Node {
-        package: PackageId::from_index(index),
+        package: PackageIndex::from_index(index),
         platform: Platform::Target,
     };
     Violation {
         rule: 0,
-        source: PackageId::from_index(source),
-        target: PackageId::from_index(target),
+        source: PackageIndex::from_index(source),
+        target: PackageIndex::from_index(target),
         path: Path {
             edges: vec![Edge {
                 from: node(source),

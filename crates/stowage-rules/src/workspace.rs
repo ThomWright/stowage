@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
-use crate::graph::{Edge, EdgeKind, Graph, Node, Package, PackageId, Platform, Resolution};
+use crate::graph::{Edge, EdgeKind, Graph, Node, Package, PackageIndex, Platform, Resolution};
 use guppy::graph::cargo::{BuildPlatform, CargoOptions, CargoResolverVersion, CargoSet};
 use guppy::graph::feature::{FeatureEdge, FeatureId, FeatureLabel, FeatureSet, StandardFeatures};
 use guppy::graph::{
@@ -59,8 +59,8 @@ pub(crate) struct Features {
     guppy: PackageGraph,
     /// The guppy ID of each package, in the order of the [`Graph`]'s packages.
     guppy_ids: Vec<guppy::PackageId>,
-    /// The package with each guppy ID.
-    ids: HashMap<guppy::PackageId, PackageId>,
+    /// The index of the package with each guppy ID.
+    indexes: HashMap<guppy::PackageId, PackageIndex>,
 }
 
 /// The features turning on an optional dependency in a member's resolution: a chain of features,
@@ -77,7 +77,7 @@ pub(crate) struct FeatureChain {
     ///
     /// Features turning on an optional dependency, such as `dep:serde`, are left out: each is
     /// followed by the dependency it turns on, as the next package or as the optional dependency.
-    pub(crate) packages: Vec<(PackageId, Vec<String>)>,
+    pub(crate) packages: Vec<(PackageIndex, Vec<String>)>,
 }
 
 /// A feature of a package built for a platform.
@@ -132,15 +132,15 @@ impl Workspace {
             .iter()
             .map(|package| package.id().clone())
             .collect();
-        let ids: HashMap<guppy::PackageId, PackageId> = guppy_ids
+        let indexes: HashMap<guppy::PackageId, PackageIndex> = guppy_ids
             .iter()
             .enumerate()
-            .map(|(index, id)| (id.clone(), PackageId::from_index(index)))
+            .map(|(index, id)| (id.clone(), PackageIndex::from_index(index)))
             .collect();
         let packages = metadata.iter().map(package).collect();
 
         let members: Vec<PackageMetadata<'_>> = graph.workspace().iter().collect();
-        let resolutions = resolve_all(&graph, &members, &ids, &cargo_options())?;
+        let resolutions = resolve_all(&graph, &members, &indexes, &cargo_options())?;
 
         Ok(Self {
             root: graph.workspace().root().as_std_path().to_owned(),
@@ -148,7 +148,7 @@ impl Workspace {
             features: Features {
                 guppy: graph,
                 guppy_ids,
-                ids,
+                indexes,
             },
         })
     }
@@ -190,7 +190,7 @@ impl Features {
     ///
     /// Features are resolved again for each call, rather than kept from loading, because keeping
     /// every member's features makes loading a big workspace much slower.
-    pub(crate) fn member_features(&self, member: PackageId) -> Option<MemberFeatures<'_>> {
+    pub(crate) fn member_features(&self, member: PackageIndex) -> Option<MemberFeatures<'_>> {
         let member = &self.guppy_ids[member.index()];
         let metadata = self.guppy.metadata(member).ok()?;
         let cargo_set = CargoSet::new(
@@ -265,9 +265,9 @@ impl MemberFeatures<'_> {
             features.push(later.0);
             node = later;
         }
-        let mut packages: Vec<(PackageId, Vec<String>)> = Vec::new();
+        let mut packages: Vec<(PackageIndex, Vec<String>)> = Vec::new();
         for feature in features {
-            let package = self.features.ids[feature.package_id()];
+            let package = self.features.indexes[feature.package_id()];
             if packages.last().is_none_or(|(last, _)| *last != package) {
                 packages.push((package, Vec::new()));
             }
@@ -320,7 +320,7 @@ fn cargo_options() -> CargoOptions<'static> {
 fn resolve_all(
     graph: &PackageGraph,
     members: &[PackageMetadata<'_>],
-    ids: &HashMap<guppy::PackageId, PackageId>,
+    indexes: &HashMap<guppy::PackageId, PackageIndex>,
     options: &CargoOptions<'_>,
 ) -> Result<Vec<Resolution>, guppy::Error> {
     // Each member's resolution is independent of the others, so they're shared out between
@@ -336,7 +336,7 @@ fn resolve_all(
             let Some(member) = members.get(index) else {
                 return resolved;
             };
-            resolved.push((index, resolve(graph, member, ids, options)));
+            resolved.push((index, resolve(graph, member, indexes, options)));
         }
     };
     let mut resolved = thread::scope(|scope| {
@@ -360,14 +360,14 @@ fn resolve_all(
 fn resolve(
     graph: &PackageGraph,
     member: &PackageMetadata<'_>,
-    ids: &HashMap<guppy::PackageId, PackageId>,
+    indexes: &HashMap<guppy::PackageId, PackageIndex>,
     options: &CargoOptions<'_>,
 ) -> Result<Resolution, guppy::Error> {
     let initials = member.to_feature_set(StandardFeatures::All);
     let cargo_set = CargoSet::new(initials, graph.feature_graph().resolve_none(), options)?;
-    // Every package returned by guppy is one of `graph.packages()`, so it's always in `ids`.
+    // Every package returned by guppy is one of `graph.packages()`, so it's always in `indexes`.
     let node = |package: &PackageMetadata<'_>, platform| Node {
-        package: ids[package.id()],
+        package: indexes[package.id()],
         platform,
     };
 
@@ -402,7 +402,7 @@ fn resolve(
     }
 
     Ok(Resolution {
-        source: ids[member.id()],
+        source: indexes[member.id()],
         platform: member_platform(member),
         #[cfg(test)]
         features: features(&cargo_set, node),
