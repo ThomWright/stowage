@@ -3,7 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use std::error::Error as _;
+use std::error::Error;
 use std::fmt;
 use std::io::{self, Write as _};
 use std::sync::OnceLock;
@@ -39,7 +39,10 @@ use crate::{Config, Graph, LoadConfigError, LoadError, Report};
 #[track_caller]
 pub fn assert_workspace() {
     static GRAPH: OnceLock<Result<Graph, LoadError>> = OnceLock::new();
-    let graph = GRAPH.get_or_init(Graph::load_current_dir);
+    let graph = match GRAPH.get_or_init(Graph::load_current_dir) {
+        Ok(graph) => graph,
+        Err(error) => panic!("{}", WithCauses(error)),
+    };
     match check_workspace(graph) {
         Ok(report) => {
             if !report.warnings().is_empty() {
@@ -58,9 +61,7 @@ pub fn assert_workspace() {
 
 /// Why a workspace failed its check.
 #[derive(Debug)]
-enum Failure<'a> {
-    /// The workspace's graph couldn't be loaded.
-    Load(&'a LoadError),
+enum Failure {
     /// The workspace's config couldn't be loaded.
     Config(LoadConfigError),
     /// At least one rule is broken, or an exception matches no violation.
@@ -70,8 +71,7 @@ enum Failure<'a> {
 /// Checks the rules in the `stowage.toml` of `graph`'s workspace, as described on
 /// [`assert_workspace`]. A report which [passed](Report::passed), but may still have warnings, is
 /// a pass.
-fn check_workspace(graph: &Result<Graph, LoadError>) -> Result<Report, Failure<'_>> {
-    let graph = graph.as_ref().map_err(Failure::Load)?;
+fn check_workspace(graph: &Graph) -> Result<Report, Failure> {
     let config = Config::load(graph).map_err(Failure::Config)?;
     let report = config.check(graph);
     if report.passed() {
@@ -81,21 +81,27 @@ fn check_workspace(graph: &Result<Graph, LoadError>) -> Result<Report, Failure<'
     }
 }
 
-impl fmt::Display for Failure<'_> {
+impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Load(error) => {
-                // Each cause in turn, ending with cargo's own error, which says what to fix.
-                write!(f, "{error}")?;
-                let mut cause = error.source();
-                while let Some(error) = cause {
-                    write!(f, ": {error}")?;
-                    cause = error.source();
-                }
-                Ok(())
-            }
             Self::Config(error) => write!(f, "{error}"),
             Self::Report(report) => write!(f, "{report}"),
         }
+    }
+}
+
+/// An error followed by each of its causes in turn. For a [`LoadError`], the last is cargo's own
+/// error, which says what to fix.
+struct WithCauses<'a>(&'a dyn Error);
+
+impl fmt::Display for WithCauses<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)?;
+        let mut cause = self.0.source();
+        while let Some(error) = cause {
+            write!(f, ": {error}")?;
+            cause = error.source();
+        }
+        Ok(())
     }
 }

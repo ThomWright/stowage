@@ -3,13 +3,13 @@
 use std::error::Error as _;
 use std::path::PathBuf;
 
-use super::{Failure, check_workspace};
+use super::{Failure, WithCauses, check_workspace};
 use crate::graph::fixtures::{fixture, fixture_manifest};
 use crate::{ConfigWarning, Graph, LoadConfigError};
 
 #[test]
 fn a_workspace_that_follows_its_rules_passes() {
-    let graph = Ok(fixture("orders"));
+    let graph = fixture("orders");
 
     let report = check_workspace(&graph).expect("the workspace should pass");
 
@@ -19,7 +19,7 @@ fn a_workspace_that_follows_its_rules_passes() {
 
 #[test]
 fn warnings_alone_dont_fail_the_check() {
-    let graph = Ok(fixture("kinds"));
+    let graph = fixture("kinds");
 
     let report = check_workspace(&graph).expect("the workspace should pass");
 
@@ -28,7 +28,7 @@ fn warnings_alone_dont_fail_the_check() {
 
 #[test]
 fn a_broken_rule_fails_the_check_with_the_report() {
-    let graph = Ok(fixture("orders-broken"));
+    let graph = fixture("orders-broken");
 
     let failure = check_workspace(&graph).expect_err("the workspace should fail");
 
@@ -45,7 +45,7 @@ fn a_broken_rule_fails_the_check_with_the_report() {
 
 #[test]
 fn an_unused_exception_fails_the_check() {
-    let graph = Ok(fixture("versions"));
+    let graph = fixture("versions");
 
     let failure = check_workspace(&graph).expect_err("the workspace should fail");
 
@@ -65,7 +65,7 @@ fn an_unused_exception_fails_the_check() {
 fn a_config_and_its_known_violations_are_found_in_dot_config() {
     // Both of the workspace's violations are known, in the `stowage-violations.toml` next to its
     // `.config/stowage.toml`.
-    let graph = Ok(fixture("dev-cycle"));
+    let graph = fixture("dev-cycle");
 
     let report = check_workspace(&graph).expect("the workspace should pass");
 
@@ -75,14 +75,14 @@ fn a_config_and_its_known_violations_are_found_in_dot_config() {
 
 #[test]
 fn a_missing_config_fails_the_check() {
-    let graph = Ok(fixture("features"));
+    let graph = fixture("features");
 
     let failure = check_workspace(&graph).expect_err("the workspace should fail");
 
     let Failure::Config(LoadConfigError::Missing { root }) = failure else {
         panic!("expected a missing config, got {failure:?}");
     };
-    assert_eq!(root, graph.as_ref().unwrap().workspace_root());
+    assert_eq!(root, graph.workspace_root());
     // The message, with a root which reads the same on every platform.
     let failure = Failure::Config(LoadConfigError::Missing {
         root: PathBuf::from("/workspace"),
@@ -92,21 +92,14 @@ fn a_missing_config_fails_the_check() {
 
 #[test]
 fn an_invalid_config_fails_the_check_with_every_error() {
-    let graph = Ok(fixture("bin-only"));
+    let graph = fixture("bin-only");
 
     let failure = check_workspace(&graph).expect_err("the workspace should fail");
 
     let Failure::Config(LoadConfigError::Invalid { path, errors }) = failure else {
         panic!("expected an invalid config, got {failure:?}");
     };
-    assert_eq!(
-        path,
-        graph
-            .as_ref()
-            .unwrap()
-            .workspace_root()
-            .join("stowage.toml")
-    );
+    assert_eq!(path, graph.workspace_root().join("stowage.toml"));
     // The message, with a path which reads the same on every platform.
     let failure = Failure::Config(LoadConfigError::Invalid {
         path: PathBuf::from("/workspace/stowage.toml"),
@@ -123,18 +116,14 @@ fn an_invalid_config_fails_the_check_with_every_error() {
 #[test]
 fn a_workspace_that_cant_be_loaded_fails_the_check_with_cargos_error() {
     let missing = fixture_manifest("missing");
-    let graph = Graph::load_from(&missing);
+    let error = Graph::load_from(&missing).expect_err("the workspace shouldn't load");
 
-    let failure = check_workspace(&graph).expect_err("the workspace should fail");
+    let message = WithCauses(&error).to_string();
 
-    let Failure::Load(error) = &failure else {
-        panic!("expected a load failure, got {failure:?}");
-    };
     let cause = error
         .source()
         .expect("the load error has a source")
         .to_string();
-    let message = failure.to_string();
     assert!(
         message.starts_with("failed to load the workspace's dependency graph: "),
         "the message should say what failed: {message}"
