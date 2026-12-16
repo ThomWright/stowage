@@ -322,7 +322,7 @@ fn rule_schema_errors_point_at_the_problem() {
       |
     5 |         to = ["serde", { group = "sql" }]
       |                        ^^^^^^^^^^^^^^^^^
-    a list here takes crate names only; to refer to several named groups, write `{ group = [...] }`
+    a list here takes package names only; to refer to several named groups, write `{ group = [...] }`
     "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
@@ -335,7 +335,7 @@ fn rule_schema_errors_point_at_the_problem() {
       |
     5 |         to = ["serde", 5]
       |                        ^
-    invalid type: integer `5`, expected a crate name
+    invalid type: integer `5`, expected a package name
     "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
@@ -348,7 +348,7 @@ fn rule_schema_errors_point_at_the_problem() {
       |
     5 |         to = 5
       |              ^
-    invalid type: integer `5`, expected a crate name, a list of them, or a table
+    invalid type: integer `5`, expected a package name, a list of them, or a table
     ");
 }
 
@@ -469,7 +469,7 @@ fn group_schema_errors_point_at_the_problem() {
       |
     2 |         a = { workspace = true, except = ["api", { group = "tests" }] }
       |                                                  ^^^^^^^^^^^^^^^^^^^
-    a list here takes crate names only; to refer to several named groups, write `{ group = [...] }`
+    a list here takes package names only; to refer to several named groups, write `{ group = [...] }`
     "#);
 }
 
@@ -1694,7 +1694,7 @@ fn messages_name_the_group_or_rule_and_the_problem() {
     group `chain` refers to unknown group `absent`
     group `d`: name pattern `x y` contains ` `; patterns may only contain letters, digits, `-`, `_`, `*` and `?`
     group `e`: name pattern is empty
-    group `f`: the list of crate names is empty, so it would match nothing
+    group `f`: the list of package names is empty, so it would match nothing
     group `g` has no `name`, `group`, `workspace` or `bin`, so it would match every package; for every workspace member, write `{ workspace = true }`
     group name `g h` may only contain letters, digits, `-` and `_`
     group `h`: `except` is an empty list, so it leaves nothing out; remove it
@@ -1705,10 +1705,10 @@ fn messages_name_the_group_or_rule_and_the_problem() {
     group `leave-out-outsiders`: `except` group `outsiders` leaves out no workspace member in the group; is it the right group?
     group `loop` refers to itself
     group `mixed`: group `outsiders` holds no workspace member in the group; is it the right group?
-    group `negated`: name pattern `!api` starts with `!`, but a `!` prefix doesn't negate; to leave crates out of a group, use `except`
+    group `negated`: name pattern `!api` starts with `!`, but a `!` prefix doesn't negate; to leave packages out of a group, use `except`
     groups `p` and `q` refer to each other
     groups `r1`, `r2` and `r3` refer to each other
-    group `renamed` matches no workspace member; was a crate renamed?
+    group `renamed` matches no workspace member; was a package renamed?
     group `typo`: name pattern `sahred` matches no workspace member in the group; is it misspelt?
     rule name `no sql` may only contain letters, digits, `-` and `_`
     `from` of rule `no sql`: the list of groups is empty, so it would match nothing
@@ -1717,9 +1717,9 @@ fn messages_name_the_group_or_rule_and_the_problem() {
     rule `no sql` has an empty `reason`; say why the dependency is forbidden
     rule name `no sql` may only contain letters, digits, `-` and `_`
     rule name `no sql` is used by more than one rule
-    `from` of rule `inline` matches no workspace member; was a crate renamed?
+    `from` of rule `inline` matches no workspace member; was a package renamed?
     `to` of rule `inline`: name pattern `sqlx core` contains ` `; patterns may only contain letters, digits, `-`, `_`, `*` and `?`
-    `to` of rule `inline`: name pattern `!serde` starts with `!`, but a `!` prefix doesn't negate; to leave crates out of a group, use `except`
+    `to` of rule `inline`: name pattern `!serde` starts with `!`, but a `!` prefix doesn't negate; to leave packages out of a group, use `except`
     ");
 
     let unused = r#"

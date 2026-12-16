@@ -44,7 +44,7 @@ pub enum ConfigError {
     /// A name pattern starts with `!`, as other tools write negation. Stowage leaves packages out
     /// of a group with `except`.
     #[error(
-        "{group}: name pattern `{pattern}` starts with `!`, but a `!` prefix doesn't negate; to leave crates out of a group, use `except`"
+        "{group}: name pattern `{pattern}` starts with `!`, but a `!` prefix doesn't negate; to leave packages out of a group, use `except`"
     )]
     PrefixNegation {
         /// The group the pattern is in.
@@ -62,7 +62,7 @@ pub enum ConfigError {
 
     /// A group's `name`, or a rule's list of package names, is an empty list, so the group would
     /// match nothing.
-    #[error("{group}: the list of crate names is empty, so it would match nothing")]
+    #[error("{group}: the list of package names is empty, so it would match nothing")]
     EmptyNameList {
         /// The group.
         group: GroupId,
@@ -96,7 +96,7 @@ pub enum ConfigError {
     },
 
     /// A group with `workspace = true`, or a rule's `from`, matches no workspace member.
-    #[error("{group} matches no workspace member; was a crate renamed?")]
+    #[error("{group} matches no workspace member; was a package renamed?")]
     GroupMatchesNoMembers {
         /// The group.
         group: GroupId,

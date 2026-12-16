@@ -115,7 +115,7 @@ impl<'de> Visitor<'de> for SelectorVisitor {
     type Value = SelectorDef;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("a crate name, a list of them, or a table")
+        formatter.write_str("a package name, a list of them, or a table")
     }
 
     fn visit_str<E: Error>(self, name: &str) -> Result<SelectorDef, E> {
@@ -126,9 +126,9 @@ impl<'de> Visitor<'de> for SelectorVisitor {
         let names = de::strings(
             SeqAccessDeserializer::new(seq),
             Expected {
-                item: "a crate name",
-                value: "a crate name or a list of them",
-                table: "a list here takes crate names only; to refer to several named groups, write `{ group = [...] }`",
+                item: "a package name",
+                value: "a package name or a list of them",
+                table: "a list here takes package names only; to refer to several named groups, write `{ group = [...] }`",
             },
         )?;
         Ok(SelectorDef::Names(names))
