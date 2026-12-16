@@ -8,8 +8,9 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::diagnostic::ConfigWarning;
-use crate::graph::{Edge, EdgeKind, FeatureChain, MemberFeatures, PackageId, Workspace};
+use crate::graph::{Edge, EdgeKind, Graph, PackageId};
 use crate::rule::{ExceptionLocation, PathKind, Rule};
+use crate::workspace::{FeatureChain, Features, MemberFeatures};
 use report::{blocks, example};
 use search::{path_kind, search_rule};
 
@@ -258,7 +259,12 @@ impl Hop {
 }
 
 /// Checks every rule, as described on [`crate::Config::check`].
-pub(crate) fn check(rules: &[Rule], warnings: &[ConfigWarning], graph: &Workspace) -> Report {
+pub(crate) fn check(
+    rules: &[Rule],
+    warnings: &[ConfigWarning],
+    graph: &Graph,
+    features: &Features,
+) -> Report {
     let mut found = Vec::new();
     let mut unused_exceptions = Vec::new();
     for rule in rules {
@@ -283,7 +289,7 @@ pub(crate) fn check(rules: &[Rule], warnings: &[ConfigWarning], graph: &Workspac
     let (mut violations, paths): (Vec<Violation>, Vec<(PackageId, Vec<Edge>)>) =
         found.into_iter().unzip();
     fold_only_whole_blocks(&mut violations);
-    add_optional_hops(&mut violations, &paths, graph);
+    add_optional_hops(&mut violations, &paths, graph, features);
     Report {
         violations,
         unused_exceptions,
@@ -345,20 +351,21 @@ fn fold_only_whole_blocks(violations: &mut [Violation]) {
 fn add_optional_hops(
     violations: &mut [Violation],
     paths: &[(PackageId, Vec<Edge>)],
-    graph: &Workspace,
+    graph: &Graph,
+    features: &Features,
 ) {
-    let mut features: BTreeMap<PackageId, Option<MemberFeatures<'_>>> = BTreeMap::new();
+    let mut member_features: BTreeMap<PackageId, Option<MemberFeatures<'_>>> = BTreeMap::new();
     for block in blocks(violations) {
         let Some(index) = example(violations, &block) else {
             continue;
         };
         let (source, edges) = &paths[index];
-        if !edges.iter().any(|edge| graph.is_optional(*edge)) {
+        if !edges.iter().any(|edge| features.is_optional(*edge)) {
             continue;
         }
-        let Some(features) = features
+        let Some(member_features) = member_features
             .entry(*source)
-            .or_insert_with(|| graph.member_features(*source))
+            .or_insert_with(|| features.member_features(*source))
         else {
             continue;
         };
@@ -368,7 +375,7 @@ fn add_optional_hops(
             .filter_map(|(index, edge)| {
                 Some(OptionalHop {
                     index,
-                    chain: chain_hops(graph, features.chain(*edge)?),
+                    chain: chain_hops(graph, member_features.chain(*edge)?),
                 })
             })
             .collect();
@@ -386,7 +393,7 @@ struct RuleResult {
 }
 
 /// Checks a rule from each of its source members.
-fn check_rule(rule: &Rule, graph: &Workspace) -> RuleResult {
+fn check_rule(rule: &Rule, graph: &Graph) -> RuleResult {
     let mut resolutions: Vec<_> = graph
         .resolutions()
         .iter()
@@ -455,7 +462,7 @@ fn check_rule(rule: &Rule, graph: &Workspace) -> RuleResult {
 }
 
 /// The hop to `package`.
-fn hop(graph: &Workspace, package: PackageId) -> Hop {
+fn hop(graph: &Graph, package: PackageId) -> Hop {
     let package = graph.package(package);
     Hop {
         name: package.name.clone(),
@@ -464,7 +471,7 @@ fn hop(graph: &Workspace, package: PackageId) -> Hop {
 }
 
 /// The crates and features of `chain`.
-fn chain_hops(graph: &Workspace, chain: FeatureChain) -> Vec<(Hop, Vec<String>)> {
+fn chain_hops(graph: &Graph, chain: FeatureChain) -> Vec<(Hop, Vec<String>)> {
     chain
         .packages
         .into_iter()
@@ -473,7 +480,7 @@ fn chain_hops(graph: &Workspace, chain: FeatureChain) -> Vec<(Hop, Vec<String>)>
 }
 
 /// The crate names shared by more than one package in `graph`.
-fn ambiguous_names(graph: &Workspace) -> BTreeSet<String> {
+fn ambiguous_names(graph: &Graph) -> BTreeSet<String> {
     let mut seen = BTreeSet::new();
     graph
         .packages()

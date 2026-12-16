@@ -8,9 +8,10 @@ use serde::Deserialize;
 
 use crate::check::{self, Report};
 use crate::diagnostic::{ConfigError, ConfigErrors, ConfigWarning, SchemaError};
-use crate::graph::{Package, Workspace};
+use crate::graph::Package;
 use crate::group::{GroupDef, Groups};
 use crate::rule::{KNOWN_VIOLATIONS_FILE, KnownViolationDef, Rule, RuleDef};
+use crate::workspace::Workspace;
 
 /// The groups and rules of a config, validated against a workspace.
 #[derive(Debug)]
@@ -161,7 +162,9 @@ impl Config {
                 });
                 continue;
             };
-            if let Err(mut entry_errors) = rule.add_known_violation(def, workspace.packages()) {
+            if let Err(mut entry_errors) =
+                rule.add_known_violation(def, workspace.graph().packages())
+            {
                 errors.append(&mut entry_errors);
             }
         }
@@ -184,6 +187,7 @@ impl Config {
             .map_err(|error| ConfigErrors(vec![ConfigError::Schema(SchemaError(error))]))?;
 
         let members: Vec<&Package> = workspace
+            .graph()
             .packages()
             .iter()
             .filter(|package| package.workspace_member)
@@ -201,7 +205,7 @@ impl Config {
                 def,
                 &groups,
                 &members,
-                workspace.packages(),
+                workspace.graph().packages(),
                 &mut seen,
                 &mut errors,
             ));
@@ -225,7 +229,12 @@ impl Config {
     /// Each rule is checked from each of its source crates in turn, with all of the source's own
     /// features on, as described on [`Workspace`].
     pub fn check(&self, workspace: &Workspace) -> Report {
-        check::check(&self.rules, &self.warnings, workspace)
+        check::check(
+            &self.rules,
+            &self.warnings,
+            workspace.graph(),
+            workspace.features(),
+        )
     }
 }
 

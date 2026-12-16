@@ -2,9 +2,9 @@ use std::collections::BTreeSet;
 use std::process::Command;
 
 use super::fixtures::{fixture, fixture_manifest};
-use super::{EdgeKind, Platform, Resolution, Workspace};
+use crate::graph::{EdgeKind, Graph, Platform, Resolution};
 
-fn resolution<'a>(graph: &'a Workspace, source: &str) -> &'a Resolution {
+fn resolution<'a>(graph: &'a Graph, source: &str) -> &'a Resolution {
     graph
         .resolutions()
         .iter()
@@ -20,7 +20,7 @@ fn platform(platform: Platform) -> &'static str {
 }
 
 /// The source's resolved edges, as `from@platform -> to@platform (kind)`.
-fn edges(graph: &Workspace, source: &str) -> BTreeSet<String> {
+fn edges(graph: &Graph, source: &str) -> BTreeSet<String> {
     resolution(graph, source)
         .edges
         .iter()
@@ -42,7 +42,7 @@ fn edges(graph: &Workspace, source: &str) -> BTreeSet<String> {
 }
 
 /// The source's resolved packages, as `name@platform [features]`.
-fn features(graph: &Workspace, source: &str) -> BTreeSet<String> {
+fn features(graph: &Graph, source: &str) -> BTreeSet<String> {
     resolution(graph, source)
         .features
         .iter()
@@ -64,12 +64,13 @@ fn set(items: &[&str]) -> BTreeSet<String> {
 
 #[test]
 fn source_gets_all_its_own_features_and_only_requested_features_of_dependencies() {
-    let graph = fixture("features");
+    let workspace = fixture("features");
+    let graph = workspace.graph();
 
     // `api` turns on `shared/sqlx`, but that feature is off for `domain`. `domain`'s own optional
     // `serde` dependency is included, because all of the source's own features are on.
     assert_eq!(
-        features(&graph, "domain"),
+        features(graph, "domain"),
         set(&[
             "domain@target [serde]",
             "dual@host [sqlx]",
@@ -82,7 +83,7 @@ fn source_gets_all_its_own_features_and_only_requested_features_of_dependencies(
 
     // When `domain` is a dependency rather than the source, its optional `serde` stays off.
     assert_eq!(
-        features(&graph, "api"),
+        features(graph, "api"),
         set(&[
             "api@target []",
             "domain@target []",
@@ -97,12 +98,13 @@ fn source_gets_all_its_own_features_and_only_requested_features_of_dependencies(
 
 #[test]
 fn host_and_target_are_resolved_separately() {
-    let graph = fixture("features");
+    let workspace = fixture("features");
+    let graph = workspace.graph();
 
     // `dual` is a normal dependency without features and a build dependency with `sqlx`, so
     // `sqlx-core` is only reachable on the host.
     assert_eq!(
-        edges(&graph, "domain"),
+        edges(graph, "domain"),
         set(&[
             "domain@target -> dual@host (build)",
             "domain@target -> dual@target (normal)",
@@ -115,13 +117,14 @@ fn host_and_target_are_resolved_separately() {
 
 #[test]
 fn each_dependency_kind_resolves_to_the_expected_edges() {
-    let graph = fixture("kinds");
+    let workspace = fixture("kinds");
+    let graph = workspace.graph();
 
     // `helper`'s own dev-dependency is never built for `app`, so it's absent. A proc macro only
     // runs while `app` is built, so the edge into `pm` is a build edge, but `devpm` is only a
     // dev-dependency, so the edge into it stays a dev edge.
     assert_eq!(
-        edges(&graph, "app"),
+        edges(graph, "app"),
         set(&[
             "app@target -> bdep@host (build)",
             "app@target -> devdep@target (dev)",
@@ -137,11 +140,12 @@ fn each_dependency_kind_resolves_to_the_expected_edges() {
 
 #[test]
 fn a_proc_macro_member_is_built_for_the_host_with_its_declared_kinds() {
-    let graph = fixture("kinds");
+    let workspace = fixture("kinds");
+    let graph = workspace.graph();
 
     // From `macros` itself, its dependencies keep the kinds they're declared with.
     assert_eq!(
-        edges(&graph, "macros"),
+        edges(graph, "macros"),
         set(&[
             "inner@host -> tls-impl@host (normal)",
             "macros@host -> bdep@host (build)",
@@ -157,10 +161,11 @@ fn a_proc_macro_member_is_built_for_the_host_with_its_declared_kinds() {
 
 #[test]
 fn dependencies_on_bin_only_crates_are_ignored() {
-    let graph = fixture("bin-only");
+    let workspace = fixture("bin-only");
+    let graph = workspace.graph();
 
     // Cargo ignores a dependency on a crate with no lib target, with a warning.
-    assert_eq!(edges(&graph, "harness"), set(&[]));
+    assert_eq!(edges(graph, "harness"), set(&[]));
 }
 
 /// What a package in the graph says about itself, other than its name.
@@ -171,7 +176,7 @@ struct Description<'a> {
     has_bin: bool,
 }
 
-fn describe<'a>(graph: &'a Workspace, name: &str) -> Description<'a> {
+fn describe<'a>(graph: &'a Graph, name: &str) -> Description<'a> {
     let p = graph
         .packages()
         .iter()
@@ -190,7 +195,7 @@ fn packages_describe_membership_and_targets() {
     let bin_only = fixture("bin-only");
 
     assert_eq!(
-        describe(&kinds, "app"),
+        describe(kinds.graph(), "app"),
         Description {
             version: "0.1.0",
             workspace_member: true,
@@ -198,7 +203,7 @@ fn packages_describe_membership_and_targets() {
         }
     );
     assert_eq!(
-        describe(&kinds, "pm"),
+        describe(kinds.graph(), "pm"),
         Description {
             version: "0.1.0",
             workspace_member: false,
@@ -206,7 +211,7 @@ fn packages_describe_membership_and_targets() {
         }
     );
     assert_eq!(
-        describe(&bin_only, "tool"),
+        describe(bin_only.graph(), "tool"),
         Description {
             version: "0.1.0",
             workspace_member: true,
@@ -216,7 +221,7 @@ fn packages_describe_membership_and_targets() {
 }
 
 /// The (package, version, features) triples reported by `cargo tree` for `member`, using the
-/// same settings as [`Workspace`].
+/// same settings as [`Workspace`](super::Workspace).
 fn cargo_tree(fixture_name: &str, member: &str) -> BTreeSet<String> {
     let output = Command::new(env!("CARGO"))
         .args([
@@ -270,7 +275,8 @@ const FIXTURES: [&str; 7] = [
 #[test]
 fn resolution_matches_cargo_tree() {
     for fixture_name in FIXTURES {
-        let graph = fixture(fixture_name);
+        let workspace = fixture(fixture_name);
+        let graph = workspace.graph();
         for resolution in graph.resolutions() {
             let member = &graph.package(resolution.source).name;
             let ours: BTreeSet<String> = resolution
@@ -299,13 +305,15 @@ fn resolution_matches_cargo_tree() {
 #[test]
 fn every_optional_dependency_is_turned_on_by_a_chain_of_features() {
     for fixture_name in FIXTURES {
-        let graph = fixture(fixture_name);
+        let workspace = fixture(fixture_name);
+        let graph = workspace.graph();
         for resolution in graph.resolutions() {
-            let features = graph
+            let features = workspace
+                .features()
                 .member_features(resolution.source)
                 .expect("features resolve");
             for &edge in &resolution.edges {
-                if graph.is_optional(edge) {
+                if workspace.features().is_optional(edge) {
                     assert!(
                         features.chain(edge).is_some(),
                         "{fixture_name}: {} → {}",

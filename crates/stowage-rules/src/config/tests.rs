@@ -8,8 +8,8 @@ use std::sync::LazyLock;
 
 use super::{Config, LoadConfigError, choose_config, config_candidates};
 use crate::diagnostic::ConfigError;
-use crate::graph::Workspace;
-use crate::graph::fixtures::fixture;
+use crate::workspace::Workspace;
+use crate::workspace::fixtures::fixture;
 use crate::{ExceptionLocation, UnusedException};
 
 static ORDERS: LazyLock<Workspace> = LazyLock::new(|| fixture("orders"));

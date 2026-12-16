@@ -4,7 +4,7 @@ use std::error::Error as _;
 use std::path::PathBuf;
 
 use super::{Failure, WithCauses, check_workspace};
-use crate::graph::fixtures::{fixture, fixture_manifest};
+use crate::workspace::fixtures::{fixture, fixture_manifest};
 use crate::{ConfigWarning, LoadConfigError, Workspace};
 
 #[test]
