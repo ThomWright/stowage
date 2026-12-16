@@ -6,6 +6,8 @@ Projects split up into a workspace often have rules about which crates may depen
 
 Stowage is in early development and not yet published.
 
+The [glossary](https://github.com/ThomWright/stowage/blob/main/GLOSSARY.md) defines the terms used here, and marks those which share a name with a Cargo term but mean something else.
+
 ## Getting started
 
 Add Stowage as a dev-dependency of any crate in the workspace:

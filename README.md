@@ -13,6 +13,8 @@ Stowage is in early development and not yet published.
 
 Stowage checks its own dependencies too, with the rules in [`stowage.toml`](stowage.toml).
 
+[`GLOSSARY.md`](GLOSSARY.md) defines the terms Stowage uses, and marks those which share a name with a Cargo term but mean something else.
+
 ## Development
 
 Run the tests as CI does:
