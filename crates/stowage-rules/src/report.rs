@@ -3,13 +3,13 @@
 #[cfg(test)]
 mod tests;
 
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use crate::check::{Block, FeatureChains, Outcome};
 use crate::diagnostic::ConfigWarning;
-use crate::graph::EdgeKind;
-use crate::rule::{ExceptionLocation, KNOWN_VIOLATIONS_FILE, PathKind};
+use crate::graph::{EdgeKind, Graph, PackageId};
+use crate::rule::{ExceptionLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 
 /// The result of checking a config against a workspace.
 ///
@@ -72,55 +72,57 @@ use crate::rule::{ExceptionLocation, KNOWN_VIOLATIONS_FILE, PathKind};
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
-    pub(crate) violations: Vec<Violation>,
-    pub(crate) unused_exceptions: Vec<UnusedException>,
-    pub(crate) warnings: Vec<ConfigWarning>,
+    violations: Vec<Violation>,
+    unused_exceptions: Vec<UnusedException>,
+    warnings: Vec<ConfigWarning>,
     /// Crate names shared by more than one package in the graph, so the report shows their
     /// versions to tell them apart.
-    pub(crate) ambiguous_names: BTreeSet<String>,
+    ambiguous_names: BTreeSet<String>,
+    /// The blocks of `violations`, as described on [`Outcome::blocks`].
+    blocks: Vec<Block>,
 }
 
 /// A dependency forbidden by a rule: a source crate depending on a target crate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Violation {
-    pub(crate) rule: String,
-    pub(crate) reason: String,
-    pub(crate) source: String,
-    pub(crate) source_version: String,
-    pub(crate) target: String,
-    pub(crate) target_version: String,
-    pub(crate) target_groups: Vec<String>,
-    pub(crate) kind: PathKind,
-    pub(crate) path: Vec<Hop>,
+    rule: String,
+    reason: String,
+    source: String,
+    source_version: String,
+    target: String,
+    target_version: String,
+    target_groups: Vec<String>,
+    kind: PathKind,
+    path: Vec<Hop>,
     /// The index in `path` of the first hop by an edge of the path's kind, which is where the path
     /// becomes that kind. `None` for a normal path.
-    pub(crate) kind_hop: Option<usize>,
+    kind_hop: Option<usize>,
     /// The hops of `path` to optional dependencies, with the features turning each on. Only found
     /// for a violation shown as its block's example, and empty for the others.
-    pub(crate) optional_hops: Vec<OptionalHop>,
-    pub(crate) ways_in: Vec<WayIn>,
+    optional_hops: Vec<OptionalHop>,
+    ways_in: Vec<WayIn>,
     /// The violation this one is folded under, as described on [`Violation::caused_by`].
-    pub(crate) caused_by: Option<Hop>,
+    caused_by: Option<Hop>,
 }
 
 /// A hop on the path of a [`Violation`] to an optional dependency, with the features turning it on.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct OptionalHop {
+struct OptionalHop {
     /// The index in the violation's `path` of the hop to the optional dependency.
-    pub(crate) index: usize,
+    index: usize,
     /// Each crate on the chain of features turning the dependency on, from the source, with its
     /// features on the chain, as described on [`FeatureChain`](crate::workspace::FeatureChain).
-    pub(crate) chain: Vec<(Hop, Vec<String>)>,
+    chain: Vec<(Hop, Vec<String>)>,
 }
 
 /// A way a [`Violation`]'s target is brought in: an edge on a forbidden path from the source to the
 /// target, from a workspace member to the target or to a crate outside the workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct WayIn {
-    pub(crate) member: Hop,
-    pub(crate) dependency: Hop,
+struct WayIn {
+    member: Hop,
+    dependency: Hop,
     /// The most serious kind of the member's edges to the dependency on forbidden paths.
-    pub(crate) kind: EdgeKind,
+    kind: EdgeKind,
 }
 
 /// An exception which matches none of its rule's violations, such as one for a dependency which
@@ -128,21 +130,116 @@ pub(crate) struct WayIn {
 /// back unnoticed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnusedException {
-    pub(crate) rule: String,
-    pub(crate) source: String,
-    pub(crate) target: String,
-    pub(crate) location: ExceptionLocation,
+    rule: String,
+    source: String,
+    target: String,
+    location: ExceptionLocation,
 }
 
 /// One step along the path of a [`Violation`]: a dependency of the previous crate, or of the
 /// source crate for the first hop, on the crate reached by the hop.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Hop {
-    pub(crate) name: String,
-    pub(crate) version: String,
+    name: String,
+    version: String,
 }
 
 impl Report {
+    /// Builds the report of `outcome`, found by checking `rules` against `graph`, with the
+    /// features in `chains` turning on its examples' optional hops, and the config's `warnings`.
+    pub(crate) fn new(
+        rules: &[Rule],
+        outcome: Outcome,
+        chains: &FeatureChains,
+        graph: &Graph,
+        warnings: Vec<ConfigWarning>,
+    ) -> Self {
+        let hop = |package: PackageId| {
+            let package = graph.package(package);
+            Hop {
+                name: package.name.clone(),
+                version: package.version.clone(),
+            }
+        };
+        let violations = outcome
+            .violations
+            .into_iter()
+            .enumerate()
+            .map(|(index, violation)| {
+                let rule = &rules[violation.rule];
+                let source = graph.package(violation.source);
+                let target = graph.package(violation.target);
+                let path = violation.path;
+                Violation {
+                    rule: rule.name.clone(),
+                    reason: rule.reason.clone(),
+                    source: source.name.clone(),
+                    source_version: source.version.clone(),
+                    target: target.name.clone(),
+                    target_version: target.version.clone(),
+                    target_groups: rule
+                        .to
+                        .group_chain(target)
+                        .into_iter()
+                        .map(str::to_owned)
+                        .collect(),
+                    kind: path.kind,
+                    path: path.edges.iter().map(|edge| hop(edge.to.package)).collect(),
+                    kind_hop: match path.kind {
+                        PathKind::Normal => None,
+                        kind @ (PathKind::Build | PathKind::Dev) => path
+                            .edges
+                            .iter()
+                            .position(|edge| PathKind::of_edge(edge.kind) == kind),
+                    },
+                    optional_hops: chains
+                        .get(&index)
+                        .into_iter()
+                        .flatten()
+                        .map(|(index, chain)| OptionalHop {
+                            index: *index,
+                            chain: chain
+                                .packages
+                                .iter()
+                                .map(|(package, features)| (hop(*package), features.clone()))
+                                .collect(),
+                        })
+                        .collect(),
+                    ways_in: violation
+                        .ways_in
+                        .into_iter()
+                        .map(|((member, dependency), kind)| WayIn {
+                            member: hop(member),
+                            dependency: hop(dependency),
+                            kind,
+                        })
+                        .collect(),
+                    caused_by: violation.caused_by.map(hop),
+                }
+            })
+            .collect();
+        let unused_exceptions = outcome
+            .unused_exceptions
+            .into_iter()
+            .map(|(rule, exception)| {
+                let rule = &rules[rule];
+                let exception = rule.exceptions.get(exception);
+                UnusedException {
+                    rule: rule.name.clone(),
+                    source: exception.from.clone(),
+                    target: exception.to.clone(),
+                    location: exception.location,
+                }
+            })
+            .collect();
+        Self {
+            violations,
+            unused_exceptions,
+            warnings,
+            ambiguous_names: ambiguous_names(graph),
+            blocks: outcome.blocks,
+        }
+    }
     /// Every violation, ordered by rule (in the order the rules are written), then source crate,
     /// then target crate.
     pub fn violations(&self) -> &[Violation] {
@@ -267,9 +364,9 @@ impl fmt::Display for Report {
             separator = "\n\n";
         }
         let caused = self.caused();
-        for block in blocks(&self.violations) {
+        for block in &self.blocks {
             f.write_str(separator)?;
-            self.fmt_block(&block, &caused, f)?;
+            self.fmt_block(block, &caused, f)?;
             separator = "\n\n";
         }
         for unused in &self.unused_exceptions {
@@ -307,45 +404,6 @@ impl fmt::Display for Report {
     }
 }
 
-/// `violations` grouped into blocks, as described on [`Report`], each a list of indexes into
-/// `violations`. Blocks are ordered by rule, then by their first source, then by target, and each
-/// block's violations by source. A violation [caused by](Violation::caused_by) another is in no
-/// block, since it's listed in the other's.
-pub(crate) fn blocks(violations: &[Violation]) -> Vec<Vec<usize>> {
-    // The violations are ordered by rule, then source, then target, so the blocks are in order of
-    // their first violation.
-    let mut blocks: Vec<Vec<usize>> = Vec::new();
-    let mut indexes = BTreeMap::new();
-    for (index, violation) in violations.iter().enumerate() {
-        if violation.caused_by.is_some() {
-            continue;
-        }
-        let key = (
-            violation.rule.as_str(),
-            violation.target.as_str(),
-            violation.target_version.as_str(),
-        );
-        match indexes.entry(key) {
-            Entry::Vacant(entry) => {
-                entry.insert(blocks.len());
-                blocks.push(vec![index]);
-            }
-            Entry::Occupied(entry) => blocks[*entry.get()].push(index),
-        }
-    }
-    blocks
-}
-
-/// The index of the violation whose path is shown as the example of `block`, a block of
-/// `violations` as made by [`blocks`]: the first of those with the shortest path, which is from the
-/// first source by name. `None` if `block` is empty.
-pub(crate) fn example(violations: &[Violation], block: &[usize]) -> Option<usize> {
-    block
-        .iter()
-        .copied()
-        .min_by_key(|&index| violations[index].path.len())
-}
-
 /// The targets of the violations caused by each violation, as (name, version, groups), keyed by
 /// the rule and the causing violation's target, as (rule, name, version).
 type Caused<'a> = BTreeMap<(&'a str, &'a str, &'a str), BTreeSet<(&'a str, &'a str, &'a [String])>>;
@@ -361,18 +419,19 @@ fn fmt_groups(groups: &[String], f: &mut fmt::Formatter<'_>) -> fmt::Result {
 }
 
 impl Report {
-    /// Writes a block of violations, as made by [`blocks`], which is never empty.
+    /// Writes a block of violations.
     fn fmt_block(
         &self,
-        block: &[usize],
+        block: &Block,
         caused: &Caused<'_>,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
-        let Some(example) = example(&self.violations, block) else {
-            return Ok(());
-        };
-        let example = &self.violations[example];
-        let block: Vec<&Violation> = block.iter().map(|&index| &self.violations[index]).collect();
+        let example = &self.violations[block.example];
+        let block: Vec<&Violation> = block
+            .violations
+            .iter()
+            .map(|&index| &self.violations[index])
+            .collect();
         let block = block.as_slice();
         let target = self.crate_name(&example.target, &example.target_version);
         write!(f, "error[{}]: ", example.rule)?;
@@ -578,4 +637,15 @@ fn ways_in_by_member<'a>(
 fn count(n: usize, noun: &str) -> String {
     let plural = if n == 1 { "" } else { "s" };
     format!("{n} {noun}{plural}")
+}
+
+/// The crate names shared by more than one package in `graph`.
+fn ambiguous_names(graph: &Graph) -> BTreeSet<String> {
+    let mut seen = BTreeSet::new();
+    graph
+        .packages()
+        .iter()
+        .filter(|package| !seen.insert(package.name.as_str()))
+        .map(|package| package.name.clone())
+        .collect()
 }

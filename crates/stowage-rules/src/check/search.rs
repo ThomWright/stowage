@@ -12,12 +12,12 @@ use crate::rule::{PathKind, Reach, Target};
 
 /// A path of dependencies from a source crate to a target.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Path {
+pub(crate) struct Path {
     /// In order from the source crate. Never empty.
-    pub(super) edges: Vec<Edge>,
+    pub(crate) edges: Vec<Edge>,
     /// The kind of the path's least serious edge: any build edge makes it a build path, and a dev
     /// first edge makes it a dev path.
-    pub(super) kind: PathKind,
+    pub(crate) kind: PathKind,
 }
 
 /// What a search of one source crate's resolution finds for a rule.
@@ -207,12 +207,13 @@ fn report(reported: &mut BTreeMap<PackageId, Path>, target: PackageId, path: Pat
     }
 }
 
-/// The ways in to one target, as described on [`WayIn`](super::WayIn): each (member, dependency)
-/// pair, with the most serious kind of the member's edges to the dependency on forbidden paths.
-type WaysIn = BTreeMap<(PackageId, PackageId), EdgeKind>;
+/// The ways in to one target: each edge on a forbidden path from the source to the target, from a
+/// workspace member to the target or to a crate outside the workspace, as a (member, dependency)
+/// pair. Each has the most serious kind of the member's edges to the dependency on forbidden paths.
+pub(crate) type WaysIn = BTreeMap<(PackageId, PackageId), EdgeKind>;
 
-/// The ways in to each target reached by a forbidden path, as described on
-/// [`WayIn`](super::WayIn). `is_member` says whether a package is a workspace member.
+/// Finds the ways in to each target reached by a forbidden path, as described on [`WaysIn`].
+/// `is_member` says whether a package is a workspace member.
 ///
 /// It considers every path found by [`steps`] whose kind is in `kinds`, not just the one reported
 /// for each target by [`search`].

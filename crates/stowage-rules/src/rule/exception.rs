@@ -184,6 +184,15 @@ impl Exceptions {
         self.find_key(&(normalise(&source.name), normalise(&target.name)))
     }
 
+    /// Returns the exception at `index` in [`iter`](Self::iter)'s order.
+    ///
+    /// # Panics
+    ///
+    /// If there's no exception at `index`.
+    pub(crate) fn get(&self, index: usize) -> &Exception {
+        &self.0[index]
+    }
+
     /// The exceptions, in order: `allow` entries, then known violations.
     pub(crate) fn iter(&self) -> impl Iterator<Item = &Exception> {
         self.0.iter()

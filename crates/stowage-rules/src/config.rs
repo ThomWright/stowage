@@ -230,11 +230,14 @@ impl Config {
     /// Each rule is checked from each of its source crates in turn, with all of the source's own
     /// features on, as described on [`Workspace`].
     pub fn check(&self, workspace: &Workspace) -> Report {
-        check::check(
+        let outcome = check::check(&self.rules, workspace.graph());
+        let chains = check::explain(&outcome, workspace.features());
+        Report::new(
             &self.rules,
-            &self.warnings,
+            outcome,
+            &chains,
             workspace.graph(),
-            workspace.features(),
+            self.warnings.clone(),
         )
     }
 }

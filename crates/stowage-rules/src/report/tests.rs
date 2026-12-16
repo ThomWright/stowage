@@ -4,6 +4,7 @@
 use std::collections::BTreeSet;
 
 use super::{Hop, Report, Violation, WayIn};
+use crate::check::Block;
 use crate::graph::EdgeKind;
 use crate::rule::PathKind;
 
@@ -63,8 +64,16 @@ fn violation_of(
     }
 }
 
+/// The report of `violations`, in one block, with the first of the shortest paths as its example.
 fn report(violations: Vec<Violation>) -> String {
+    let example = (0..violations.len())
+        .min_by_key(|&index| violations[index].path.len())
+        .expect("a block has a violation");
     Report {
+        blocks: vec![Block {
+            violations: (0..violations.len()).collect(),
+            example,
+        }],
         violations,
         unused_exceptions: Vec::new(),
         warnings: Vec::new(),
@@ -123,49 +132,6 @@ fn a_way_in_found_by_several_violations_has_its_most_serious_kind() {
       reason: Because.
 
     2 violations of 1 rule
-    ");
-}
-
-#[test]
-fn blocks_are_ordered_by_their_first_source_then_target() {
-    // In the order of a report's violations: by source, then target. `a` comes first, so the
-    // block for `t2` does, though `t1` comes first by name.
-    let violations = vec![
-        violation_of(
-            "t2",
-            "a",
-            &["t2"],
-            PathKind::Normal,
-            &[("a", "t2", EdgeKind::Normal)],
-        ),
-        violation_of(
-            "t1",
-            "b",
-            &["t1"],
-            PathKind::Normal,
-            &[("b", "t1", EdgeKind::Normal)],
-        ),
-        violation_of(
-            "t2",
-            "b",
-            &["t2"],
-            PathKind::Normal,
-            &[("b", "t2", EdgeKind::Normal)],
-        ),
-    ];
-    insta::assert_snapshot!(report(violations), @"
-    error[r]: 2 members depend on t2
-      e.g. a → t2
-      brought in by:
-      - a (directly)
-      - b (directly)
-      reason: Because.
-
-    error[r]: b depends on t1
-      b → t1
-      reason: Because.
-
-    3 violations of 1 rule
     ");
 }
 
