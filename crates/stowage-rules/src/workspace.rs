@@ -24,12 +24,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use crate::graph::{
-    Edge, EdgeKind, Graph, Node, Package, PackageId, PackageIndex, Platform, Resolution,
+    Edge, EdgeKind, Graph, Node, Origin, Package, PackageId, PackageIndex, Platform, Resolution,
 };
 use guppy::graph::cargo::{BuildPlatform, CargoOptions, CargoResolverVersion, CargoSet};
 use guppy::graph::feature::{FeatureEdge, FeatureId, FeatureLabel, FeatureSet, StandardFeatures};
 use guppy::graph::{
     BuildTargetId, DependencyDirection, DependencyReq, PackageGraph, PackageLink, PackageMetadata,
+    PackageSource,
 };
 use guppy::platform::PlatformSpec;
 use guppy::{DependencyKind, MetadataCommand};
@@ -129,7 +130,13 @@ impl Workspace {
     fn from_package_graph(graph: PackageGraph) -> Result<Self, guppy::Error> {
         let mut metadata: Vec<PackageMetadata<'_>> = graph.packages().collect();
         // Sorted so that package order doesn't depend on guppy's internals.
-        metadata.sort_by(|a, b| (a.name(), a.version()).cmp(&(b.name(), b.version())));
+        metadata.sort_by_cached_key(|package| {
+            (
+                package.name().to_owned(),
+                package.version().clone(),
+                origin(package),
+            )
+        });
         let guppy_ids: Vec<guppy::PackageId> = metadata
             .iter()
             .map(|package| package.id().clone())
@@ -289,11 +296,22 @@ fn package(metadata: &PackageMetadata<'_>) -> Package {
         id: PackageId {
             name: metadata.name().to_owned(),
             version: metadata.version().to_string(),
+            origin: origin(metadata),
         },
         workspace_member: metadata.in_workspace(),
         has_bin: metadata
             .build_targets()
             .any(|target| matches!(target.id(), BuildTargetId::Binary(_))),
+    }
+}
+
+/// Returns where the package described by `metadata` comes from.
+fn origin(metadata: &PackageMetadata<'_>) -> Origin {
+    match metadata.source() {
+        PackageSource::Workspace(path) | PackageSource::Path(path) => {
+            Origin::Path(path.as_str().to_owned())
+        }
+        PackageSource::External(source) => Origin::External(source.to_owned()),
     }
 }
 

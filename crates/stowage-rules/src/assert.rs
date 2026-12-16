@@ -65,7 +65,7 @@ enum Failure {
     /// The workspace's config couldn't be loaded.
     Config(LoadConfigError),
     /// At least one rule is broken, or an exception matches no violation.
-    Report(Report),
+    Report(Box<Report>),
 }
 
 /// Checks the rules in the `stowage.toml` of `workspace`, as described on
@@ -77,7 +77,7 @@ fn check_workspace(workspace: &Workspace) -> Result<Report, Failure> {
     if report.passed() {
         Ok(report)
     } else {
-        Err(Failure::Report(report))
+        Err(Failure::Report(Box::new(report)))
     }
 }
 

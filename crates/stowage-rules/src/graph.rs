@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 /// A workspace's packages, and the resolution of each of its members.
 #[derive(Debug)]
 pub(crate) struct Graph {
-    /// Sorted by name, then version.
+    /// Sorted by name, version, then origin.
     packages: Vec<Package>,
     /// One for each workspace member.
     resolutions: Vec<Resolution>,
@@ -17,7 +17,7 @@ pub(crate) struct Graph {
 impl Graph {
     /// Creates a graph of `packages` and `resolutions`.
     ///
-    /// `packages` must be sorted by name, then version, which is the order of their
+    /// `packages` must be sorted by name, version, then origin, which is the order of their
     /// [`PackageIndex`]s. `resolutions` must have one resolution for each workspace member, and refer
     /// only to packages in `packages`.
     pub(crate) fn new(packages: Vec<Package>, resolutions: Vec<Resolution>) -> Self {
@@ -40,8 +40,8 @@ impl Graph {
     }
 }
 
-/// The index of a package in one [`Graph`]'s packages, so ordered as they are: by name, then
-/// version.
+/// The index of a package in one [`Graph`]'s packages, so ordered as they are: by name, version,
+/// then origin.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct PackageIndex(usize);
 
@@ -73,16 +73,37 @@ impl Package {
     }
 
     /// The package's version.
+    #[cfg(test)]
     pub(crate) fn version(&self) -> &str {
         &self.id.version
     }
 }
 
-/// A package's identity in reports: its name and version.
+/// A package's identity, as Cargo defines its package ID: its name, version and origin. No two
+/// packages in a graph share one, though they can share a name and version, such as a path crate
+/// and its crates.io copy.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PackageId {
     pub(crate) name: String,
     pub(crate) version: String,
+    pub(crate) origin: Origin,
+}
+
+/// Where a package comes from: what Cargo calls its source.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) enum Origin {
+    /// A directory, relative to the workspace root: a workspace member, or a path dependency
+    /// outside the workspace.
+    Path(String),
+    /// A registry or git repository, as Cargo writes it in `Cargo.lock`, such as
+    /// `registry+https://github.com/rust-lang/crates.io-index` or
+    /// `git+https://github.com/o/r?rev=abc#abc1234`.
+    External(String),
+}
+
+impl Origin {
+    /// crates.io, as Cargo writes it in `Cargo.lock`.
+    pub(crate) const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
 }
 
 impl PackageId {

@@ -1,17 +1,24 @@
 //! Rendering details missing from the fixture workspaces' reports, over reports built by hand.
-//! The fixtures' reports are snapshotted in `tests/check.rs`.
+//! The fixtures' reports are snapshotted in `tests/check.rs`, apart from `sources`, which loads
+//! only from its own directory, so its report is snapshotted here.
 
 use std::collections::BTreeSet;
 
 use super::{Report, Violation, WayIn};
 use crate::check::Block;
-use crate::graph::{EdgeKind, PackageId};
+use crate::config::Config;
+use crate::graph::{EdgeKind, Origin, PackageId};
 use crate::rule::PathKind;
+use crate::workspace::fixtures::fixture;
 
+/// Builds the ID of version 1.0.0 of `name`, from crates.io.
 fn id(name: &str) -> PackageId {
     PackageId {
         name: name.to_owned(),
         version: "1.0.0".to_owned(),
+        origin: Origin::External(
+            "registry+https://github.com/rust-lang/crates.io-index".to_owned(),
+        ),
     }
 }
 
@@ -77,6 +84,7 @@ fn report(violations: Vec<Violation>) -> String {
         unused_exceptions: Vec::new(),
         warnings: Vec::new(),
         ambiguous_names: BTreeSet::new(),
+        ambiguous_versions: BTreeSet::new(),
     }
     .to_string()
 }
@@ -149,6 +157,66 @@ fn a_paths_kind_is_labelled_on_its_first_hop_of_that_kind() {
     insta::assert_snapshot!(report(vec![violation]), @r"
     error[r]: a depends on t
       a → x (build) → y → t
+      reason: Because.
+
+    1 violation of 1 rule
+    ");
+}
+
+#[test]
+fn packages_with_the_same_name_and_version_are_shown_with_their_origin() {
+    let workspace = fixture("sources");
+    let toml = r#"
+        [[forbid]]
+        name = "no-twin"
+        from = "app"
+        to = "twin"
+        reason = "Because."
+    "#;
+    let config = Config::parse(toml, &workspace).expect("config is valid");
+    insta::assert_snapshot!(config.check(&workspace).to_string(), @"
+    error[no-twin]: app depends on twin@1.0.0 (../external/twin)
+      app → twin@1.0.0 (../external/twin)
+      reason: Because.
+
+    error[no-twin]: app depends on twin@1.0.0
+      app → twin@1.0.0
+      reason: Because.
+
+    2 violations of 1 rule
+    ");
+}
+
+#[test]
+fn an_origin_other_than_crates_io_is_shown_in_full() {
+    let git = PackageId {
+        origin: Origin::External("git+https://github.com/o/t?rev=abc#abc1234".to_owned()),
+        ..id("t")
+    };
+    let violation = Violation {
+        target: git.clone(),
+        path: vec![git.clone()],
+        ways_in: vec![WayIn {
+            member: id("a"),
+            dependency: git,
+            kind: EdgeKind::Normal,
+        }],
+        ..violation("a", &["t"], PathKind::Normal, &[])
+    };
+    let report = Report {
+        blocks: vec![Block {
+            violations: vec![0],
+            example: 0,
+        }],
+        violations: vec![violation],
+        unused_exceptions: Vec::new(),
+        warnings: Vec::new(),
+        ambiguous_names: BTreeSet::from(["t".to_owned()]),
+        ambiguous_versions: BTreeSet::from([("t".to_owned(), "1.0.0".to_owned())]),
+    };
+    insta::assert_snapshot!(report.to_string(), @"
+    error[r]: a depends on t@1.0.0 (git+https://github.com/o/t?rev=abc#abc1234)
+      a → t@1.0.0 (git+https://github.com/o/t?rev=abc#abc1234)
       reason: Because.
 
     1 violation of 1 rule

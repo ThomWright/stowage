@@ -2,7 +2,7 @@
 //! workspace: members `api`, `domain` and `shared`, none of which has a bin target, and external
 //! crates `dual`, `serde` and `sqlx-core`.
 
-use crate::graph::{Package, PackageId};
+use crate::graph::{Origin, Package, PackageId};
 use crate::{Config, ConfigError, ConfigWarning, GroupId};
 
 /// Builds the packages of the `features` fixture workspace, sorted by name.
@@ -11,6 +11,7 @@ fn packages() -> Vec<Package> {
         id: PackageId {
             name: name.to_owned(),
             version: "0.1.0".to_owned(),
+            origin: Origin::Path(name.to_owned()),
         },
         workspace_member,
         has_bin: false,

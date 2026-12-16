@@ -8,7 +8,7 @@ use std::fmt;
 
 use crate::check::{Block, FeatureChains, Outcome};
 use crate::diagnostic::ConfigWarning;
-use crate::graph::{EdgeKind, Graph, PackageId, PackageIndex};
+use crate::graph::{EdgeKind, Graph, Origin, PackageId, PackageIndex};
 use crate::rule::{ExceptionLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 
 /// The result of checking a config against a workspace.
@@ -75,9 +75,12 @@ pub struct Report {
     violations: Vec<Violation>,
     unused_exceptions: Vec<UnusedException>,
     warnings: Vec<ConfigWarning>,
-    /// Crate names shared by more than one package in the graph, so the report shows their
-    /// versions to tell them apart.
+    /// Names shared by more than one package in the graph, so the report shows their versions to
+    /// tell them apart.
     ambiguous_names: BTreeSet<String>,
+    /// (name, version) pairs shared by more than one package in the graph, so the report shows
+    /// their origins too.
+    ambiguous_versions: BTreeSet<(String, String)>,
     /// The blocks of `violations`, as described on [`Outcome::blocks`].
     blocks: Vec<Block>,
 }
@@ -218,7 +221,8 @@ impl Report {
             violations,
             unused_exceptions,
             warnings,
-            ambiguous_names: ambiguous_names(graph),
+            ambiguous_names: ambiguous(graph, |id| id.name.clone()),
+            ambiguous_versions: ambiguous(graph, |id| (id.name.clone(), id.version.clone())),
             blocks: outcome.blocks,
         }
     }
@@ -544,12 +548,23 @@ impl Report {
         Ok(())
     }
 
-    /// Returns a package's name, with its version if the graph has more than one version of it.
+    /// Returns a package's name, with its version if the graph has more than one package with
+    /// that name. If it has more than one with that name and version too, the origin follows,
+    /// unless it's crates.io, as `cargo tree` shows it: `twin@1.0.0 (../external/twin)`.
     fn crate_name(&self, id: &PackageId) -> String {
-        if self.ambiguous_names.contains(&id.name) {
-            format!("{}@{}", id.name, id.version)
-        } else {
-            id.name.clone()
+        if !self.ambiguous_names.contains(&id.name) {
+            return id.name.clone();
+        }
+        let name = format!("{}@{}", id.name, id.version);
+        if !self
+            .ambiguous_versions
+            .contains(&(id.name.clone(), id.version.clone()))
+        {
+            return name;
+        }
+        match &id.origin {
+            Origin::External(source) if source == Origin::CRATES_IO => name,
+            Origin::Path(origin) | Origin::External(origin) => format!("{name} ({origin})"),
         }
     }
 }
@@ -592,13 +607,13 @@ fn count(n: usize, noun: &str) -> String {
     format!("{n} {noun}{plural}")
 }
 
-/// Finds the crate names shared by more than one package in `graph`.
-fn ambiguous_names(graph: &Graph) -> BTreeSet<String> {
+/// Finds the keys shared by more than one package in `graph`, with `key` giving each package's.
+fn ambiguous<K: Ord>(graph: &Graph, key: impl Fn(&PackageId) -> K) -> BTreeSet<K> {
     let mut seen = BTreeSet::new();
     graph
         .packages()
         .iter()
-        .filter(|package| !seen.insert(package.name()))
-        .map(|package| package.name().to_owned())
+        .map(|package| key(&package.id))
+        .filter_map(|key| seen.replace(key))
         .collect()
 }

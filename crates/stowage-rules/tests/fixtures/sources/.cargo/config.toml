@@ -1,0 +1,6 @@
+# Stands in for crates.io with the crates in `../registry`, so the workspace loads offline.
+[source.crates-io]
+replace-with = "fixture-registry"
+
+[source.fixture-registry]
+directory = "../registry"

@@ -21,9 +21,8 @@ pub(crate) struct Outcome {
     /// Each exception which matches no violation, as (rule index, exception index), in config
     /// order, then in the order of each rule's exceptions.
     pub(crate) unused_exceptions: Vec<(usize, usize)>,
-    /// The blocks of a report: the violations of a rule with the same target crate, as described on
-    /// [`crate_key`]. Ordered by rule,
-    /// then by their first source, then by target. A violation [caused by](Violation::caused_by)
+    /// The blocks of a report: the violations of a rule with the same target package. Ordered by
+    /// rule, then by their first source, then by target. A violation [caused by](Violation::caused_by)
     /// another is in no block, since it's listed in the other's.
     pub(crate) blocks: Vec<Block>,
 }
@@ -72,17 +71,17 @@ pub(crate) fn check(rules: &[Rule], graph: &Graph) -> Outcome {
                 .map(|exception| (index, exception)),
         );
     }
-    let folded = whole_blocks_folded(&found, graph);
+    let folded = whole_blocks_folded(&found);
     let violations: Vec<Violation> = found
         .into_iter()
         .map(|violation| Violation {
             caused_by: violation
                 .caused_by
-                .filter(|_| folded.contains(&(violation.rule, crate_key(graph, violation.target)))),
+                .filter(|_| folded.contains(&(violation.rule, violation.target))),
             ..violation
         })
         .collect();
-    let blocks = blocks(&violations, graph);
+    let blocks = blocks(&violations);
     Outcome {
         violations,
         unused_exceptions,
@@ -90,30 +89,19 @@ pub(crate) fn check(rules: &[Rule], graph: &Graph) -> Outcome {
     }
 }
 
-/// A block's key: the index of its rule, and its target's [`crate_key`].
-type BlockKey<'g> = (usize, (&'g str, &'g str));
-
-/// Returns the name and version of `package`, which identify a crate in a report. Two packages
-/// with the same name and version, such as a workspace member and its published copy, are one
-/// crate there.
-fn crate_key(graph: &Graph, package: PackageIndex) -> (&str, &str) {
-    let package = graph.package(package);
-    (package.name(), package.version())
-}
+/// A block's key: the index of its rule, and its target.
+type BlockKey = (usize, PackageIndex);
 
 /// Finds each block whose violations may stay folded: they're all caused by the same violation,
 /// and its block has exactly the same sources. Otherwise removing that dependency wouldn't remove
 /// the block for every member listed in it.
-fn whole_blocks_folded<'g>(violations: &[Violation], graph: &'g Graph) -> BTreeSet<BlockKey<'g>> {
-    let mut sources: BTreeMap<BlockKey<'_>, BTreeSet<PackageIndex>> = BTreeMap::new();
-    let mut causes: BTreeMap<BlockKey<'_>, BTreeSet<Option<(&str, &str)>>> = BTreeMap::new();
+fn whole_blocks_folded(violations: &[Violation]) -> BTreeSet<BlockKey> {
+    let mut sources: BTreeMap<BlockKey, BTreeSet<PackageIndex>> = BTreeMap::new();
+    let mut causes: BTreeMap<BlockKey, BTreeSet<Option<PackageIndex>>> = BTreeMap::new();
     for violation in violations {
-        let key = (violation.rule, crate_key(graph, violation.target));
+        let key = (violation.rule, violation.target);
         sources.entry(key).or_default().insert(violation.source);
-        causes
-            .entry(key)
-            .or_default()
-            .insert(violation.caused_by.map(|cause| crate_key(graph, cause)));
+        causes.entry(key).or_default().insert(violation.caused_by);
     }
     causes
         .into_iter()
@@ -128,7 +116,7 @@ fn whole_blocks_folded<'g>(violations: &[Violation], graph: &'g Graph) -> BTreeS
 }
 
 /// Groups `violations` into blocks, as described on [`Outcome::blocks`].
-fn blocks(violations: &[Violation], graph: &Graph) -> Vec<Block> {
+fn blocks(violations: &[Violation]) -> Vec<Block> {
     // The violations are ordered by rule, then source, then target, so the blocks are in order of
     // their first violation.
     let mut blocks: Vec<Vec<usize>> = Vec::new();
@@ -137,7 +125,7 @@ fn blocks(violations: &[Violation], graph: &Graph) -> Vec<Block> {
         if violation.caused_by.is_some() {
             continue;
         }
-        match indexes.entry((violation.rule, crate_key(graph, violation.target))) {
+        match indexes.entry((violation.rule, violation.target)) {
             Entry::Vacant(entry) => {
                 entry.insert(blocks.len());
                 blocks.push(vec![index]);

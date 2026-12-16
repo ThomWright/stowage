@@ -1,8 +1,9 @@
 # Test fixtures
 
-Small Cargo workspaces, loaded by tests with real `cargo metadata`. Each directory other than `external/` is a workspace, with its own README describing its scenario.
+Small Cargo workspaces, loaded by tests with real `cargo metadata`. Each directory other than `external/` and `registry/` is a workspace, with its own README describing its scenario.
 
 - `external/` holds crates that stand in for crates.io crates. Fixtures depend on them by path. They sit outside every fixture workspace, so they load as external packages, not workspace members.
+- `registry/` stands in for crates.io itself, as a local directory source, for fixtures which need a package from crates.io rather than a path. Each crate has a `.cargo-checksum.json`, which Cargo requires of a directory source; its checksum is zeros, and the lockfile records the same.
 - The crates are empty. Only their manifests matter.
 - **Each workspace's `Cargo.lock` is committed.**
 

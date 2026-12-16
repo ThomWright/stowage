@@ -1,0 +1,9 @@
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+twin = { path = "../../external/twin" }
+twin-registry = { package = "twin", version = "=1.0.0" }

@@ -16,7 +16,7 @@ use super::super::search::search_rule;
 use super::super::{Block, Outcome, Path, Violation, WaysIn, check};
 use crate::config::Config;
 use crate::graph::{
-    Edge, EdgeKind, Graph, Node, Package, PackageId, PackageIndex, Platform, Resolution,
+    Edge, EdgeKind, Graph, Node, Origin, Package, PackageId, PackageIndex, Platform, Resolution,
 };
 use crate::rule::Rule;
 
@@ -26,6 +26,30 @@ const NAMES: [&str; 4] = ["a", "b", "c", "d"];
 
 const VERSIONS: [&str; 2] = ["1.0.0", "2.0.0"];
 
+/// Where a generated package outside the workspace comes from. Packages with the same name and
+/// version can come from different places, like a path crate and its crates.io copy.
+#[derive(Debug, Clone, Copy)]
+enum Place {
+    CratesIo,
+    Git,
+    Path,
+}
+
+impl Place {
+    /// Returns the origin of the package `name` from this place, or from its own directory if
+    /// it's a workspace member.
+    fn origin(self, name: &str, workspace_member: bool) -> Origin {
+        match self {
+            _ if workspace_member => Origin::Path(name.to_owned()),
+            Self::CratesIo => {
+                Origin::External("registry+https://github.com/rust-lang/crates.io-index".to_owned())
+            }
+            Self::Git => Origin::External(format!("git+https://example.com/{name}?rev=1#1")),
+            Self::Path => Origin::Path(format!("../{name}")),
+        }
+    }
+}
+
 /// The most packages in a generated workspace. Small workspaces still have shared targets,
 /// folding and several sources, and failures shrink to something readable.
 const MAX_PACKAGES: usize = 6;
@@ -34,8 +58,8 @@ const MAX_PACKAGES: usize = 6;
 #[derive(Debug, Clone)]
 struct WorkspaceSpec {
     /// Each package's (name, version, whether it's a workspace member, whether it has a bin
-    /// target), sorted by name, then version.
-    packages: Vec<(&'static str, &'static str, bool, bool)>,
+    /// target, origin), sorted by name, version, then origin. No two share all three.
+    packages: Vec<(&'static str, &'static str, bool, bool, Origin)>,
     /// Normal and build dependencies, as (package, dependency, kind). They follow a random order of
     /// the packages, so there are no cycles.
     deps: BTreeSet<(usize, usize, EdgeKind)>,
@@ -48,14 +72,17 @@ impl WorkspaceSpec {
     fn packages(&self) -> Vec<Package> {
         self.packages
             .iter()
-            .map(|&(name, version, workspace_member, has_bin)| Package {
-                id: PackageId {
-                    name: name.to_owned(),
-                    version: version.to_owned(),
+            .map(
+                |(name, version, workspace_member, has_bin, origin)| Package {
+                    id: PackageId {
+                        name: (*name).to_owned(),
+                        version: (*version).to_owned(),
+                        origin: origin.clone(),
+                    },
+                    workspace_member: *workspace_member,
+                    has_bin: *has_bin,
                 },
-                workspace_member,
-                has_bin,
-            })
+            )
             .collect()
     }
 
@@ -230,11 +257,12 @@ fn workspaces() -> impl Strategy<Value = WorkspaceSpec> {
             select(VERSIONS.to_vec()),
             any::<bool>(),
             any::<bool>(),
+            select(vec![Place::CratesIo, Place::Git, Place::Path]),
         ),
         2..=MAX_PACKAGES,
     )
     .prop_map(|mut packages| {
-        packages.sort_unstable();
+        packages.sort_unstable_by_key(|&(name, version, ..)| (name, version));
         // Cargo allows only one workspace member with each name.
         let mut members = BTreeSet::new();
         for package in &mut packages {
@@ -245,6 +273,15 @@ fn workspaces() -> impl Strategy<Value = WorkspaceSpec> {
         if members.is_empty() {
             packages[0].2 = true;
         }
+        let mut packages: Vec<_> = packages
+            .into_iter()
+            .map(|(name, version, member, bin, place)| {
+                (name, version, member, bin, place.origin(name, member))
+            })
+            .collect();
+        // Cargo identifies a package by its name, version and origin, so no two share all three.
+        packages.sort_by(|a, b| (a.0, a.1, &a.4).cmp(&(b.0, b.1, &b.4)));
+        packages.dedup_by(|a, b| (a.0, a.1, &a.4) == (b.0, b.1, &b.4));
         packages
     })
     .prop_flat_map(|packages| {
@@ -449,15 +486,11 @@ fn expected(rules: &[Rule], graph: &Graph) -> Findings {
     }
 
     // A violation stays folded only if every violation of its block is folded under the same
-    // crate, and that crate's block has the same sources.
-    let crate_of = |package: PackageIndex| {
-        let package = graph.package(package);
-        (package.name(), package.version())
-    };
+    // package, and that package's block has the same sources.
     let block_of = |rule: usize, target: PackageIndex| {
         found
             .iter()
-            .filter(move |other| other.rule == rule && crate_of(other.target) == crate_of(target))
+            .filter(move |other| other.rule == rule && other.target == target)
     };
     let sources_of = |rule, target| -> BTreeSet<PackageIndex> {
         block_of(rule, target).map(|other| other.source).collect()
@@ -467,7 +500,7 @@ fn expected(rules: &[Rule], graph: &Graph) -> Findings {
         .map(|violation| {
             violation.caused_by.filter(|&cause| {
                 block_of(violation.rule, violation.target)
-                    .all(|other| other.caused_by.map(crate_of) == Some(crate_of(cause)))
+                    .all(|other| other.caused_by == Some(cause))
                     && sources_of(violation.rule, violation.target)
                         == sources_of(violation.rule, cause)
             })
@@ -477,16 +510,16 @@ fn expected(rules: &[Rule], graph: &Graph) -> Findings {
         violation.caused_by = caused_by;
     }
 
-    // The violations not folded, grouped by rule and target crate.
+    // The violations not folded, grouped by rule and target package.
     let mut blocks: Vec<Vec<usize>> = Vec::new();
     for (index, violation) in found.iter().enumerate() {
         if violation.caused_by.is_some() {
             continue;
         }
-        let key = (violation.rule, crate_of(violation.target));
+        let key = (violation.rule, violation.target);
         match blocks
             .iter_mut()
-            .find(|block| (found[block[0]].rule, crate_of(found[block[0]].target)) == key)
+            .find(|block| (found[block[0]].rule, found[block[0]].target) == key)
         {
             Some(block) => block.push(index),
             None => blocks.push(vec![index]),

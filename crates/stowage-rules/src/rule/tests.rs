@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{PathKind, Reach, Rule, RuleDef};
-use crate::graph::{Package, PackageId};
+use crate::graph::{Origin, Package, PackageId};
 use crate::group::{Group, GroupDef, Groups};
 
 /// Builds a workspace member called `name`, with only a lib target.
@@ -10,6 +10,7 @@ fn member(name: &str) -> Package {
         id: PackageId {
             name: name.to_owned(),
             version: "0.1.0".to_owned(),
+            origin: Origin::Path(name.to_owned()),
         },
         workspace_member: true,
         has_bin: false,

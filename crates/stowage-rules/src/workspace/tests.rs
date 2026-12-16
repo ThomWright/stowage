@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 use std::process::Command;
 
-use super::fixtures::{fixture, fixture_manifest};
-use crate::graph::{EdgeKind, Graph, Platform, Resolution};
+use super::fixtures::{fixture, fixture_dir, fixture_manifest};
+use crate::graph::{EdgeKind, Graph, Origin, Platform, Resolution};
 
 fn resolution<'a>(graph: &'a Graph, source: &str) -> &'a Resolution {
     graph
@@ -220,10 +220,35 @@ fn packages_describe_membership_and_targets() {
     );
 }
 
+#[test]
+fn packages_record_their_origin() {
+    let workspace = fixture("sources");
+    let origins: Vec<_> = workspace
+        .graph()
+        .packages()
+        .iter()
+        .map(|package| (package.name(), package.id.origin.clone()))
+        .collect();
+    assert_eq!(
+        origins,
+        [
+            ("app", Origin::Path("app".to_owned())),
+            ("twin", Origin::Path("../external/twin".to_owned())),
+            (
+                "twin",
+                Origin::External(
+                    "registry+https://github.com/rust-lang/crates.io-index".to_owned()
+                )
+            ),
+        ]
+    );
+}
+
 /// Runs `cargo tree` for `member`, with the same settings as [`Workspace`](super::Workspace), and
 /// returns the (package, version, features) triples it reports.
 fn cargo_tree(fixture_name: &str, member: &str) -> BTreeSet<String> {
     let output = Command::new(env!("CARGO"))
+        .current_dir(fixture_dir(fixture_name))
         .args([
             "tree",
             "--quiet",
@@ -261,13 +286,14 @@ fn cargo_tree(fixture_name: &str, member: &str) -> BTreeSet<String> {
 
 /// Every fixture with no dependencies on bin-only crates, which `cargo tree` lists but Cargo
 /// ignores.
-const FIXTURES: [&str; 7] = [
+const FIXTURES: [&str; 8] = [
     "dev-cycle",
     "feature-chains",
     "features",
     "kinds",
     "orders",
     "orders-broken",
+    "sources",
     "versions",
 ];
 
