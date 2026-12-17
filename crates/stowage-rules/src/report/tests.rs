@@ -3,8 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{DependencyViolation, Report, Route, UnusedEntry, WayIn};
-use crate::check::Block;
+use super::{Block, DependencyViolation, Report, Route, UnusedEntry, Violation, WayIn};
 use crate::graph::{EdgeKind, Origin, PackageId};
 use crate::rule::{EntryLocation, PathKind};
 
@@ -75,11 +74,11 @@ fn report(violations: Vec<DependencyViolation>) -> String {
         .min_by_key(|&index| violations[index].route.path.len())
         .expect("a block has a violation");
     Report {
-        blocks: vec![Block {
+        blocks: vec![Block::Dependencies {
             violations: (0..violations.len()).collect(),
             example,
         }],
-        violations,
+        violations: violations.into_iter().map(Violation::Dependency).collect(),
         unused_entries: Vec::new(),
         warnings: Vec::new(),
         ambiguous_names: BTreeSet::new(),
@@ -177,11 +176,11 @@ fn an_origin_other_than_crates_io_is_shown_in_full() {
     };
     violation.route.path = vec![git];
     let report = Report {
-        blocks: vec![Block {
+        blocks: vec![Block::Dependencies {
             violations: vec![0],
             example: 0,
         }],
-        violations: vec![violation],
+        violations: vec![Violation::Dependency(violation)],
         unused_entries: Vec::new(),
         warnings: Vec::new(),
         ambiguous_names: BTreeSet::from(["t".to_owned()]),
@@ -220,11 +219,11 @@ fn versions_are_listed_in_version_order() {
     };
     violation.route.path = vec![version("9.0.0"), id("t")];
     let report = Report {
-        blocks: vec![Block {
+        blocks: vec![Block::Dependencies {
             violations: vec![0],
             example: 0,
         }],
-        violations: vec![violation],
+        violations: vec![Violation::Dependency(violation)],
         unused_entries: Vec::new(),
         warnings: Vec::new(),
         ambiguous_names: BTreeSet::from(["v".to_owned()]),
@@ -258,11 +257,11 @@ fn the_workspace_root_package_is_shown_as_the_workspace_root() {
     };
     violation.route.path = vec![root];
     let report = Report {
-        blocks: vec![Block {
+        blocks: vec![Block::Dependencies {
             violations: vec![0],
             example: 0,
         }],
-        violations: vec![violation],
+        violations: vec![Violation::Dependency(violation)],
         unused_entries: Vec::new(),
         warnings: Vec::new(),
         ambiguous_names: BTreeSet::from(["t".to_owned()]),

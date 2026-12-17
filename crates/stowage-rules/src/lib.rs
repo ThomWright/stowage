@@ -16,6 +16,6 @@ pub use assert::assert_workspace;
 pub use config::{Config, LoadConfigError};
 pub use diagnostic::{ConfigError, ConfigErrors, ConfigWarning, GroupId, SchemaError};
 pub use graph::PackageId;
-pub use report::{DependencyViolation, Report, UnusedEntry};
+pub use report::{DependencyViolation, PackageViolation, Report, UnusedEntry, Violation};
 pub use rule::{EntryLocation, PathKind};
 pub use workspace::{LoadError, Workspace};

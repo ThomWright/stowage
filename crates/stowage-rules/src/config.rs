@@ -249,7 +249,7 @@ impl Config {
         let chains = explain::explain(&outcome, workspace.features());
         Report::new(
             &self.rules,
-            outcome,
+            &outcome,
             &chains,
             workspace.graph(),
             self.warnings.clone(),

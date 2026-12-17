@@ -6,11 +6,11 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::check::{Block, Outcome};
+use crate::check::{self, Outcome};
 use crate::diagnostic::ConfigWarning;
 use crate::explain::FeatureChains;
-use crate::graph::{EdgeKind, Graph, Origin, PackageId, PackageIndex};
-use crate::rule::{EntryLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
+use crate::graph::{EdgeKind, Graph, Origin, Package, PackageId, PackageIndex};
+use crate::rule::{EntryLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule, Shape};
 
 /// The result of checking a config against a workspace.
 ///
@@ -63,6 +63,26 @@ use crate::rule::{EntryLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 ///   reason: The domain does no IO.
 /// ```
 ///
+/// A package rule's block holds one forbidden package. It's shown as a block of dependency
+/// violations is, from every member reaching the package:
+///
+/// ```text
+/// error[no-async-runtime]: tokio is a forbidden package
+///   e.g. orders-api → hyper → tokio
+///   brought in by:
+///   - orders-api via hyper
+///   - orders-worker (directly)
+///   reason: Checking a dependency graph needs no async runtime.
+/// ```
+///
+/// A forbidden workspace member has no path, since `cargo build` builds it whatever depends on it:
+///
+/// ```text
+/// error[every-member-is-in-a-layer]: ledger is a forbidden package
+///   ledger is a workspace member, so `cargo build` builds it
+///   reason: The layering rules only check members in a layer.
+/// ```
+///
 /// An unused entry's block says which rule it's in, and where the entry is written:
 ///
 /// ```text
@@ -74,7 +94,7 @@ use crate::rule::{EntryLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
-    violations: Vec<DependencyViolation>,
+    violations: Vec<Violation>,
     unused_entries: Vec<UnusedEntry>,
     warnings: Vec<ConfigWarning>,
     /// Names shared by more than one package in the graph, so the report shows their versions to
@@ -83,8 +103,31 @@ pub struct Report {
     /// (name, version) pairs shared by more than one package in the graph, so the report shows
     /// their origins too.
     ambiguous_versions: BTreeSet<(String, String)>,
-    /// The blocks of `violations`, as described on [`Outcome::blocks`].
+    /// The blocks of `violations`, in the order they're shown.
     blocks: Vec<Block>,
+}
+
+/// A block of a report, holding indexes into its violations.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Block {
+    /// The dependency violations of a rule with the same target, as described on
+    /// [`Outcome::blocks`].
+    Dependencies {
+        violations: Vec<usize>,
+        example: usize,
+    },
+    /// A package violation.
+    Package(usize),
+}
+
+/// A violation of a rule: a forbidden dependency, or a forbidden package.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Violation {
+    /// A dependency forbidden by a rule with `from` and `to`.
+    Dependency(DependencyViolation),
+    /// A package forbidden by a rule with `packages`.
+    Package(PackageViolation),
 }
 
 /// A dependency forbidden by a rule: a source package depending on a target package.
@@ -98,6 +141,23 @@ pub struct DependencyViolation {
     route: Route,
     ways_in: Vec<WayIn>,
     /// The violation this one is folded under, as described on [`DependencyViolation::caused_by`].
+    caused_by: Option<PackageId>,
+}
+
+/// A package forbidden by a rule, which is in the build of the rule's [`kinds`](Self::kind): a
+/// workspace member, which `cargo build` builds, or a package reached from one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageViolation {
+    rule: String,
+    reason: String,
+    package: PackageId,
+    groups: Vec<String>,
+    kind: PathKind,
+    /// The path shown for a package reached from members, chosen as a block's example is. `None`
+    /// for a member.
+    example: Option<Route>,
+    /// The ways in of every member reaching the package.
+    ways_in: Vec<WayIn>,
     caused_by: Option<PackageId>,
 }
 
@@ -152,73 +212,71 @@ impl Report {
     /// features in `chains` turning on its examples' optional hops, and the config's `warnings`.
     pub(crate) fn new(
         rules: &[Rule],
-        outcome: Outcome,
+        outcome: &Outcome,
         chains: &FeatureChains,
         graph: &Graph,
         warnings: Vec<ConfigWarning>,
     ) -> Self {
-        let id = |package: PackageIndex| graph.package(package).id.clone();
-        let violations = outcome
-            .violations
-            .into_iter()
-            .enumerate()
-            .map(|(index, violation)| {
-                let rule = &rules[violation.rule];
-                let source = graph.package(violation.source);
-                let target = graph.package(violation.target);
-                let path = violation.path;
-                DependencyViolation {
-                    rule: rule.name.clone(),
-                    reason: rule.reason.clone(),
-                    target: target.id.clone(),
-                    target_groups: rule
-                        .targets()
-                        .group_chain(target)
-                        .into_iter()
-                        .map(str::to_owned)
-                        .collect(),
-                    kind: path.kind,
-                    route: Route {
-                        source: source.id.clone(),
-                        path: path.edges.iter().map(|edge| id(edge.to.package)).collect(),
-                        kind_hop: match path.kind {
-                            PathKind::Normal => None,
-                            kind @ (PathKind::Build | PathKind::Dev) => path
-                                .edges
-                                .iter()
-                                .position(|edge| PathKind::of_edge(edge.kind) == kind),
-                        },
-                        optional_hops: chains
-                            .get(&index)
-                            .into_iter()
-                            .flatten()
-                            .map(|(index, chain)| OptionalHop {
-                                index: *index,
-                                chain: chain
-                                    .packages
-                                    .iter()
-                                    .map(|(package, features)| (id(*package), features.clone()))
-                                    .collect(),
-                            })
-                            .collect(),
-                    },
-                    ways_in: violation
-                        .ways_in
-                        .into_iter()
-                        .map(|((member, dependency), kind)| WayIn {
-                            member: id(member),
-                            dependency: id(dependency),
-                            kind,
-                        })
-                        .collect(),
-                    caused_by: violation.caused_by.map(id),
+        let found = Found {
+            outcome,
+            chains,
+            graph,
+        };
+        let mut violations = Vec::new();
+        let mut blocks = Vec::new();
+        for (index, rule) in rules.iter().enumerate() {
+            let of_rule = || {
+                (outcome.violations.iter().enumerate())
+                    .filter(move |(_, found)| found.rule == index)
+            };
+            match &rule.shape {
+                Shape::Dependencies { .. } => {
+                    // Each of the rule's violations in the outcome, by its index in `violations`.
+                    let mut indexes = BTreeMap::new();
+                    for (outcome_index, _) in of_rule() {
+                        indexes.insert(outcome_index, violations.len());
+                        let violation = found.dependency_violation(rule, outcome_index);
+                        violations.push(Violation::Dependency(violation));
+                    }
+                    let blocks_of_rule = outcome
+                        .blocks
+                        .iter()
+                        .filter(|block| outcome.violations[block.example].rule == index);
+                    for block in blocks_of_rule {
+                        blocks.push(Block::Dependencies {
+                            violations: block.violations.iter().map(|i| indexes[i]).collect(),
+                            example: indexes[&block.example],
+                        });
+                    }
                 }
-            })
-            .collect();
+                Shape::Packages(_) => {
+                    // The violations of each forbidden package, by their indexes in the outcome.
+                    let mut packages: BTreeMap<PackageIndex, Vec<usize>> = outcome
+                        .members
+                        .iter()
+                        .filter(|(rule, _)| *rule == index)
+                        .map(|&(_, member)| (member, Vec::new()))
+                        .collect();
+                    for (outcome_index, violation) in of_rule() {
+                        packages
+                            .entry(violation.target)
+                            .or_default()
+                            .push(outcome_index);
+                    }
+                    for (package, indexes) in packages {
+                        let violation = found.package_violation(rule, package, &indexes);
+                        if violation.caused_by.is_none() {
+                            blocks.push(Block::Package(violations.len()));
+                        }
+                        violations.push(Violation::Package(violation));
+                    }
+                }
+            }
+        }
         let unused_entries = outcome
             .unused_entries
-            .into_iter()
-            .map(|(rule, entry)| {
+            .iter()
+            .map(|&(rule, entry)| {
                 let rule = &rules[rule];
                 let entry = rule.entries.get(entry);
                 UnusedEntry {
@@ -235,12 +293,14 @@ impl Report {
             warnings,
             ambiguous_names: ambiguous(graph, |id| id.name.clone()),
             ambiguous_versions: ambiguous(graph, |id| (id.name.clone(), id.version.clone())),
-            blocks: outcome.blocks,
+            blocks,
         }
     }
-    /// Every violation, ordered by rule (in the order the rules are written), then source package,
-    /// then target package.
-    pub fn violations(&self) -> &[DependencyViolation] {
+
+    /// Every violation, ordered by rule, in the order the rules are written. A rule's dependency
+    /// violations are ordered by source package, then target package, and its package violations
+    /// by package.
+    pub fn violations(&self) -> &[Violation] {
         &self.violations
     }
 
@@ -262,6 +322,130 @@ impl Report {
     }
 }
 
+/// What a report is built from: the outcome of a check, with the features turning on its
+/// examples' optional hops, and the graph it was checked against.
+struct Found<'a> {
+    outcome: &'a Outcome,
+    chains: &'a FeatureChains,
+    graph: &'a Graph,
+}
+
+impl Found<'_> {
+    fn id(&self, package: PackageIndex) -> PackageId {
+        self.graph.package(package).id.clone()
+    }
+
+    /// Builds the violation of `rule` at `index` in the outcome's violations.
+    fn dependency_violation(&self, rule: &Rule, index: usize) -> DependencyViolation {
+        let violation = &self.outcome.violations[index];
+        let target = self.graph.package(violation.target);
+        DependencyViolation {
+            rule: rule.name.clone(),
+            reason: rule.reason.clone(),
+            target: target.id.clone(),
+            target_groups: groups(rule, target),
+            kind: violation.path.kind,
+            route: self.route(index),
+            ways_in: self.ways_in(&[index]),
+            caused_by: violation.caused_by.map(|cause| self.id(cause)),
+        }
+    }
+
+    /// Builds the violation of package rule `rule` by `package`, from the violations at `indexes`
+    /// in the outcome's violations, ordered by source. These are empty if `package` is a member.
+    fn package_violation(
+        &self,
+        rule: &Rule,
+        package: PackageIndex,
+        indexes: &[usize],
+    ) -> PackageViolation {
+        let example = check::example(&self.outcome.violations, indexes);
+        PackageViolation {
+            rule: rule.name.clone(),
+            reason: rule.reason.clone(),
+            package: self.id(package),
+            groups: groups(rule, self.graph.package(package)),
+            kind: example.map_or(PathKind::Normal, |index| {
+                self.outcome.violations[index].path.kind
+            }),
+            example: example.map(|index| self.route(index)),
+            ways_in: self.ways_in(indexes),
+            // Either every violation of the package is folded under the same one, or none is.
+            caused_by: indexes
+                .first()
+                .and_then(|&index| self.outcome.violations[index].caused_by)
+                .map(|cause| self.id(cause)),
+        }
+    }
+
+    /// Builds the route of the violation at `index` in the outcome's violations.
+    fn route(&self, index: usize) -> Route {
+        let violation = &self.outcome.violations[index];
+        let path = &violation.path;
+        Route {
+            source: self.id(violation.source),
+            path: path
+                .edges
+                .iter()
+                .map(|edge| self.id(edge.to.package))
+                .collect(),
+            kind_hop: match path.kind {
+                PathKind::Normal => None,
+                kind @ (PathKind::Build | PathKind::Dev) => path
+                    .edges
+                    .iter()
+                    .position(|edge| PathKind::of_edge(edge.kind) == kind),
+            },
+            optional_hops: self
+                .chains
+                .get(&index)
+                .into_iter()
+                .flatten()
+                .map(|(index, chain)| OptionalHop {
+                    index: *index,
+                    chain: chain
+                        .packages
+                        .iter()
+                        .map(|(package, features)| (self.id(*package), features.clone()))
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+
+    /// Collects the ways in of the violations at `indexes` in the outcome's violations. Where
+    /// several have the same way in, its kind is the one of them closest to shipped code.
+    fn ways_in(&self, indexes: &[usize]) -> Vec<WayIn> {
+        let mut ways_in = check::WaysIn::new();
+        for &index in indexes {
+            for (&way, &kind) in &self.outcome.violations[index].ways_in {
+                ways_in
+                    .entry(way)
+                    .and_modify(|existing| *existing = (*existing).min(kind))
+                    .or_insert(kind);
+            }
+        }
+        ways_in
+            .into_iter()
+            .map(|((member, dependency), kind)| WayIn {
+                member: self.id(member),
+                dependency: self.id(dependency),
+                kind,
+            })
+            .collect()
+    }
+}
+
+/// Returns the named groups of `rule`'s targets containing `package`, as described on
+/// [`DependencyViolation::target_groups`].
+fn groups(rule: &Rule, package: &Package) -> Vec<String> {
+    rule.targets()
+        .group_chain(package)
+        .into_iter()
+        .map(str::to_owned)
+        .collect()
+}
+
 impl UnusedEntry {
     /// The name of the rule with the entry.
     pub fn rule(&self) -> &str {
@@ -281,6 +465,88 @@ impl UnusedEntry {
     /// Where the entry is written.
     pub fn location(&self) -> EntryLocation {
         self.location
+    }
+}
+
+impl Violation {
+    /// The name of the rule.
+    pub fn rule(&self) -> &str {
+        match self {
+            Self::Dependency(violation) => violation.rule(),
+            Self::Package(violation) => violation.rule(),
+        }
+    }
+
+    /// Why the rule forbids the dependency or package.
+    pub fn reason(&self) -> &str {
+        match self {
+            Self::Dependency(violation) => violation.reason(),
+            Self::Package(violation) => violation.reason(),
+        }
+    }
+
+    /// The kind of the violation's path, as described on [`DependencyViolation::kind`] and
+    /// [`PackageViolation::kind`].
+    pub fn kind(&self) -> PathKind {
+        match self {
+            Self::Dependency(violation) => violation.kind(),
+            Self::Package(violation) => violation.kind(),
+        }
+    }
+
+    /// The target of another violation which causes this one, as described on
+    /// [`DependencyViolation::caused_by`] and [`PackageViolation::caused_by`].
+    pub fn caused_by(&self) -> Option<&PackageId> {
+        match self {
+            Self::Dependency(violation) => violation.caused_by(),
+            Self::Package(violation) => violation.caused_by(),
+        }
+    }
+}
+
+impl PackageViolation {
+    /// The name of the rule.
+    pub fn rule(&self) -> &str {
+        &self.rule
+    }
+
+    /// Why the rule forbids the package.
+    pub fn reason(&self) -> &str {
+        &self.reason
+    }
+
+    /// The forbidden package.
+    pub fn package(&self) -> &PackageId {
+        &self.package
+    }
+
+    /// The named groups containing the package, from one referred to by the rule's `packages`
+    /// down to the innermost, as described on [`DependencyViolation::target_groups`].
+    pub fn groups(&self) -> &[String] {
+        &self.groups
+    }
+
+    /// The kind of build the package is in, closest to shipped code first: normal for a member,
+    /// and otherwise the kind of its [`example`](Self::example) path.
+    pub fn kind(&self) -> PathKind {
+        self.kind
+    }
+
+    /// A path to the package from a member, as (member, the packages after it), ending with the
+    /// package. It's the shortest path of the kind closest to shipped code, from the first member
+    /// by name. `None` if the package is a member, which `cargo build` builds whatever depends
+    /// on it.
+    pub fn example(&self) -> Option<(&PackageId, &[PackageId])> {
+        self.example
+            .as_ref()
+            .map(|route| (&route.source, route.path.as_slice()))
+    }
+
+    /// Another forbidden package of the same rule which causes this one: it's on every forbidden
+    /// path to this one, from every member reaching this one, and those members are exactly the
+    /// members reaching it. So removing the dependencies on it removes this one too.
+    pub fn caused_by(&self) -> Option<&PackageId> {
+        self.caused_by.as_ref()
     }
 }
 
@@ -353,7 +619,13 @@ impl fmt::Display for Report {
         let caused = self.caused();
         for block in &self.blocks {
             f.write_str(separator)?;
-            self.fmt_block(block, &caused, f)?;
+            match block {
+                Block::Dependencies {
+                    violations,
+                    example,
+                } => self.fmt_dependency_block(violations, *example, &caused, f)?,
+                Block::Package(index) => self.fmt_package_block(*index, &caused, f)?,
+            }
             separator = "\n\n";
         }
         for unused in &self.unused_entries {
@@ -374,11 +646,7 @@ impl fmt::Display for Report {
         }
         let mut counts = Vec::new();
         if !self.violations.is_empty() {
-            let rules: BTreeSet<&str> = self
-                .violations
-                .iter()
-                .map(DependencyViolation::rule)
-                .collect();
+            let rules: BTreeSet<&str> = self.violations.iter().map(Violation::rule).collect();
             counts.push(format!(
                 "{} of {}",
                 count(self.violations.len(), "violation"),
@@ -428,18 +696,29 @@ fn fmt_groups(groups: &[String], f: &mut fmt::Formatter<'_>) -> fmt::Result {
 }
 
 impl Report {
-    /// Writes a block of violations.
-    fn fmt_block(
+    /// Returns the dependency violation at `index` in the report's violations.
+    fn dependency(&self, index: usize) -> &DependencyViolation {
+        match &self.violations[index] {
+            Violation::Dependency(violation) => violation,
+            Violation::Package(_) => {
+                unreachable!("a block of dependency violations holds only dependency violations")
+            }
+        }
+    }
+
+    /// Writes a block of dependency violations: those at `violations` in the report's
+    /// violations, with the one at `example` as the example.
+    fn fmt_dependency_block(
         &self,
-        block: &Block,
+        violations: &[usize],
+        example: usize,
         caused: &Caused<'_>,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
-        let example = &self.violations[block.example];
-        let block: Vec<&DependencyViolation> = block
-            .violations
+        let example = self.dependency(example);
+        let block: Vec<&DependencyViolation> = violations
             .iter()
-            .map(|&index| &self.violations[index])
+            .map(|&index| self.dependency(index))
             .collect();
         let block = block.as_slice();
         let target = self.package_name(&example.target);
@@ -466,16 +745,68 @@ impl Report {
         write!(f, "\n  reason: {}", example.reason)
     }
 
-    /// Finds the targets of the violations [caused by](DependencyViolation::caused_by) each
-    /// violation.
+    /// Writes the block of the package violation at `index` in the report's violations.
+    fn fmt_package_block(
+        &self,
+        index: usize,
+        caused: &Caused<'_>,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        let Violation::Package(violation) = &self.violations[index] else {
+            unreachable!("a package block holds a package violation");
+        };
+        let package = self.package_name(&violation.package);
+        write!(
+            f,
+            "error[{}]: {package} is a forbidden package",
+            violation.rule
+        )?;
+        fmt_groups(&violation.groups, f)?;
+        match &violation.example {
+            None => write!(
+                f,
+                "\n  {package} is a workspace member, so `cargo build` builds it"
+            )?,
+            Some(route) => {
+                let ways_in = ways_in_by_member(violation.ways_in.iter());
+                let show_ways = ways_in.values().map(BTreeMap::len).sum::<usize>() > 1;
+                f.write_str(if show_ways { "\n  e.g. " } else { "\n  " })?;
+                self.fmt_route(route, violation.kind, f)?;
+                if show_ways {
+                    f.write_str("\n  brought in by:")?;
+                    for (member, dependencies) in ways_in {
+                        self.fmt_ways_in(&violation.package, member, &dependencies, f)?;
+                    }
+                }
+            }
+        }
+        self.fmt_also_brings_in(&violation.rule, &violation.package, caused, f)?;
+        write!(f, "\n  reason: {}", violation.reason)
+    }
+
+    /// Finds the targets of the violations [caused by](Violation::caused_by) each violation.
     fn caused(&self) -> Caused<'_> {
         let mut caused = Caused::new();
         for violation in &self.violations {
-            if let Some(cause) = &violation.caused_by {
+            let (rule, cause, target, groups) = match violation {
+                Violation::Dependency(violation) => (
+                    &violation.rule,
+                    &violation.caused_by,
+                    &violation.target,
+                    &violation.target_groups,
+                ),
+                Violation::Package(violation) => (
+                    &violation.rule,
+                    &violation.caused_by,
+                    &violation.package,
+                    &violation.groups,
+                ),
+            };
+            if let Some(cause) = cause {
                 caused
-                    .entry((&violation.rule, cause))
+                    .entry((rule, cause))
                     .or_default()
-                    .insert((&violation.target, violation.target_groups.as_slice()));
+                    .insert((target, groups.as_slice()));
             }
         }
         caused

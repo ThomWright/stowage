@@ -8,7 +8,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::graph::{Graph, PackageIndex};
-use crate::rule::Rule;
+use crate::rule::{PathKind, Rule, Shape};
 use search::search_rule;
 pub(crate) use search::{Path, WaysIn};
 
@@ -24,6 +24,10 @@ pub(crate) struct Outcome {
     /// rule, then by their first source, then by target. A violation
     /// [caused by](Violation::caused_by) another is in no block, since it's listed in the other's.
     pub(crate) blocks: Vec<Block>,
+    /// Each workspace member forbidden by a package rule, as (rule index, member), ordered by rule,
+    /// then member. `cargo build` builds every member, so each is a violation whatever depends on
+    /// it, and [`violations`](Self::violations) leaves out dependencies on it.
+    pub(crate) members: Vec<(usize, PackageIndex)>,
 }
 
 /// A dependency forbidden by a rule: a source package depending on a target package.
@@ -58,9 +62,13 @@ pub(crate) struct Block {
 pub(crate) fn check(rules: &[Rule], graph: &Graph) -> Outcome {
     let mut found = Vec::new();
     let mut unused_entries = Vec::new();
+    let mut members = Vec::new();
     for (index, rule) in rules.iter().enumerate() {
+        let rule_members = forbidden_members(rule, graph);
         let (mut rule_found, used) = check_rule(index, rule, graph);
+        rule_found.retain(|violation| !rule_members.contains(&violation.target));
         found.append(&mut rule_found);
+        members.extend(rule_members.into_iter().map(|member| (index, member)));
         unused_entries.extend(
             (0..rule.entries.iter().count())
                 .filter(|entry| !used.contains(entry))
@@ -82,7 +90,35 @@ pub(crate) fn check(rules: &[Rule], graph: &Graph) -> Outcome {
         violations,
         unused_entries,
         blocks,
+        members,
     }
+}
+
+/// Finds the workspace members forbidden by `rule`, if it's a package rule forbidding normal
+/// paths, ordered by index.
+fn forbidden_members(rule: &Rule, graph: &Graph) -> Vec<PackageIndex> {
+    let Shape::Packages(packages) = &rule.shape else {
+        return Vec::new();
+    };
+    if !rule.kinds.contains(&PathKind::Normal) {
+        return Vec::new();
+    }
+    (0..graph.packages().len())
+        .map(PackageIndex::from_index)
+        .filter(|&index| {
+            let package = graph.package(index);
+            package.workspace_member && packages.matches(package)
+        })
+        .collect()
+}
+
+/// Returns the index of the violation shown as the example of `indexes`, some of `violations`
+/// ordered by source: the first whose path has the kind closest to shipped code, then is shortest.
+pub(crate) fn example(violations: &[Violation], indexes: &[usize]) -> Option<usize> {
+    indexes.iter().copied().min_by_key(|&index| {
+        let path = &violations[index].path;
+        (path.kind, path.edges.len())
+    })
 }
 
 /// A block's key: the index of its rule, and its target.
@@ -132,10 +168,7 @@ fn blocks(violations: &[Violation]) -> Vec<Block> {
     blocks
         .into_iter()
         .filter_map(|block| {
-            let example = block.iter().copied().min_by_key(|&index| {
-                let path = &violations[index].path;
-                (path.kind, path.edges.len())
-            })?;
+            let example = example(violations, &block)?;
             Some(Block {
                 violations: block,
                 example,

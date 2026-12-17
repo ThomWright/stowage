@@ -11,7 +11,7 @@ use super::{Config, LoadConfigError, choose_config, config_candidates};
 use crate::diagnostic::ConfigError;
 use crate::workspace::Workspace;
 use crate::workspace::fixtures::fixture;
-use crate::{EntryLocation, UnusedEntry};
+use crate::{EntryLocation, UnusedEntry, Violation};
 
 /// The `orders` rules, broken once each by `orders-broken`.
 const ORDERS_RULES: &str = include_str!("../../tests/fixtures/orders/stowage.toml");
@@ -57,7 +57,10 @@ fn reported(
         .check(workspace)
         .violations()
         .iter()
-        .map(|v| (v.source().name.clone(), v.target().name.clone()))
+        .map(|v| match v {
+            Violation::Dependency(v) => (v.source().name.clone(), v.target().name.clone()),
+            Violation::Package(_) => panic!("expected only dependency violations"),
+        })
         .collect()
 }
 
