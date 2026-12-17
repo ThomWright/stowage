@@ -1,9 +1,12 @@
 //! The resolved dependency graph of a Cargo workspace: its packages, and what Cargo builds for
 //! each workspace member.
 
+use std::cmp::Ordering;
 #[cfg(test)]
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+
+use semver::Version;
 
 /// A workspace's packages, and the resolution of each of its members.
 #[derive(Debug)]
@@ -82,11 +85,40 @@ impl Package {
 /// A package's identity, as Cargo defines its package ID: its name, version and origin. No two
 /// packages in a graph share one, though they can share a name and version, such as a path package
 /// and its crates.io copy.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+///
+/// Package IDs are ordered by name, then version, then origin, with versions in semver order, so
+/// `9.0.0` comes before `10.0.0`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PackageId {
     pub(crate) name: String,
     pub(crate) version: String,
     pub(crate) origin: Origin,
+}
+
+impl Ord for PackageId {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.name
+            .cmp(&other.name)
+            .then_with(|| compare_versions(&self.version, &other.version))
+            .then_with(|| self.origin.cmp(&other.origin))
+    }
+}
+
+impl PartialOrd for PackageId {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// Compares two versions in semver order. Cargo's versions are always semver, but versions which
+/// aren't come after those which are, in text order, so the order stays total.
+fn compare_versions(a: &str, b: &str) -> Ordering {
+    match (Version::parse(a), Version::parse(b)) {
+        (Ok(semver_a), Ok(semver_b)) => semver_a.cmp(&semver_b).then_with(|| a.cmp(b)),
+        (Ok(_), Err(_)) => Ordering::Less,
+        (Err(_), Ok(_)) => Ordering::Greater,
+        (Err(_), Err(_)) => a.cmp(b),
+    }
 }
 
 /// Where a package comes from: what Cargo calls its source.

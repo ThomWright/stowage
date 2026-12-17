@@ -222,3 +222,48 @@ fn an_origin_other_than_crates_io_is_shown_in_full() {
     1 violation of 1 rule
     ");
 }
+
+#[test]
+fn versions_are_listed_in_version_order() {
+    let version = |version: &str| PackageId {
+        version: version.to_owned(),
+        ..id("v")
+    };
+    // `s` reaches `t` through both versions of `v`.
+    let violation = Violation {
+        path: vec![version("9.0.0"), id("t")],
+        ways_in: vec![
+            WayIn {
+                member: id("s"),
+                dependency: version("10.0.0"),
+                kind: EdgeKind::Normal,
+            },
+            WayIn {
+                member: id("s"),
+                dependency: version("9.0.0"),
+                kind: EdgeKind::Normal,
+            },
+        ],
+        ..violation("s", &["v", "t"], PathKind::Normal, &[])
+    };
+    let report = Report {
+        blocks: vec![Block {
+            violations: vec![0],
+            example: 0,
+        }],
+        violations: vec![violation],
+        unused_entries: Vec::new(),
+        warnings: Vec::new(),
+        ambiguous_names: BTreeSet::from(["v".to_owned()]),
+        ambiguous_versions: BTreeSet::new(),
+    };
+    insta::assert_snapshot!(report.to_string(), @"
+    error[r]: s depends on t
+      e.g. s → v@9.0.0 → t
+      brought in by:
+      - s via v@9.0.0, v@10.0.0
+      reason: Because.
+
+    1 violation of 1 rule
+    ");
+}

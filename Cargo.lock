@@ -517,6 +517,7 @@ dependencies = [
  "guppy",
  "insta",
  "proptest",
+ "semver",
  "serde",
  "thiserror",
  "toml",

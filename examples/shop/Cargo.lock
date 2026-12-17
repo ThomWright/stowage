@@ -383,6 +383,7 @@ name = "stowage-rules"
 version = "0.1.0"
 dependencies = [
  "guppy",
+ "semver",
  "serde",
  "thiserror",
  "toml",
