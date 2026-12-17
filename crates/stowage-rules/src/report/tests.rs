@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{DependencyViolation, Report, UnusedEntry, WayIn};
+use super::{DependencyViolation, Report, Route, UnusedEntry, WayIn};
 use crate::check::Block;
 use crate::graph::{EdgeKind, Origin, PackageId};
 use crate::rule::{EntryLocation, PathKind};
@@ -40,20 +40,22 @@ fn violation_of(
 ) -> DependencyViolation {
     DependencyViolation {
         rule: "r".to_owned(),
-        // A dev path's dev edge is always its first. A build path's is taken to be its last,
-        // unless a test sets another.
-        kind_hop: match kind {
-            PathKind::Normal => None,
-            PathKind::Build => Some(path.len() - 1),
-            PathKind::Dev => Some(0),
-        },
         reason: "Because.".to_owned(),
-        source: id(source),
         target: id(target),
         target_groups: Vec::new(),
         kind,
-        path: path.iter().map(|name| id(name)).collect(),
-        optional_hops: Vec::new(),
+        route: Route {
+            source: id(source),
+            path: path.iter().map(|name| id(name)).collect(),
+            // A dev path's dev edge is always its first. A build path's is taken to be its last,
+            // unless a test sets another.
+            kind_hop: match kind {
+                PathKind::Normal => None,
+                PathKind::Build => Some(path.len() - 1),
+                PathKind::Dev => Some(0),
+            },
+            optional_hops: Vec::new(),
+        },
         ways_in: ways_in
             .iter()
             .map(|&(member, dependency, kind)| WayIn {
@@ -70,7 +72,7 @@ fn violation_of(
 /// example.
 fn report(violations: Vec<DependencyViolation>) -> String {
     let example = (0..violations.len())
-        .min_by_key(|&index| violations[index].path.len())
+        .min_by_key(|&index| violations[index].route.path.len())
         .expect("a block has a violation");
     Report {
         blocks: vec![Block {
@@ -142,15 +144,13 @@ fn a_way_in_found_by_several_violations_has_its_kind_closest_to_shipped_code() {
 #[test]
 fn a_paths_kind_is_labelled_on_its_first_hop_of_that_kind() {
     // `x` is a build dependency of `a`, so every edge after it is a build edge too.
-    let violation = DependencyViolation {
-        kind_hop: Some(0),
-        ..violation(
-            "a",
-            &["x", "y", "t"],
-            PathKind::Build,
-            &[("a", "x", EdgeKind::Build)],
-        )
-    };
+    let mut violation = violation(
+        "a",
+        &["x", "y", "t"],
+        PathKind::Build,
+        &[("a", "x", EdgeKind::Build)],
+    );
+    violation.route.kind_hop = Some(0);
     insta::assert_snapshot!(report(vec![violation]), @r"
     error[r]: a depends on t
       a → x (build) → y → t
@@ -166,16 +166,16 @@ fn an_origin_other_than_crates_io_is_shown_in_full() {
         origin: Origin::External("git+https://github.com/o/t?rev=abc#abc1234".to_owned()),
         ..id("t")
     };
-    let violation = DependencyViolation {
+    let mut violation = DependencyViolation {
         target: git.clone(),
-        path: vec![git.clone()],
         ways_in: vec![WayIn {
             member: id("a"),
-            dependency: git,
+            dependency: git.clone(),
             kind: EdgeKind::Normal,
         }],
         ..violation("a", &["t"], PathKind::Normal, &[])
     };
+    violation.route.path = vec![git];
     let report = Report {
         blocks: vec![Block {
             violations: vec![0],
@@ -203,8 +203,7 @@ fn versions_are_listed_in_version_order() {
         ..id("v")
     };
     // `s` reaches `t` through both versions of `v`.
-    let violation = DependencyViolation {
-        path: vec![version("9.0.0"), id("t")],
+    let mut violation = DependencyViolation {
         ways_in: vec![
             WayIn {
                 member: id("s"),
@@ -219,6 +218,7 @@ fn versions_are_listed_in_version_order() {
         ],
         ..violation("s", &["v", "t"], PathKind::Normal, &[])
     };
+    violation.route.path = vec![version("9.0.0"), id("t")];
     let report = Report {
         blocks: vec![Block {
             violations: vec![0],
@@ -247,16 +247,16 @@ fn the_workspace_root_package_is_shown_as_the_workspace_root() {
         origin: Origin::Path(String::new()),
         ..id("t")
     };
-    let violation = DependencyViolation {
+    let mut violation = DependencyViolation {
         target: root.clone(),
-        path: vec![root.clone()],
         ways_in: vec![WayIn {
             member: id("a"),
-            dependency: root,
+            dependency: root.clone(),
             kind: EdgeKind::Normal,
         }],
         ..violation("a", &["t"], PathKind::Normal, &[])
     };
+    violation.route.path = vec![root];
     let report = Report {
         blocks: vec![Block {
             violations: vec![0],

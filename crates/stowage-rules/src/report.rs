@@ -92,27 +92,33 @@ pub struct Report {
 pub struct DependencyViolation {
     rule: String,
     reason: String,
-    source: PackageId,
     target: PackageId,
     target_groups: Vec<String>,
     kind: PathKind,
-    path: Vec<PackageId>,
-    /// The index in `path` of the first hop by an edge of the path's kind, which is where the path
-    /// becomes that kind. `None` for a normal path.
-    kind_hop: Option<usize>,
-    /// The hops of `path` to optional dependencies, with the features turning each on. Only found
-    /// for a violation shown as its block's example, and empty for the others.
-    optional_hops: Vec<OptionalHop>,
+    route: Route,
     ways_in: Vec<WayIn>,
     /// The violation this one is folded under, as described on [`DependencyViolation::caused_by`].
     caused_by: Option<PackageId>,
 }
 
-/// A hop on the path of a [`DependencyViolation`] to an optional dependency, with the features
-/// turning it on.
+/// A path from a source member to a target, as a report shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Route {
+    source: PackageId,
+    /// The packages after the source, ending with the target.
+    path: Vec<PackageId>,
+    /// The index in `path` of the first hop by an edge of the path's kind, which is where the path
+    /// becomes that kind. `None` for a normal path.
+    kind_hop: Option<usize>,
+    /// The hops of `path` to optional dependencies, with the features turning each on. Only found
+    /// for a block's example, and empty for the others.
+    optional_hops: Vec<OptionalHop>,
+}
+
+/// A hop on a [`Route`] to an optional dependency, with the features turning it on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct OptionalHop {
-    /// The index in the violation's `path` of the hop to the optional dependency.
+    /// The index in the route's `path` of the hop to the optional dependency.
     index: usize,
     /// Each package on the chain of features turning the dependency on, from the source, with its
     /// features on the chain, as described on [`FeatureChain`](crate::workspace::FeatureChain).
@@ -164,7 +170,6 @@ impl Report {
                 DependencyViolation {
                     rule: rule.name.clone(),
                     reason: rule.reason.clone(),
-                    source: source.id.clone(),
                     target: target.id.clone(),
                     target_groups: rule
                         .targets()
@@ -173,27 +178,30 @@ impl Report {
                         .map(str::to_owned)
                         .collect(),
                     kind: path.kind,
-                    path: path.edges.iter().map(|edge| id(edge.to.package)).collect(),
-                    kind_hop: match path.kind {
-                        PathKind::Normal => None,
-                        kind @ (PathKind::Build | PathKind::Dev) => path
-                            .edges
-                            .iter()
-                            .position(|edge| PathKind::of_edge(edge.kind) == kind),
-                    },
-                    optional_hops: chains
-                        .get(&index)
-                        .into_iter()
-                        .flatten()
-                        .map(|(index, chain)| OptionalHop {
-                            index: *index,
-                            chain: chain
-                                .packages
+                    route: Route {
+                        source: source.id.clone(),
+                        path: path.edges.iter().map(|edge| id(edge.to.package)).collect(),
+                        kind_hop: match path.kind {
+                            PathKind::Normal => None,
+                            kind @ (PathKind::Build | PathKind::Dev) => path
+                                .edges
                                 .iter()
-                                .map(|(package, features)| (id(*package), features.clone()))
-                                .collect(),
-                        })
-                        .collect(),
+                                .position(|edge| PathKind::of_edge(edge.kind) == kind),
+                        },
+                        optional_hops: chains
+                            .get(&index)
+                            .into_iter()
+                            .flatten()
+                            .map(|(index, chain)| OptionalHop {
+                                index: *index,
+                                chain: chain
+                                    .packages
+                                    .iter()
+                                    .map(|(package, features)| (id(*package), features.clone()))
+                                    .collect(),
+                            })
+                            .collect(),
+                    },
                     ways_in: violation
                         .ways_in
                         .into_iter()
@@ -289,7 +297,7 @@ impl DependencyViolation {
 
     /// The workspace member with the forbidden dependency.
     pub fn source(&self) -> &PackageId {
-        &self.source
+        &self.route.source
     }
 
     /// The target package, at the end of the path.
@@ -317,7 +325,7 @@ impl DependencyViolation {
     /// dependencies, and the last is the target, so a direct dependency's path is the target
     /// alone.
     pub fn path(&self) -> &[PackageId] {
-        &self.path
+        &self.route.path
     }
 
     /// The target of another violation which causes this one, so removing that dependency removes
@@ -437,33 +445,24 @@ impl Report {
         let target = self.package_name(&example.target);
         write!(f, "error[{}]: ", example.rule)?;
         if let [violation] = block {
-            let source = self.package_name(&violation.source);
+            let source = self.package_name(&violation.route.source);
             write!(f, "{source} depends on {target}")?;
         } else {
             write!(f, "{} depend on {target}", count(block.len(), "member"))?;
         }
         fmt_groups(&example.target_groups, f)?;
-        let ways_in = ways_in_by_member(block);
+        let ways_in = ways_in_by_member(block.iter().flat_map(|violation| &violation.ways_in));
         let several_ways = ways_in.values().map(BTreeMap::len).sum::<usize>() > 1;
         let show_ways = block.len() > 1 || several_ways;
         f.write_str(if show_ways { "\n  e.g. " } else { "\n  " })?;
-        f.write_str(&self.package_name(&example.source))?;
-        for (index, package) in example.path.iter().enumerate() {
-            write!(f, " → {}", self.package_name(package))?;
-            if example.kind_hop == Some(index) {
-                f.write_str(kind_label(example.kind))?;
-            }
-        }
-        for optional in &example.optional_hops {
-            self.fmt_optional_hop(example, optional, f)?;
-        }
+        self.fmt_route(&example.route, example.kind, f)?;
         if show_ways {
             f.write_str("\n  brought in by:")?;
             for (member, dependencies) in ways_in {
-                self.fmt_ways_in(example, member, &dependencies, f)?;
+                self.fmt_ways_in(&example.target, member, &dependencies, f)?;
             }
         }
-        self.fmt_also_brings_in(example, caused, f)?;
+        self.fmt_also_brings_in(&example.rule, &example.target, caused, f)?;
         write!(f, "\n  reason: {}", example.reason)
     }
 
@@ -482,14 +481,31 @@ impl Report {
         caused
     }
 
-    /// Writes the targets of the violations caused by `example`'s, if there are any, by name.
+    /// Writes `route`, a path of `kind`, then the features turning on its optional hops.
+    fn fmt_route(&self, route: &Route, kind: PathKind, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.package_name(&route.source))?;
+        for (index, package) in route.path.iter().enumerate() {
+            write!(f, " → {}", self.package_name(package))?;
+            if route.kind_hop == Some(index) {
+                f.write_str(kind_label(kind))?;
+            }
+        }
+        for optional in &route.optional_hops {
+            self.fmt_optional_hop(route, optional, f)?;
+        }
+        Ok(())
+    }
+
+    /// Writes the targets of the violations of `rule` caused by the one to `target`, if there are
+    /// any, by name.
     fn fmt_also_brings_in(
         &self,
-        example: &DependencyViolation,
+        rule: &str,
+        target: &PackageId,
         caused: &Caused<'_>,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
-        let Some(caused) = caused.get(&(example.rule.as_str(), &example.target)) else {
+        let Some(caused) = caused.get(&(rule, target)) else {
             return Ok(());
         };
         let mut separator = "\n  also brings in: ";
@@ -502,11 +518,11 @@ impl Report {
     }
 
     /// Writes one line of a block's ways in: `member`, which depends on each of `dependencies` by
-    /// an edge of the given kind. If one of them is the block's target, the member is marked as
+    /// an edge of the given kind. If one of them is the block's `target`, the member is marked as
     /// depending on it directly, as in `- lib (directly), and via codec-compat`.
     fn fmt_ways_in(
         &self,
-        example: &DependencyViolation,
+        target: &PackageId,
         member: &PackageId,
         dependencies: &BTreeMap<&PackageId, EdgeKind>,
         f: &mut fmt::Formatter<'_>,
@@ -514,9 +530,9 @@ impl Report {
         write!(f, "\n  - {}", self.package_name(member))?;
         let mut via = dependencies
             .iter()
-            .filter(|&(&dependency, _)| *dependency != example.target)
+            .filter(|&(&dependency, _)| dependency != target)
             .peekable();
-        if let Some(kind) = dependencies.get(&example.target) {
+        if let Some(kind) = dependencies.get(target) {
             let kind = match PathKind::of_edge(*kind) {
                 PathKind::Normal => "",
                 PathKind::Build => ", build",
@@ -540,18 +556,18 @@ impl Report {
         Ok(())
     }
 
-    /// Writes the features turning on an optional hop of `example`'s path.
+    /// Writes the features turning on an optional hop of `route`.
     fn fmt_optional_hop(
         &self,
-        example: &DependencyViolation,
+        route: &Route,
         optional: &OptionalHop,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
         let from = match optional.index.checked_sub(1) {
-            Some(previous) => &example.path[previous],
-            None => &example.source,
+            Some(previous) => &route.path[previous],
+            None => &route.source,
         };
-        let dependency = self.package_name(&example.path[optional.index]);
+        let dependency = self.package_name(&route.path[optional.index]);
         write!(
             f,
             "\n  {}'s optional dependency on {dependency} is turned on by:\n    ",
@@ -615,10 +631,10 @@ fn edge_kind_label(kind: EdgeKind) -> &'static str {
 /// Collects the ways in of a block's violations, by member, then dependency. Where a member has
 /// several edges to a dependency, the kind is the one of them closest to shipped code.
 fn ways_in_by_member<'a>(
-    block: &[&'a DependencyViolation],
+    ways_in: impl Iterator<Item = &'a WayIn>,
 ) -> BTreeMap<&'a PackageId, BTreeMap<&'a PackageId, EdgeKind>> {
     let mut by_member: BTreeMap<&PackageId, BTreeMap<&PackageId, EdgeKind>> = BTreeMap::new();
-    for way in block.iter().flat_map(|violation| &violation.ways_in) {
+    for way in ways_in {
         by_member
             .entry(&way.member)
             .or_default()
