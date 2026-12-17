@@ -193,7 +193,8 @@ struct OptionalHop {
 struct WayIn {
     member: PackageId,
     dependency: PackageId,
-    /// Of the member's edges to the dependency on forbidden paths, the kind closest to shipped code.
+    /// Of the member's edges to the dependency on forbidden paths, the kind closest to shipped
+    /// code.
     kind: EdgeKind,
 }
 
