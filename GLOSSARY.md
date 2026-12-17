@@ -42,9 +42,15 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
 ## Stowage terms
 
-- **Rule** – a `[[forbid]]` table in `stowage.toml`
+- **Rule** – a `[[forbid]]` table in `stowage.toml`: a dependency rule or a package rule
+
+- **Dependency rule** – a rule with `from` and `to`
 
   It forbids its sources from depending on its targets.
+
+- **Package rule** – a rule with `packages`
+
+  It forbids packages in the build: a workspace member it chooses, or a package it chooses which a member reaches by a path of one of the rule's path kinds. A member is forbidden only if the rule checks normal paths, since `cargo build` builds every member.
 
 - **Source** (of a rule) – a workspace member chosen by a rule's `from`
 
@@ -74,9 +80,9 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
   Direct checks a source's own dependencies. Transitive checks their dependencies too.
 
-- **Violation** – a dependency of a source on a target, forbidden by a rule
+- **Violation** – a dependency of a source on a target, forbidden by a dependency rule, or a package forbidden by a package rule
 
-  The report shows one example path for each rule and target. It's the shortest path of the kind closest to shipped code: normal, then build, then dev.
+  The report shows one example path for each rule and target, and for each package forbidden by a package rule, unless it's a member. It's the shortest path of the kind closest to shipped code: normal, then build, then dev.
 
 - **Exception** – an `allow` entry in a rule: a dependency of one source on one target, with a reason
 

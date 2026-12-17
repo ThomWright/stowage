@@ -61,7 +61,11 @@ For a complete workspace, see [`examples/shop`](https://github.com/ThomWright/st
 
 ## Rules
 
-Each `[[forbid]]` table forbids packages in `from` from depending on packages in `to`:
+Each `[[forbid]]` table is a rule. A dependency rule forbids dependencies between packages, and a package rule forbids packages altogether.
+
+### Dependency rules
+
+A dependency rule forbids packages in `from` from depending on packages in `to`:
 
 | Key | Meaning | Default |
 | --- | --- | --- |
@@ -75,11 +79,51 @@ Each `[[forbid]]` table forbids packages in `from` from depending on packages in
 
 The report groups violations by rule and forbidden package. Each group shows an example path, and the members whose own dependencies bring the package in. Removing those dependencies fixes every violation in the group.
 
+### Package rules
+
+A package rule forbids packages anywhere in the build. It has `packages` in place of `from`, `to` and `reach`:
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `name` | A unique name for reports: letters, digits, `-` and `_`. | Required |
+| `packages` | The forbidden packages, [chosen](#choosing-packages) from every package. | Required |
+| `kinds` | The [path kinds](#path-kinds) to check: `"normal"`, `"build"` and `"dev"`. | All three |
+| `reason` | Why, shown in the report. | Required |
+
+A package is a violation if a workspace member reaches it by a path of a kind in `kinds`. So this rule forbids async runtimes from the production build, but allows them in tests:
+
+```toml
+[[forbid]]
+name = "no-async-runtime"
+packages = ["tokio", "async-std"]
+kinds = ["normal", "build"]
+reason = "Checking a dependency graph needs no async runtime."
+```
+
+A workspace member is a violation too, if `kinds` includes `"normal"`, even when nothing depends on it, since `cargo build` builds every member. So a package rule can check that every member is in a layer:
+
+```toml
+[groups]
+entrypoints = { name = ["orders-api", "orders-worker"] }
+adapters = { name = "orders-db" }
+domain = { name = ["orders-domain", "orders-ids"] }
+layers = { group = ["entrypoints", "adapters", "domain"] }
+
+[[forbid]]
+name = "every-member-is-in-a-layer"
+packages = { workspace = true, except = { group = "layers" } }
+reason = "The layering rules only check members in a layer."
+```
+
+The report shows each forbidden package once, however many members reach it, with an example path and the members whose own dependencies bring it in. A forbidden member has no path.
+
+Package rules have no [exceptions](#exceptions) or [known violations](#adopting-a-rule) yet.
+
 Mistakes in `stowage.toml`, such as a misspelt key or an unknown group, fail the test before any rule is checked.
 
 ## Choosing packages
 
-`from` and `to` each take a package name, a list of package names, an inline group or named groups.
+`packages`, `from` and `to` each take a package name, a list of package names, an inline group or named groups.
 
 A package name can use `*` to match any sequence of characters, including none, and `?` to match exactly one. Case, and `-` versus `_`, are ignored, as on crates.io.
 
@@ -193,6 +237,18 @@ reason = "Being moved into orders-db."
 `reason` is optional here. Known violations aren't reported, but new ones are. Once one is fixed, its entry matches nothing and fails the test, so the list can only shrink.
 
 Known violations are debt, to be fixed. For a dependency which is meant to stay, use `allow` instead.
+
+A package rule can't have known violations yet. To adopt a ban on a package the workspace already has, write it as a dependency rule from every member until the package is gone, and list its known violations:
+
+```toml
+[[forbid]]
+name = "no-async-runtime"
+from = { workspace = true }
+to = ["tokio", "async-std"]
+reach = "transitive"
+kinds = ["normal", "build"]
+reason = "Checking a dependency graph needs no async runtime."
+```
 
 ## Checked dependencies
 
