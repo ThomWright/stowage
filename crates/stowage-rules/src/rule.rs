@@ -15,8 +15,8 @@ use crate::group::{Group, Groups, is_valid_name};
 
 use def::ShapeDef;
 pub(crate) use def::{KnownViolationDef, RuleDef};
+pub(crate) use entry::Entries;
 pub use entry::EntryLocation;
-pub(crate) use entry::{Entries, KNOWN_VIOLATIONS_FILE};
 
 /// A `[[forbid]]` rule.
 #[derive(Debug)]

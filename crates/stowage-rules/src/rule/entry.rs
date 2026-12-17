@@ -7,9 +7,6 @@ use crate::diagnostic::ConfigError;
 use crate::graph::Package;
 use crate::group::normalise;
 
-/// The file of known violations, next to `stowage.toml`.
-pub(crate) const KNOWN_VIOLATIONS_FILE: &str = "stowage-violations.toml";
-
 /// A rule's entries: its `allow` entries in the order they're written, then its known
 /// violations in the order they're written.
 #[derive(Debug, Default)]

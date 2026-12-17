@@ -12,7 +12,7 @@ use crate::explain;
 use crate::graph::Package;
 use crate::group::{GroupDef, Groups};
 use crate::report::Report;
-use crate::rule::{KNOWN_VIOLATIONS_FILE, KnownViolationDef, Rule, RuleDef};
+use crate::rule::{KnownViolationDef, Rule, RuleDef};
 use crate::workspace::Workspace;
 
 /// The groups and rules of a config, validated against a workspace.
@@ -27,6 +27,9 @@ mod tests;
 
 /// The config file, at the workspace root or in its `.config` directory.
 const CONFIG_FILE: &str = "stowage.toml";
+
+/// The file of known violations, next to the config file.
+pub(crate) const KNOWN_VIOLATIONS_FILE: &str = "stowage-violations.toml";
 
 /// The directory, under the workspace root, for tools' config files.
 const CONFIG_DIR: &str = ".config";
