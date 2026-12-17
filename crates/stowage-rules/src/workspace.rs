@@ -201,8 +201,12 @@ impl Features {
     fn optional_link(&self, edge: Edge) -> Option<PackageLink<'_>> {
         let from = &self.guppy_ids[edge.from.package.index()];
         let to = &self.guppy_ids[edge.to.package.index()];
-        self.guppy
-            .metadata(from)
+        let metadata = self.guppy.metadata(from);
+        debug_assert!(
+            metadata.is_ok(),
+            "a package in the graph has no metadata: {metadata:?}"
+        );
+        metadata
             .ok()?
             .direct_links()
             .find(|link| link.to().id() == to && is_optional(link, edge))
@@ -210,19 +214,25 @@ impl Features {
 
     /// Resolves the features in the resolution of `member`, which must be a workspace member.
     /// `None` if they can't be resolved, which doesn't happen, as the member was resolved with the
-    /// same options when the graph was loaded.
+    /// same options when the graph was loaded. Debug builds panic instead.
     ///
     /// Features are resolved again for each call, rather than kept from loading, because keeping
     /// every member's features makes loading a big workspace much slower.
     pub(crate) fn member_features(&self, member: PackageIndex) -> Option<MemberFeatures<'_>> {
         let member = &self.guppy_ids[member.index()];
-        let metadata = self.guppy.metadata(member).ok()?;
+        let metadata = self.guppy.metadata(member);
+        debug_assert!(metadata.is_ok(), "a member has no metadata: {metadata:?}");
+        let metadata = metadata.ok()?;
         let cargo_set = CargoSet::new(
             metadata.to_feature_set(StandardFeatures::All),
             self.guppy.feature_graph().resolve_none(),
             &cargo_options(),
-        )
-        .ok()?;
+        );
+        debug_assert!(
+            cargo_set.is_ok(),
+            "a member's features don't resolve again: {cargo_set:?}"
+        );
+        let cargo_set = cargo_set.ok()?;
         Some(MemberFeatures {
             features: self,
             member,
@@ -240,7 +250,7 @@ impl MemberFeatures<'_> {
     /// Finds the shortest chain of features turning on the dependency of `edge`, if it's
     /// [optional](Features::is_optional). `edge` must be in the member's resolution. `None` if it
     /// isn't optional, or no chain turns it on, which doesn't happen for an edge in the member's
-    /// resolution.
+    /// resolution. Debug builds panic instead of returning `None` for an optional edge.
     pub(crate) fn chain(&self, edge: Edge) -> Option<FeatureChain> {
         let link = self.features.optional_link(edge)?;
         let start = (
@@ -265,6 +275,10 @@ impl MemberFeatures<'_> {
                 }
             }
         }
+        debug_assert!(
+            false,
+            "no chain of features turns on optional edge {edge:?}"
+        );
         None
     }
 
