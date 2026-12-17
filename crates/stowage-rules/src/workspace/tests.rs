@@ -160,7 +160,7 @@ fn a_proc_macro_member_is_built_for_the_host_with_its_declared_kinds() {
 }
 
 #[test]
-fn dependencies_on_bin_only_crates_are_ignored() {
+fn dependencies_on_bin_only_packages_are_ignored() {
     let workspace = fixture("bin-only");
     let graph = workspace.graph();
 

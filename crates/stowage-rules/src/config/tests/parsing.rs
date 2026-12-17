@@ -70,7 +70,7 @@ fn config_without_rules_is_warned_about() {
 // Ways of naming packages in a rule. Each of these configs is valid.
 
 #[test]
-fn rules_may_name_crates_directly() {
+fn rules_may_name_packages_directly() {
     let toml = r#"
         [[forbid]]
         name = "one-package"
@@ -141,7 +141,7 @@ fn rules_may_have_inline_groups() {
 }
 
 #[test]
-fn groups_may_leave_crates_out_with_except() {
+fn groups_may_leave_packages_out_with_except() {
     let toml = r#"
         [groups]
         libraries = { workspace = true, except = "api" }
@@ -505,7 +505,7 @@ fn group_names_may_only_use_letters_digits_dashes_and_underscores() {
 }
 
 #[test]
-fn patterns_may_only_use_crate_name_characters_and_wildcards() {
+fn patterns_may_only_use_package_name_characters_and_wildcards() {
     assert_eq!(
         errors(
             r#"
@@ -860,7 +860,7 @@ fn rules_and_groups_using_a_group_which_failed_its_member_check_get_no_extra_err
 }
 
 #[test]
-fn crates_and_inline_groups_in_from_must_match_a_member() {
+fn packages_and_inline_groups_in_from_must_match_a_member() {
     assert_eq!(
         errors(
             r#"
@@ -1110,7 +1110,7 @@ fn a_group_whose_except_leaves_out_every_member_matches_none() {
 }
 
 #[test]
-fn crates_and_groups_of_external_crates_may_match_nothing() {
+fn packages_and_groups_of_external_packages_may_match_nothing() {
     // Forbidding a package before anyone adds it is the point of these rules.
     let toml = r#"
         [groups]
@@ -1393,7 +1393,7 @@ fn allow_entries_match_names_as_groups_do() {
 }
 
 #[test]
-fn an_allow_entry_from_a_crate_not_checked_by_the_rule_is_an_error() {
+fn an_allow_entry_from_a_package_not_checked_by_the_rule_is_an_error() {
     assert_eq!(
         errors(&rule_allowing(
             r#"[
@@ -1423,7 +1423,7 @@ fn an_allow_entry_from_a_crate_not_checked_by_the_rule_is_an_error() {
 }
 
 #[test]
-fn an_allow_entry_to_a_crate_not_forbidden_by_the_rule_is_an_error() {
+fn an_allow_entry_to_a_package_not_forbidden_by_the_rule_is_an_error() {
     assert_eq!(
         errors(&rule_allowing(
             r#"[

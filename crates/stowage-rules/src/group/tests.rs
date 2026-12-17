@@ -199,7 +199,7 @@ fn references_may_be_nested() {
 /// The chain runs from the groups the group refers to, down to the innermost named group
 /// containing the package, taking the first group in written order at each step.
 #[test]
-fn the_group_chain_names_each_group_down_to_the_crate() {
+fn the_group_chain_names_each_group_down_to_the_package() {
     let groups = parse(
         r#"
         grpc = { name = "tonic" }

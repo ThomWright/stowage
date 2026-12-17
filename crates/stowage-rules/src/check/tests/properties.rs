@@ -27,7 +27,7 @@ const NAMES: [&str; 4] = ["a", "b", "c", "d"];
 const VERSIONS: [&str; 2] = ["1.0.0", "2.0.0"];
 
 /// Where a generated package outside the workspace comes from. Packages with the same name and
-/// version can come from different places, like a path crate and its crates.io copy.
+/// version can come from different places, like a path package and its crates.io copy.
 #[derive(Debug, Clone, Copy)]
 enum Place {
     CratesIo,
@@ -631,7 +631,7 @@ proptest! {
     /// Leaving a package out of a rule's `to` removes the violations of that package, and no
     /// others.
     #[test]
-    fn except_removes_only_violations_of_its_crate(case in cases()) {
+    fn except_removes_only_violations_of_its_package(case in cases()) {
         let graph = case.workspace.graph();
         let config = case.config(Change::default());
         let outcome = check(config.rules(), &graph);

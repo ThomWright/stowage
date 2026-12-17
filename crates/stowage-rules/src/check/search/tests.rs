@@ -161,7 +161,7 @@ mod examples {
     /// Such as a package that's a dev-dependency of the source, and also a normal dependency of one
     /// of the source's other dependencies.
     #[test]
-    fn a_crate_reached_first_by_a_less_serious_path_is_still_searched_through() {
+    fn a_package_reached_first_by_a_less_serious_path_is_still_searched_through() {
         let dev_path = [
             dev(on_target(S), on_target(A)),
             normal(on_target(A), on_target(T)),
@@ -646,7 +646,7 @@ mod folding {
     }
 
     #[test]
-    fn nothing_is_folded_under_a_crate_with_an_exception() {
+    fn nothing_is_folded_under_a_package_with_an_exception() {
         let edges = [
             normal(on_target(S), on_target(U)),
             normal(on_target(U), on_target(T)),

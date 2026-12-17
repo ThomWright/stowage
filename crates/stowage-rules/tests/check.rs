@@ -178,7 +178,7 @@ fn a_target_reached_by_several_edges_is_reported_once_with_the_most_serious_kind
 }
 
 #[test]
-fn a_crate_named_in_a_rule_is_a_target() {
+fn a_package_named_in_a_rule_is_a_target() {
     let toml = r#"
         [[forbid]]
         name = "r"
@@ -297,7 +297,7 @@ fn a_target_in_a_nested_group_is_labelled_with_each_group_down_to_it() {
 }
 
 #[test]
-fn an_inline_group_may_leave_crates_out_of_a_named_group() {
+fn an_inline_group_may_leave_packages_out_of_a_named_group() {
     let toml = r#"
         [groups]
         sql = { name = "sqlx-core" }
@@ -324,7 +324,7 @@ fn an_inline_group_may_leave_crates_out_of_a_named_group() {
 }
 
 #[test]
-fn except_leaves_crates_out_of_the_sources() {
+fn except_leaves_packages_out_of_the_sources() {
     let toml = r#"
         [[forbid]]
         name = "r"
@@ -339,7 +339,7 @@ fn except_leaves_crates_out_of_the_sources() {
 }
 
 #[test]
-fn except_leaves_crates_out_of_the_targets() {
+fn except_leaves_packages_out_of_the_targets() {
     let toml = r#"
         [groups]
         external = { workspace = false, except = "serde" }
@@ -407,7 +407,7 @@ fn except_may_leave_a_named_group_out_of_the_targets() {
 /// A transitive rule searches through a package left out of its targets, so `except` can say a
 /// package may only build on certain others.
 #[test]
-fn a_transitive_rule_searches_through_crates_left_out_of_its_targets() {
+fn a_transitive_rule_searches_through_packages_left_out_of_its_targets() {
     // `api` reaches `dual` only through `domain`, which isn't a target. `domain`'s optional
     // `serde` is off, because `api` doesn't turn it on. `sqlx-core` is behind `shared`, a
     // target, so it's reported too.
@@ -947,7 +947,7 @@ const NOTHING_DEPENDS_ON_LIB: &str = r#"
 "#;
 
 #[test]
-fn a_crate_can_be_its_own_target() {
+fn a_package_can_be_its_own_target() {
     // `lib ┄┄(dev)┄┄► lib-testing ──► lib`.
     assert_eq!(
         violations(NOTHING_DEPENDS_ON_LIB, &DEV_CYCLE),
@@ -964,7 +964,7 @@ fn a_crate_can_be_its_own_target() {
 }
 
 #[test]
-fn an_allow_entry_from_a_crate_to_itself_allows_its_cycle() {
+fn an_allow_entry_from_a_package_to_itself_allows_its_cycle() {
     let toml = format!(
         r#"{NOTHING_DEPENDS_ON_LIB}
     allow = [{{ from = "lib", to = "lib", reason = "Its tests use lib-testing." }}]
@@ -1226,7 +1226,7 @@ fn optional_hops_show_the_features_turning_them_on() {
 }
 
 #[test]
-fn crate_names_with_several_versions_are_shown_with_their_version() {
+fn package_names_with_several_versions_are_shown_with_their_version() {
     insta::assert_snapshot!(report(CODEC, &VERSIONS), @"
     error[no-codec]: app depends on codec@1.0.0
       app → codec@1.0.0

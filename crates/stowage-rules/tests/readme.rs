@@ -90,7 +90,7 @@ fn is_manifest(block: &str) -> bool {
 
 #[test]
 fn every_config_in_the_readme_is_valid() {
-    let graph = common::fixture("orders");
+    let workspace = common::fixture("orders");
     let configs: Vec<String> = toml_blocks(README)
         .into_iter()
         .filter(|block| !is_manifest(block) && !is_known_violations(block))
@@ -98,7 +98,7 @@ fn every_config_in_the_readme_is_valid() {
     assert!(!configs.is_empty(), "the README has no configs");
 
     for config in configs {
-        if let Err(errors) = Config::parse(&config, &graph) {
+        if let Err(errors) = Config::parse(&config, &workspace) {
             panic!("invalid config in the README:\n{config}\n{errors}");
         }
     }
@@ -106,7 +106,7 @@ fn every_config_in_the_readme_is_valid() {
 
 #[test]
 fn the_getting_started_report_is_the_real_one() {
-    let graph = common::fixture("orders-broken");
+    let workspace = common::fixture("orders-broken");
     let config = toml_blocks(README)
         .into_iter()
         .find(|block| !is_manifest(block))
@@ -116,9 +116,9 @@ fn the_getting_started_report_is_the_real_one() {
         .next()
         .expect("the README has a report");
 
-    let config = Config::parse(&config, &graph).expect("the config is valid");
+    let config = Config::parse(&config, &workspace).expect("the config is valid");
 
-    assert_eq!(config.check(&graph).to_string().trim(), report.trim());
+    assert_eq!(config.check(&workspace).to_string().trim(), report.trim());
 }
 
 #[test]

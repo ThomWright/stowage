@@ -113,7 +113,7 @@ fn reach_and_kinds_can_be_set() {
 }
 
 #[test]
-fn crate_names_are_inline_groups() {
+fn package_names_are_inline_groups() {
     let one = rule(
         r#"
         name = "r"

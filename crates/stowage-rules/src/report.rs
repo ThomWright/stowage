@@ -408,10 +408,10 @@ impl Report {
             .map(|&index| &self.violations[index])
             .collect();
         let block = block.as_slice();
-        let target = self.crate_name(&example.target);
+        let target = self.package_name(&example.target);
         write!(f, "error[{}]: ", example.rule)?;
         if let [violation] = block {
-            let source = self.crate_name(&violation.source);
+            let source = self.package_name(&violation.source);
             write!(f, "{source} depends on {target}")?;
         } else {
             write!(f, "{} depend on {target}", count(block.len(), "member"))?;
@@ -421,9 +421,9 @@ impl Report {
         let several_ways = ways_in.values().map(BTreeMap::len).sum::<usize>() > 1;
         let show_ways = block.len() > 1 || several_ways;
         f.write_str(if show_ways { "\n  e.g. " } else { "\n  " })?;
-        f.write_str(&self.crate_name(&example.source))?;
+        f.write_str(&self.package_name(&example.source))?;
         for (index, package) in example.path.iter().enumerate() {
-            write!(f, " → {}", self.crate_name(package))?;
+            write!(f, " → {}", self.package_name(package))?;
             if example.kind_hop == Some(index) {
                 f.write_str(kind_label(example.kind))?;
             }
@@ -467,7 +467,7 @@ impl Report {
         };
         let mut separator = "\n  also brings in: ";
         for &(target, groups) in caused {
-            write!(f, "{separator}{}", self.crate_name(target))?;
+            write!(f, "{separator}{}", self.package_name(target))?;
             fmt_groups(groups, f)?;
             separator = ", ";
         }
@@ -484,7 +484,7 @@ impl Report {
         dependencies: &BTreeMap<&PackageId, EdgeKind>,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
-        write!(f, "\n  - {}", self.crate_name(member))?;
+        write!(f, "\n  - {}", self.package_name(member))?;
         let mut via = dependencies
             .iter()
             .filter(|&(&dependency, _)| *dependency != example.target)
@@ -505,7 +505,7 @@ impl Report {
             write!(
                 f,
                 "{separator}{}{}",
-                self.crate_name(dependency),
+                self.package_name(dependency),
                 edge_kind_label(*kind)
             )?;
             separator = ", ";
@@ -524,14 +524,14 @@ impl Report {
             Some(previous) => &example.path[previous],
             None => &example.source,
         };
-        let dependency = self.crate_name(&example.path[optional.index]);
+        let dependency = self.package_name(&example.path[optional.index]);
         write!(
             f,
             "\n  {}'s optional dependency on {dependency} is turned on by:\n    ",
-            self.crate_name(from)
+            self.package_name(from)
         )?;
         for (package, features) in &optional.chain {
-            f.write_str(&self.crate_name(package))?;
+            f.write_str(&self.package_name(package))?;
             if !features.is_empty() {
                 write!(f, "[{}]", features.join(" → "))?;
             }
@@ -542,7 +542,7 @@ impl Report {
         if let Some((source, features)) = optional.chain.first()
             && !features.is_empty()
         {
-            let source = self.crate_name(source);
+            let source = self.package_name(source);
             write!(f, " ({source} is checked with all of its features on)")?;
         }
         Ok(())
@@ -551,7 +551,7 @@ impl Report {
     /// Returns a package's name, with its version if the graph has more than one package with
     /// that name. If it has more than one with that name and version too, the origin follows,
     /// unless it's crates.io, as `cargo tree` shows it: `twin@1.0.0 (../external/twin)`.
-    fn crate_name(&self, id: &PackageId) -> String {
+    fn package_name(&self, id: &PackageId) -> String {
         if !self.ambiguous_names.contains(&id.name) {
             return id.name.clone();
         }
