@@ -6,16 +6,12 @@
 mod parsing;
 
 use std::path::Path;
-use std::sync::LazyLock;
 
 use super::{Config, LoadConfigError, choose_config, config_candidates};
 use crate::diagnostic::ConfigError;
 use crate::workspace::Workspace;
 use crate::workspace::fixtures::fixture;
 use crate::{EntryLocation, UnusedEntry};
-
-static ORDERS: LazyLock<Workspace> = LazyLock::new(|| fixture("orders"));
-static ORDERS_BROKEN: LazyLock<Workspace> = LazyLock::new(|| fixture("orders-broken"));
 
 /// The `orders` rules, broken once each by `orders-broken`.
 const ORDERS_RULES: &str = include_str!("../../tests/fixtures/orders/stowage.toml");
@@ -118,12 +114,12 @@ mod loading {
 
     #[test]
     fn no_known_violations_file_is_fine() {
-        assert!(load(ORDERS_RULES, None, &ORDERS).is_ok());
+        assert!(load(ORDERS_RULES, None, fixture("orders")).is_ok());
     }
 
     #[test]
     fn an_empty_known_violations_file_is_valid() {
-        assert!(load(ORDERS_RULES, Some(""), &ORDERS).is_ok());
+        assert!(load(ORDERS_RULES, Some(""), fixture("orders")).is_ok());
     }
 
     #[test]
@@ -134,7 +130,7 @@ mod loading {
             from = "orders-domain"
             to = "orders-ids"
         "#;
-        assert!(load(ORDERS_RULES, Some(known), &ORDERS_BROKEN).is_ok());
+        assert!(load(ORDERS_RULES, Some(known), fixture("orders-broken")).is_ok());
     }
 
     #[test]
@@ -147,7 +143,7 @@ mod loading {
             reasons = "misspelt"
         "#;
         assert!(matches!(
-            errors(ORDERS_RULES, known, &ORDERS_BROKEN)[..],
+            errors(ORDERS_RULES, known, fixture("orders-broken"))[..],
             [ConfigError::Schema(_)]
         ));
     }
@@ -156,7 +152,9 @@ mod loading {
     fn an_invalid_config_is_reported_before_its_known_violations() {
         let config = "[[forbid]]\nname = \"r\"";
         let known = "not toml";
-        let Err(LoadConfigError::Invalid { path, .. }) = load(config, Some(known), &ORDERS) else {
+        let Err(LoadConfigError::Invalid { path, .. }) =
+            load(config, Some(known), fixture("orders"))
+        else {
             panic!("expected an invalid config");
         };
         assert_eq!(path.file_name(), Some("stowage.toml".as_ref()));
@@ -209,7 +207,7 @@ mod loading {
             to = "orders-api"
             reason = "  "
         "#;
-        let errors = errors(config, known, &ORDERS_BROKEN);
+        let errors = errors(config, known, fixture("orders-broken"));
         let entry = |from: &str, to: &str| ("r".to_owned(), from.to_owned(), to.to_owned());
         let (rule, from, to) = entry("orders-api", "orders-db");
         let from_not_source = ConfigError::KnownViolationFromNotSource { rule, from, to };
@@ -259,8 +257,8 @@ mod checking {
             from = "orders-domain"
             to = "orders-ids"
         "#;
-        let all = reported(ORDERS_RULES, None, &ORDERS_BROKEN);
-        let with_known = reported(ORDERS_RULES, Some(known), &ORDERS_BROKEN);
+        let all = reported(ORDERS_RULES, None, fixture("orders-broken"));
+        let with_known = reported(ORDERS_RULES, Some(known), fixture("orders-broken"));
         let expected: Vec<_> = all
             .into_iter()
             .filter(|violation| *violation != pair("orders-domain", "orders-ids"))
@@ -278,7 +276,7 @@ mod checking {
             from = "orders-domain"
             to = "sqlx-core"
         "#;
-        let reported = reported(ORDERS_RULES, Some(known), &ORDERS_BROKEN);
+        let reported = reported(ORDERS_RULES, Some(known), fixture("orders-broken"));
         assert!(!reported.contains(&pair("orders-domain", "sqlx-core")));
         assert_eq!(reported.len(), 4);
     }
@@ -311,8 +309,9 @@ mod checking {
             from = "orders-domain"
             to = "serde"
         "#;
-        let config = load(ORDERS_RULES, Some(known), &ORDERS_BROKEN).expect("the config loads");
-        assert!(config.check(&ORDERS_BROKEN).passed());
+        let config =
+            load(ORDERS_RULES, Some(known), fixture("orders-broken")).expect("the config loads");
+        assert!(config.check(fixture("orders-broken")).passed());
     }
 
     #[test]
@@ -323,8 +322,8 @@ mod checking {
             from = "orders-domain"
             to = "orders-db"
         "#;
-        let config = load(ORDERS_RULES, Some(known), &ORDERS).expect("the config loads");
-        let report = config.check(&ORDERS);
+        let config = load(ORDERS_RULES, Some(known), fixture("orders")).expect("the config loads");
+        let report = config.check(fixture("orders"));
         assert!(!report.passed());
         let unused: Vec<_> = report
             .unused_entries()
@@ -358,9 +357,9 @@ mod checking {
             reason = "r"
             allow = [{ from = "orders-domain", to = "orders-db", reason = "r" }]
         "#;
-        let report = load(config, None, &ORDERS)
+        let report = load(config, None, fixture("orders"))
             .expect("the config loads")
-            .check(&ORDERS);
+            .check(fixture("orders"));
         let locations: Vec<_> = report
             .unused_entries()
             .iter()

@@ -1,6 +1,7 @@
 //! Loading the fixture workspaces in `tests/fixtures`, for tests.
 
 use std::path::PathBuf;
+use std::sync::OnceLock;
 
 use guppy::MetadataCommand;
 
@@ -18,10 +19,36 @@ pub(crate) fn fixture_manifest(name: &str) -> PathBuf {
     fixture_dir(name).join("Cargo.toml")
 }
 
+/// The fixture workspaces in `tests/fixtures`.
+const NAMES: [&str; 9] = [
+    "bin-only",
+    "dev-cycle",
+    "feature-chains",
+    "features",
+    "kinds",
+    "orders",
+    "orders-broken",
+    "sources",
+    "versions",
+];
+
+/// Each fixture in [`NAMES`], loaded the first time it's asked for. Fixtures are read-only, so
+/// tests share them rather than running `cargo metadata` for each test.
+static LOADED: [OnceLock<Workspace>; NAMES.len()] = [const { OnceLock::new() }; NAMES.len()];
+
+/// Returns the fixture workspace called `name`, which must be in [`NAMES`].
+pub(crate) fn fixture(name: &str) -> &'static Workspace {
+    let index = NAMES
+        .iter()
+        .position(|&fixture| fixture == name)
+        .unwrap_or_else(|| panic!("no fixture called {name}"));
+    LOADED[index].get_or_init(|| load(name))
+}
+
 /// Loads the fixture workspace called `name`, without touching the network or rewriting its
 /// committed lockfile. Cargo runs in the fixture's directory, so it reads the fixture's own
 /// `.cargo/config.toml`, where it has one.
-pub(crate) fn fixture(name: &str) -> Workspace {
+fn load(name: &str) -> Workspace {
     let mut command = MetadataCommand::new();
     command
         .current_dir(fixture_dir(name))

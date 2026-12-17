@@ -11,7 +11,7 @@ use crate::{ConfigWarning, LoadConfigError, Workspace};
 fn a_workspace_that_follows_its_rules_passes() {
     let workspace = fixture("orders");
 
-    let report = check_workspace(&workspace).expect("the workspace should pass");
+    let report = check_workspace(workspace).expect("the workspace should pass");
 
     assert_eq!(report.violations(), []);
     assert_eq!(report.warnings(), []);
@@ -21,7 +21,7 @@ fn a_workspace_that_follows_its_rules_passes() {
 fn warnings_alone_dont_fail_the_check() {
     let workspace = fixture("kinds");
 
-    let report = check_workspace(&workspace).expect("the workspace should pass");
+    let report = check_workspace(workspace).expect("the workspace should pass");
 
     assert_eq!(report.warnings(), [ConfigWarning::NoRules]);
 }
@@ -30,7 +30,7 @@ fn warnings_alone_dont_fail_the_check() {
 fn a_broken_rule_fails_the_check_with_the_report() {
     let workspace = fixture("orders-broken");
 
-    let failure = check_workspace(&workspace).expect_err("the workspace should fail");
+    let failure = check_workspace(workspace).expect_err("the workspace should fail");
 
     let Failure::Report(report) = &failure else {
         panic!("expected violations, got {failure:?}");
@@ -47,7 +47,7 @@ fn a_broken_rule_fails_the_check_with_the_report() {
 fn an_unused_entry_fails_the_check() {
     let workspace = fixture("versions");
 
-    let failure = check_workspace(&workspace).expect_err("the workspace should fail");
+    let failure = check_workspace(workspace).expect_err("the workspace should fail");
 
     let Failure::Report(report) = &failure else {
         panic!("expected a failing report, got {failure:?}");
@@ -67,7 +67,7 @@ fn a_config_and_its_known_violations_are_found_in_dot_config() {
     // `.config/stowage.toml`.
     let workspace = fixture("dev-cycle");
 
-    let report = check_workspace(&workspace).expect("the workspace should pass");
+    let report = check_workspace(workspace).expect("the workspace should pass");
 
     assert_eq!(report.violations(), []);
     assert_eq!(report.unused_entries(), []);
@@ -77,7 +77,7 @@ fn a_config_and_its_known_violations_are_found_in_dot_config() {
 fn a_missing_config_fails_the_check() {
     let workspace = fixture("features");
 
-    let failure = check_workspace(&workspace).expect_err("the workspace should fail");
+    let failure = check_workspace(workspace).expect_err("the workspace should fail");
 
     let Failure::Config(LoadConfigError::Missing { root }) = failure else {
         panic!("expected a missing config, got {failure:?}");
@@ -94,7 +94,7 @@ fn a_missing_config_fails_the_check() {
 fn an_invalid_config_fails_the_check_with_every_error() {
     let workspace = fixture("bin-only");
 
-    let failure = check_workspace(&workspace).expect_err("the workspace should fail");
+    let failure = check_workspace(workspace).expect_err("the workspace should fail");
 
     let Failure::Config(LoadConfigError::Invalid { path, errors }) = failure else {
         panic!("expected an invalid config, got {failure:?}");
