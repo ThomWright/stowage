@@ -76,7 +76,7 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
 - **Violation** – a dependency of a source on a target, forbidden by a rule
 
-  The report shows one example path for each rule and target. It's the shortest path of the most serious kind: normal, then build, then dev.
+  The report shows one example path for each rule and target. It's the shortest path of the kind closest to shipped code: normal, then build, then dev.
 
 - **Exception** – an `allow` entry in a rule: a dependency of one source on one target, with a reason
 

@@ -49,8 +49,8 @@ pub(crate) struct Violation {
 pub(crate) struct Block {
     /// Indexes into [`Outcome::violations`], ordered by source.
     pub(crate) violations: Vec<usize>,
-    /// The index of the violation whose path is shown: the first of those with the shortest path,
-    /// which is from the first source by name.
+    /// The index of the violation whose path is shown: the first of those whose path has the kind
+    /// closest to shipped code, then is shortest. The first is from the first source by name.
     pub(crate) example: usize,
 }
 
@@ -132,10 +132,10 @@ fn blocks(violations: &[Violation]) -> Vec<Block> {
     blocks
         .into_iter()
         .filter_map(|block| {
-            let example = block
-                .iter()
-                .copied()
-                .min_by_key(|&index| violations[index].path.edges.len())?;
+            let example = block.iter().copied().min_by_key(|&index| {
+                let path = &violations[index].path;
+                (path.kind, path.edges.len())
+            })?;
             Some(Block {
                 violations: block,
                 example,

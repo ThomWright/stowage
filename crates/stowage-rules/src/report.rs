@@ -19,11 +19,12 @@ use crate::rule::{EntryLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 /// count of the violations and unused entries. A report with neither shows only its warnings,
 /// and one with no warnings either is empty.
 ///
-/// A block holds the violations of a rule with the same target. It shows the shortest of their
-/// paths as an example, and lists the ways the target is brought in: each member with its own
-/// dependencies on the rule's forbidden paths, where each dependency is the target or a package
-/// outside the workspace. Removing those dependencies fixes every violation in the block, so a
-/// member reaching the target only through other members isn't listed.
+/// A block holds the violations of a rule with the same target. It shows one of their paths as an
+/// example, the shortest of the kind closest to shipped code, and lists the ways the target is
+/// brought in: each member with its own dependencies on the rule's forbidden paths, where each
+/// dependency is the target or a package outside the workspace. Removing those dependencies fixes
+/// every violation in the block, so a member reaching the target only through other members isn't
+/// listed.
 ///
 /// ```text
 /// error[no-sql]: 5 members depend on sqlx-core

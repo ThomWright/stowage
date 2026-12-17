@@ -9,24 +9,45 @@ use super::{Block, Path, Violation, WaysIn, blocks};
 use crate::graph::{Edge, EdgeKind, Node, PackageIndex, Platform};
 use crate::rule::PathKind;
 
-/// Builds a violation of rule 0 by a direct dependency of `source` on `target`.
+/// Builds a violation of rule 0 by a direct normal dependency of `source` on `target`.
 fn violation(source: usize, target: usize) -> Violation {
+    violation_through(source, &[], target, PathKind::Normal)
+}
+
+/// Builds a violation of rule 0 by a path of `kind` from `source` through `hops` to `target`.
+fn violation_through(source: usize, hops: &[usize], target: usize, kind: PathKind) -> Violation {
     let node = |index| Node {
         package: PackageIndex::from_index(index),
         platform: Platform::Target,
     };
+    let first_kind = match kind {
+        PathKind::Normal => EdgeKind::Normal,
+        PathKind::Build => EdgeKind::Build,
+        PathKind::Dev => EdgeKind::Dev,
+    };
+    let packages: Vec<usize> = [source]
+        .into_iter()
+        .chain(hops.iter().copied())
+        .chain([target])
+        .collect();
+    let edges = packages
+        .windows(2)
+        .enumerate()
+        .map(|(index, pair)| Edge {
+            from: node(pair[0]),
+            to: node(pair[1]),
+            kind: if index == 0 {
+                first_kind
+            } else {
+                EdgeKind::Normal
+            },
+        })
+        .collect();
     Violation {
         rule: 0,
         source: PackageIndex::from_index(source),
         target: PackageIndex::from_index(target),
-        path: Path {
-            edges: vec![Edge {
-                from: node(source),
-                to: node(target),
-                kind: EdgeKind::Normal,
-            }],
-            kind: PathKind::Normal,
-        },
+        path: Path { edges, kind },
         ways_in: WaysIn::new(),
         caused_by: None,
     }
@@ -52,4 +73,38 @@ fn blocks_are_ordered_by_their_first_source_then_target() {
             },
         ]
     );
+}
+
+#[test]
+fn a_block_shows_the_path_closest_to_shipped_code_over_a_shorter_one() {
+    let (a, b, hop1, hop2, target) = (0, 1, 2, 3, 4);
+    let violations = [
+        violation_through(a, &[], target, PathKind::Dev),
+        violation_through(b, &[hop1, hop2], target, PathKind::Normal),
+    ];
+
+    assert_eq!(blocks(&violations)[0].example, 1);
+}
+
+#[test]
+fn a_block_shows_the_shortest_path_of_the_kind_closest_to_shipped_code() {
+    let (a, b, c, hop1, hop2, target) = (0, 1, 2, 3, 4, 5);
+    let violations = [
+        violation_through(a, &[hop1, hop2], target, PathKind::Normal),
+        violation_through(b, &[], target, PathKind::Dev),
+        violation_through(c, &[hop1], target, PathKind::Normal),
+    ];
+
+    assert_eq!(blocks(&violations)[0].example, 2);
+}
+
+#[test]
+fn of_equal_paths_a_block_shows_the_first_sources() {
+    let (a, b, hop, target) = (0, 1, 2, 3);
+    let violations = [
+        violation_through(a, &[hop], target, PathKind::Build),
+        violation_through(b, &[hop], target, PathKind::Build),
+    ];
+
+    assert_eq!(blocks(&violations)[0].example, 0);
 }

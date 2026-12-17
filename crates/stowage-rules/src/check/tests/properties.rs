@@ -534,7 +534,7 @@ fn expected(rules: &[Rule], graph: &Graph) -> Findings {
         .map(|block| Block {
             example: *block
                 .iter()
-                .min_by_key(|&&index| found[index].path.edges.len())
+                .min_by_key(|&&index| (found[index].path.kind, found[index].path.edges.len()))
                 .expect("a block has a violation"),
             violations: block,
         })
