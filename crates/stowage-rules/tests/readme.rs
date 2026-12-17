@@ -1,7 +1,9 @@
 //! The README's examples are valid, so they can't drift from the config format or the report.
 //!
 //! Configs are checked against the `orders` fixture workspace, whose package names appear in the
-//! README, and the getting started report against `orders-broken`.
+//! README, and the getting started report against `orders-broken`. The known violation example
+//! is loaded with the getting started config in `src/config/tests.rs`, since only the crate can
+//! load a config from text with its known violations.
 
 mod common;
 
@@ -119,30 +121,6 @@ fn the_getting_started_report_is_the_real_one() {
     let config = Config::parse(&config, &workspace).expect("the config is valid");
 
     assert_eq!(config.check(&workspace).to_string().trim(), report.trim());
-}
-
-#[test]
-fn every_known_violation_in_the_readme_has_only_known_keys() {
-    let files: Vec<String> = toml_blocks(README)
-        .into_iter()
-        .filter(|block| is_known_violations(block))
-        .collect();
-    assert!(!files.is_empty(), "the README has no known violations");
-
-    for file in files {
-        let table: toml::Table = file.parse().expect("the known violations are valid TOML");
-        let entries = table["violation"]
-            .as_array()
-            .expect("`violation` is a list");
-        for entry in entries {
-            for key in entry.as_table().expect("each entry is a table").keys() {
-                assert!(
-                    ["rule", "from", "to", "reason"].contains(&key.as_str()),
-                    "unknown key `{key}` in a known violation in the README"
-                );
-            }
-        }
-    }
 }
 
 #[test]

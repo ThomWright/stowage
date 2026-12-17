@@ -277,6 +277,41 @@ mod loading {
 mod checking {
     use super::*;
 
+    /// The crate README's TOML blocks starting with `start`.
+    fn readme_blocks(start: &str) -> Vec<&'static str> {
+        include_str!("../../README.md")
+            .split("```toml\n")
+            .skip(1)
+            .filter_map(|rest| rest.split("```").next())
+            .filter(|block| block.starts_with(start))
+            .collect()
+    }
+
+    /// The README's known violation, for its getting started config, hides one of the violations
+    /// in its sample report, and matches it, so it isn't unused.
+    #[test]
+    fn the_readmes_known_violation_hides_a_real_violation() {
+        let config = readme_blocks("[[forbid]]")[0];
+        let [known] = readme_blocks("[[violation]]")[..] else {
+            panic!("expected one known violations file in the README");
+        };
+        let workspace = fixture("orders-broken");
+        let all = reported(config, None, workspace);
+        let with_known = reported(config, Some(known), workspace);
+        assert_eq!(
+            all,
+            [
+                pair("orders-domain", "orders-ids"),
+                pair("orders-domain", "sqlx-core")
+            ]
+        );
+        assert_eq!(with_known, [pair("orders-domain", "orders-ids")]);
+        let report = load(config, Some(known), workspace)
+            .expect("the config loads")
+            .check(workspace);
+        assert_eq!(report.unused_entries(), []);
+    }
+
     #[test]
     fn a_known_violation_is_not_reported() {
         let known = r#"
