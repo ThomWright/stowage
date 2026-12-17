@@ -123,7 +123,7 @@ struct OptionalHop {
 struct WayIn {
     member: PackageId,
     dependency: PackageId,
-    /// The most serious kind of the member's edges to the dependency on forbidden paths.
+    /// Of the member's edges to the dependency on forbidden paths, the kind closest to shipped code.
     kind: EdgeKind,
 }
 
@@ -303,8 +303,8 @@ impl Violation {
     }
 
     /// The kind of the path from the source to the target. When the source reaches the target
-    /// by forbidden paths of several kinds, this is the most serious: normal, then build, then
-    /// dev.
+    /// by forbidden paths of several kinds, this is the one closest to shipped code: normal,
+    /// then build, then dev.
     pub fn kind(&self) -> PathKind {
         self.kind
     }
@@ -605,7 +605,7 @@ fn edge_kind_label(kind: EdgeKind) -> &'static str {
 }
 
 /// Collects the ways in of a block's violations, by member, then dependency. Where a member has
-/// several edges to a dependency, the kind is the most serious of them.
+/// several edges to a dependency, the kind is the one of them closest to shipped code.
 fn ways_in_by_member<'a>(
     block: &[&'a Violation],
 ) -> BTreeMap<&'a PackageId, BTreeMap<&'a PackageId, EdgeKind>> {

@@ -33,9 +33,10 @@ pub(crate) struct Violation {
     pub(crate) rule: usize,
     pub(crate) source: PackageIndex,
     pub(crate) target: PackageIndex,
-    /// The path reported: the shortest of the most serious kind.
+    /// The path reported: the shortest of the kind closest to shipped code.
     pub(crate) path: Path,
-    /// Each (member, dependency) edge bringing the target in, with its most serious kind.
+    /// Each (member, dependency) edge bringing the target in, with its kind closest to shipped
+    /// code.
     pub(crate) ways_in: WaysIn,
     /// The target of the violation this one is folded under: removing that one removes this one,
     /// for every source of this one's block. Only set if every violation of the block is folded

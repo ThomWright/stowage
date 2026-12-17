@@ -144,7 +144,7 @@ mod examples {
     }
 
     #[test]
-    fn a_more_serious_kind_beats_a_shorter_path() {
+    fn a_kind_closer_to_shipped_code_beats_a_shorter_path() {
         let build_path = [build(on_target(S), on_host(T))];
         let normal_path = [
             normal(on_target(S), on_target(A)),
@@ -161,7 +161,7 @@ mod examples {
     /// Such as a package that's a dev-dependency of the source, and also a normal dependency of one
     /// of the source's other dependencies.
     #[test]
-    fn a_package_reached_first_by_a_less_serious_path_is_still_searched_through() {
+    fn a_package_reached_first_by_a_path_further_from_shipped_code_is_still_searched_through() {
         let dev_path = [
             dev(on_target(S), on_target(A)),
             normal(on_target(A), on_target(T)),
@@ -196,11 +196,11 @@ mod examples {
         );
     }
 
-    /// The kind of a path is the kind of its least serious edge, as described on [`Path`], and
-    /// edges into a proc macro are build edges, as described on
+    /// The kind of a path is the kind of its edge furthest from shipped code, as described on
+    /// [`Path`], and edges into a proc macro are build edges, as described on
     /// [`EdgeKind::Build`](crate::graph::EdgeKind::Build).
     #[test]
-    fn each_path_has_the_kind_of_its_least_serious_edge() {
+    fn each_path_has_the_kind_of_its_edge_furthest_from_shipped_code() {
         let cases = [
             (
                 "normal all the way",
@@ -544,7 +544,7 @@ mod ways_in {
     }
 
     #[test]
-    fn a_way_in_has_the_most_serious_kind_of_its_edges() {
+    fn a_way_in_has_the_kind_of_its_edge_closest_to_shipped_code() {
         // `S` depends on `A` both normally and as a dev-dependency.
         let edges = [
             dev(on_target(S), on_target(A)),
@@ -905,13 +905,14 @@ mod properties {
             }
         }
 
-        /// Property 4: each path has the kind of its least serious edge, and that kind is one
-        /// of the kinds searched for.
+        /// Property 4: each path has the kind of its edge furthest from shipped code, and that
+        /// kind is one of the kinds searched for.
         #[test]
         fn each_path_has_the_kind_of_its_edges(scenario in scenarios()) {
             for path in scenario.search().values() {
-                let least_serious = path.edges.iter().map(|edge| edge_path_kind(edge.kind)).max();
-                prop_assert_eq!(Some(path.kind), least_serious);
+                let furthest_from_shipped =
+                    path.edges.iter().map(|edge| edge_path_kind(edge.kind)).max();
+                prop_assert_eq!(Some(path.kind), furthest_from_shipped);
                 prop_assert!(
                     scenario.kinds.contains(&path.kind),
                     "{path:?} is reported, but {:?} paths weren't searched for",

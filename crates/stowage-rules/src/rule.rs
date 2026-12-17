@@ -60,7 +60,8 @@ pub(crate) enum Reach {
 
 /// How a target is built for the source package, judged by the path from one to the other.
 ///
-/// Ordered from most to least serious.
+/// Ordered from closest to furthest from shipped code: normal code is shipped, build code runs
+/// on build machines, and dev code is only built for tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PathKind {

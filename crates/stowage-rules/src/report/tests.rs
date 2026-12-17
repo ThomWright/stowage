@@ -111,7 +111,7 @@ fn a_dependency_on_the_target_is_labelled_with_its_kind() {
 }
 
 #[test]
-fn a_way_in_found_by_several_violations_has_its_most_serious_kind() {
+fn a_way_in_found_by_several_violations_has_its_kind_closest_to_shipped_code() {
     // `m`'s dev-dependency on `x` is followed only when `m` is the source. From `s`, its normal
     // dependency on `x` is.
     let violations = vec![

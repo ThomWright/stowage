@@ -56,7 +56,8 @@ impl RuleScenario {
             }
         }
         // A way in is an edge on a violating path to the target, from a workspace member to the
-        // target or to a package outside the workspace, with the most serious kind of such edges.
+        // target or to a package outside the workspace, with the kind of such edges closest to
+        // shipped code.
         let is_member = |package| self.scenario.members.contains(&package);
         let mut ways_in: BTreeMap<PackageIndex, WaysIn> = BTreeMap::new();
         for (&target, paths) in &violations {
@@ -132,8 +133,8 @@ struct Model {
     ways_in: BTreeMap<PackageIndex, WaysIn>,
 }
 
-/// Ranks a path by how serious its kind is, most serious first, then its length: the order a report
-/// prefers paths in.
+/// Ranks a path by how close its kind is to shipped code, closest first, then its length: the order
+/// a report prefers paths in.
 fn rank(path: &[Edge]) -> (u8, usize) {
     let kind = match kind_of(path) {
         PathKind::Normal => 0,
@@ -235,8 +236,8 @@ proptest! {
         );
     }
 
-    /// Each reported path violates the rule, has the kind the model gives it, and is as serious
-    /// and as short as the best violating path to its target.
+    /// Each reported path violates the rule, has the kind the model gives it, and is as close to
+    /// shipped code and as short as the best violating path to its target.
     #[test]
     fn each_reported_path_is_a_best_violating_path(rule in rule_scenarios()) {
         let found = rule.search();

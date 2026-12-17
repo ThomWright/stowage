@@ -173,7 +173,7 @@ pub(crate) struct Node {
 }
 
 /// The kind of a dependency edge: how the package depending on it uses the dependency. Ordered
-/// from most to least serious, like [`PathKind`](crate::PathKind).
+/// from closest to furthest from shipped code, like [`PathKind`](crate::PathKind).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum EdgeKind {
     /// The dependency is linked into the package that depends on it.

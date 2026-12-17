@@ -15,8 +15,8 @@ use crate::rule::{PathKind, Reach, Target};
 pub(crate) struct Path {
     /// In order from the source package. Never empty.
     pub(crate) edges: Vec<Edge>,
-    /// The kind of the path's least serious edge: any build edge makes it a build path, and a dev
-    /// first edge makes it a dev path.
+    /// The kind of the path's edge furthest from shipped code: any build edge makes it a build
+    /// path, and a dev first edge makes it a dev path.
     pub(crate) kind: PathKind,
 }
 
@@ -49,7 +49,7 @@ pub(super) struct RuleSearch {
 /// - A path to `T` violates the rule if `T` is forbidden, the path's kind is in `kinds`, and the
 ///   path is a single edge if `reach` is direct.
 /// - `T` is a violation if any path to it violates the rule. The path reported is the shortest of
-///   the most serious kind.
+///   the kind closest to shipped code.
 /// - An entry for `T` is used if a path to `T` would violate the rule without it.
 ///
 /// A path goes on through forbidden packages, so every forbidden package reached is reported, not
@@ -107,10 +107,10 @@ type Step = (State, Edge, State);
 /// - Dev edges are followed only on the first hop.
 /// - A path back to the source package ends there, so the source can be a target of its own rule.
 ///
-/// It searches (node, path kind) states, so that a node reached by a less serious path is still
-/// searched through by a more serious one. Each state is searched once, but every step into it is
-/// kept. States are searched in the order they're found, and each node's edges followed in order,
-/// so the first step into each state ends the shortest path to it, of the first edges.
+/// It searches (node, path kind) states, so that a node reached by a path further from shipped code
+/// is still searched through by one closer to it. Each state is searched once, but every step into
+/// it is kept. States are searched in the order they're found, and each node's edges followed in
+/// order, so the first step into each state ends the shortest path to it, of the first edges.
 fn steps(resolution: &Resolution, reach: Reach) -> Vec<Step> {
     let mut dependencies: BTreeMap<Node, Vec<Edge>> = BTreeMap::new();
     // The edges are a sorted set, so each node's edges are in order too.
@@ -140,7 +140,7 @@ fn steps(resolution: &Resolution, reach: Reach) -> Vec<Step> {
             let next = (edge.to, Some(next_kind));
             steps.push((state, *edge, next));
             // Anything reached through the source again is also reached from the start, by a
-            // shorter path of a kind at least as serious.
+            // shorter path of a kind at least as close to shipped code.
             let back_to_source = edge.to.package == resolution.source;
             if !back_to_source && reach == Reach::Transitive && seen.insert(next) {
                 queue.push_back(next);
@@ -153,8 +153,8 @@ fn steps(resolution: &Resolution, reach: Reach) -> Vec<Step> {
 /// Finds the path to report for each target reached by `steps`, as found by [`steps`].
 ///
 /// Only paths whose kind is in `kinds` are reported. For each target, the path reported is the
-/// shortest of the most serious kind. Of equally short paths, the one whose sequence of edges comes
-/// first, in the order of [`Edge`], is reported.
+/// shortest of the kind closest to shipped code. Of equally short paths, the one whose sequence of
+/// edges comes first, in the order of [`Edge`], is reported.
 fn search(
     steps: &[Step],
     is_target: impl Fn(PackageIndex) -> bool,
@@ -192,9 +192,9 @@ fn path_to(first_steps: &BTreeMap<State, (State, Edge)>, state: State) -> Vec<Ed
     edges
 }
 
-/// Keeps `path` as the path reported for `target` if there's none yet, or if it's more serious
-/// than the one reported so far. [`search`] finds paths in order of length, then of their edges,
-/// so a later path of the same kind is never the one to report.
+/// Keeps `path` as the path reported for `target` if there's none yet, or if its kind is closer to
+/// shipped code than that of the one reported so far. [`search`] finds paths in order of length,
+/// then of their edges, so a later path of the same kind is never the one to report.
 fn report(reported: &mut BTreeMap<PackageIndex, Path>, target: PackageIndex, path: Path) {
     match reported.entry(target) {
         Entry::Vacant(entry) => {
@@ -210,7 +210,8 @@ fn report(reported: &mut BTreeMap<PackageIndex, Path>, target: PackageIndex, pat
 
 /// The ways in to one target: each edge on a forbidden path from the source to the target, from a
 /// workspace member to the target or to a package outside the workspace, as a (member, dependency)
-/// pair. Each has the most serious kind of the member's edges to the dependency on forbidden paths.
+/// pair. Each has the kind closest to shipped code, of the member's edges to the dependency on
+/// forbidden paths.
 pub(crate) type WaysIn = BTreeMap<(PackageIndex, PackageIndex), EdgeKind>;
 
 /// Finds the ways in to each target reached by a forbidden path, as described on [`WaysIn`].

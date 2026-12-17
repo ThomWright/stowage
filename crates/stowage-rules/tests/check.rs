@@ -153,7 +153,7 @@ fn only_the_rules_kinds_are_violations() {
 }
 
 #[test]
-fn a_target_reached_by_several_edges_is_reported_once_with_the_most_serious_kind() {
+fn a_target_reached_by_several_edges_is_reported_once_with_the_kind_closest_to_shipped_code() {
     // `domain` uses `dual` both as a normal dependency and as a build dependency.
     let rule = |kinds: &str| {
         format!(
