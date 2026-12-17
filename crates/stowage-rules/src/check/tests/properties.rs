@@ -3,7 +3,8 @@
 //! The search from one source is tested against a model in `search/tests/properties/model.rs`, and
 //! which packages a group matches in `group/tests.rs`. These tests trust both, and check what
 //! [`check`] adds to them: choosing each rule's sources and targets, combining what's found from
-//! each source, folding only whole blocks, and grouping violations into blocks.
+//! each source, folding only whole blocks, and grouping violations into blocks. A package rule is
+//! tested against the dependency rule it matches but for members.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -18,7 +19,7 @@ use crate::config::Config;
 use crate::graph::{
     Edge, EdgeKind, Graph, Node, Origin, Package, PackageId, PackageIndex, Platform, Resolution,
 };
-use crate::rule::Rule;
+use crate::rule::{PathKind, Rule};
 
 /// The names of generated packages. Few enough that packages often share a name, with different
 /// versions or with the same one, like a workspace member and its published copy.
@@ -230,6 +231,34 @@ impl ConfigSpec {
     }
 }
 
+impl ConfigSpec {
+    /// Returns a config with only the rule at `index`, written with its `to` and `kinds`: as a
+    /// package rule forbidding `to`, or as a transitive dependency rule from every member to `to`.
+    fn package_rule_toml(&self, index: usize, as_package_rule: bool) -> String {
+        let rule = &self.rules[index];
+        let list = |names: &[&str]| {
+            let names: Vec<String> = names.iter().map(|name| format!("{name:?}")).collect();
+            format!("[{}]", names.join(", "))
+        };
+        let to = match rule.except {
+            Some(except) => format!("{{ {}, except = {except:?} }}", rule.to),
+            None => format!("{{ {} }}", rule.to),
+        };
+        let selection = if as_package_rule {
+            format!("packages = {to}")
+        } else {
+            format!("from = {{ workspace = true }}\nto = {to}\nreach = \"transitive\"")
+        };
+        format!(
+            "[groups]\ncore = {{ name = {} }}\nothers = {{ name = {} }}\n\n\
+             [[forbid]]\nname = \"r\"\n{selection}\nkinds = {}\nreason = \"r\"\n",
+            list(&self.core),
+            list(&self.others),
+            list(&rule.kinds),
+        )
+    }
+}
+
 /// A workspace and a valid config for it.
 #[derive(Debug, Clone)]
 struct Case {
@@ -240,8 +269,12 @@ struct Case {
 impl Case {
     /// Parses the config with `change` made to it.
     fn config(&self, change: Change) -> Config {
-        let toml = self.config.toml(change);
-        match Config::parse_for(&toml, &self.workspace.packages()) {
+        self.parse(&self.config.toml(change))
+    }
+
+    /// Parses `toml`, a config generated for the workspace.
+    fn parse(&self, toml: &str) -> Config {
+        match Config::parse_for(toml, &self.workspace.packages()) {
             Ok(config) => config,
             Err(errors) => panic!("generated config is invalid:\n{toml}\n{errors}"),
         }
@@ -648,6 +681,48 @@ proptest! {
                 })
                 .collect();
             prop_assert_eq!(pairs(&outcome), expected);
+        }
+    }
+
+    /// A package rule finds what a transitive dependency rule from every member to the same
+    /// packages does, but for the members it forbids. `cargo build` builds every member, so a
+    /// package rule forbidding normal paths forbids each member it matches, whatever depends on
+    /// it. Dependencies on those members aren't violations of their own, and nothing is folded
+    /// under them.
+    #[test]
+    fn a_package_rule_finds_what_a_rule_from_every_member_does_but_for_members(case in cases()) {
+        let graph = case.workspace.graph();
+        for index in 0..case.config.rules.len() {
+            let packages = case.parse(&case.config.package_rule_toml(index, true));
+            let dependencies = case.parse(&case.config.package_rule_toml(index, false));
+            let [rule] = packages.rules() else { unreachable!("the config has one rule") };
+            let members: Vec<PackageIndex> = if rule.kinds.contains(&PathKind::Normal) {
+                (0..graph.packages().len())
+                    .map(PackageIndex::from_index)
+                    .filter(|&package| {
+                        let package = graph.package(package);
+                        package.workspace_member && rule.targets().matches(package)
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let outcome = check(packages.rules(), &graph);
+            prop_assert_eq!(
+                &outcome.members,
+                &members.iter().map(|&member| (0, member)).collect::<Vec<_>>()
+            );
+            let expected: Vec<Found> = check(dependencies.rules(), &graph)
+                .violations
+                .iter()
+                .filter(|violation| !members.contains(&violation.target))
+                .map(|violation| Found {
+                    caused_by: violation.caused_by.filter(|cause| !members.contains(cause)),
+                    ..Found::from(violation)
+                })
+                .collect();
+            let found: Vec<Found> = outcome.violations.iter().map(Found::from).collect();
+            prop_assert_eq!(found, expected);
         }
     }
 }
