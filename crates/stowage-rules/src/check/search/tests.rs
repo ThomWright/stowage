@@ -668,6 +668,25 @@ mod folding {
             [(at(T), at(U))]
         );
     }
+
+    #[test]
+    fn a_violation_is_folded_only_under_a_violating_path_to_the_other() {
+        // Every build path to `T` goes through `U`, but `S → U → T` reaches `U` by a normal path.
+        // A build-only rule doesn't check that, so removing the way in to `U` through `A` leaves
+        // `T`.
+        let edges = [
+            normal(on_target(S), on_target(U)),
+            build(on_target(S), on_host(A)),
+            normal(on_host(A), on_host(U)),
+            build(on_target(U), on_host(T)),
+            build(on_host(U), on_host(T)),
+        ];
+        assert_eq!(
+            folded_of_kinds(&edges, &[U, T], &[], &[PathKind::Build]),
+            []
+        );
+        assert_eq!(folded(&edges, &[U, T], &[]), [(at(T), at(U))]);
+    }
 }
 
 mod properties {

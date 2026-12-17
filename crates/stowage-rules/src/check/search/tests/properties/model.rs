@@ -78,7 +78,8 @@ impl RuleScenario {
 
     /// Finds each violation folded under another, by the definition on [`RuleSearch::folded`]: `T`
     /// is folded under `U` if `U` is another violation, and every violating path to `T` goes
-    /// through `U`. Of several such `U`, it's the one which isn't folded itself.
+    /// through `U` along a violating path to `U`. Of several such `U`, it's the one which isn't
+    /// folded itself.
     fn folded(&self) -> BTreeMap<PackageIndex, PackageIndex> {
         let violations = self.model(&self.excepted).violations;
         // The other violations on every violating path to each target.
@@ -86,9 +87,9 @@ impl RuleScenario {
             .iter()
             .map(|(&target, paths)| {
                 let through = |path: &Vec<Edge>| -> BTreeSet<PackageIndex> {
-                    path[..path.len() - 1]
-                        .iter()
-                        .map(|edge| edge.to.package)
+                    (1..path.len())
+                        .filter(|&length| self.scenario.kinds.contains(&kind_of(&path[..length])))
+                        .map(|length| path[length - 1].to.package)
                         .filter(|package| *package != target && violations.contains_key(package))
                         .collect()
                 };

@@ -273,8 +273,8 @@ fn ways_in(
 
 /// Finds each of `violations` folded under another: `T` is folded under `U` if `U` is another of
 /// `violations`, and every path to `T` found by [`steps`] whose kind is in `kinds` goes through
-/// `U`. Of several such `U`, `T` is folded under the first, in package order, which isn't folded
-/// itself: the outermost.
+/// `U`, along a path to `U` whose kind is in `kinds` too. Of several such `U`, `T` is folded under
+/// the first, in package order, which isn't folded itself: the outermost.
 fn folded(
     steps: &[Step],
     violations: &BTreeSet<PackageIndex>,
@@ -317,7 +317,10 @@ fn folded(
             continue;
         };
         let mut through = before.clone();
-        if let Some(index) = index(state.0.package).filter(|_| state != start) {
+        // A violation is on the way only along a path the rule checks, since only those paths
+        // have ways in which the report lists.
+        let checked = state.1.is_some_and(|kind| kinds.contains(&kind));
+        if let Some(index) = index(state.0.package).filter(|_| checked) {
             through.insert(index);
         }
         for to in steps_out.get(&state).into_iter().flatten() {
