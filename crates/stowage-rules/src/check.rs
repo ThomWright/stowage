@@ -22,8 +22,8 @@ pub(crate) struct Outcome {
     /// order, then in the order of each rule's entries.
     pub(crate) unused_entries: Vec<(usize, usize)>,
     /// The blocks of a report: the violations of a rule with the same target package. Ordered by
-    /// rule, then by their first source, then by target. A violation [caused by](Violation::caused_by)
-    /// another is in no block, since it's listed in the other's.
+    /// rule, then by their first source, then by target. A violation
+    /// [caused by](Violation::caused_by) another is in no block, since it's listed in the other's.
     pub(crate) blocks: Vec<Block>,
 }
 

@@ -21,8 +21,8 @@ impl Graph {
     /// Creates a graph of `packages` and `resolutions`.
     ///
     /// `packages` must be sorted by name, version, then origin, which is the order of their
-    /// [`PackageIndex`]s. `resolutions` must have one resolution for each workspace member, and refer
-    /// only to packages in `packages`.
+    /// [`PackageIndex`]s. `resolutions` must have one resolution for each workspace member, and
+    /// refer only to packages in `packages`.
     pub(crate) fn new(packages: Vec<Package>, resolutions: Vec<Resolution>) -> Self {
         Self {
             packages,

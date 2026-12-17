@@ -201,8 +201,9 @@ pub(crate) struct Groups {
 impl Groups {
     /// Validates the definitions from a `[groups]` table, keyed by group name.
     ///
-    /// Returns the valid groups, plus an error for each problem in the others. Groups referring to each other in a cycle get one error for the cycle, and no other
-    /// errors. Groups referring to an invalid group are invalid, but get no error for it.
+    /// Returns the valid groups, plus an error for each problem in the others. Groups referring to
+    /// each other in a cycle get one error for the cycle, and no other errors. Groups referring to
+    /// an invalid group are invalid, but get no error for it.
     pub(crate) fn new(defs: BTreeMap<String, GroupDef>) -> (Self, Vec<ConfigError>) {
         let mut errors = Vec::new();
         let defined = defs.keys().cloned().collect();

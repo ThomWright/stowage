@@ -785,11 +785,10 @@ mod properties {
     /// `platform`, or `None` if Cargo can't produce it.
     ///
     /// Cargo allows a cycle only through a dev-dependency, so other than a dev edge, or one back
-    /// into the source, an edge goes from a lower-numbered package to a higher one, and no
-    /// package depends on itself. That still
-    /// gives every acyclic graph, with its packages numbered in order. An edge can't go into the
-    /// source built for the other platform, which would be a cycle through a build dependency or
-    /// a proc macro.
+    /// into the source, an edge goes from a lower-numbered package to a higher one, and no package
+    /// depends on itself. That still gives every acyclic graph, with its packages numbered in
+    /// order. An edge can't go into the source built for the other platform, which would be a cycle
+    /// through a build dependency or a proc macro.
     fn edge(shape: Shape, from: usize, to: usize, platform: Platform) -> Option<Edge> {
         let source = on(SOURCE, platform);
         let edge = match shape {
@@ -811,10 +810,9 @@ mod properties {
     }
 
     /// Searches of well-formed resolutions: any edges possible in a resolution, including cycles
-    /// back to the source, from a source built for either platform. Any
-    /// package can be a target, including the source, and any can be a workspace member besides
-    /// the source, which always is one. The search can use any non-empty set of kinds, with
-    /// either reach.
+    /// back to the source, from a source built for either platform. Any package can be a target,
+    /// including the source, and any can be a workspace member besides the source, which always is
+    /// one. The search can use any non-empty set of kinds, with either reach.
     fn scenarios() -> impl Strategy<Value = Scenario> {
         (2..=MAX_PACKAGES)
             .prop_flat_map(|packages| {

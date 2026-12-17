@@ -238,8 +238,8 @@ impl Config {
         &self.warnings
     }
 
-    /// Checks every rule against `workspace`, which should be the workspace the config was validated
-    /// against.
+    /// Checks every rule against `workspace`, which should be the workspace the config was
+    /// validated against.
     ///
     /// Each rule is checked from each of its source packages in turn, with all of the source's own
     /// features on, as described on [`Workspace`].

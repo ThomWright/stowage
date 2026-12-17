@@ -131,9 +131,9 @@ pub enum ConfigError {
         pattern: String,
     },
 
-    /// An `except` pattern in a group with `workspace = true`, or in a rule's `from`, matches none of the
-    /// members meeting the group's other conditions, so it leaves nothing out. It's most likely
-    /// misspelt. Reported only when the group as a whole matches at least one member.
+    /// An `except` pattern in a group with `workspace = true`, or in a rule's `from`, matches none
+    /// of the members meeting the group's other conditions, so it leaves nothing out. It's most
+    /// likely misspelt. Reported only when the group as a whole matches at least one member.
     #[error(
         "{group}: `except` pattern `{pattern}` leaves out no workspace member in the group; is it misspelt?"
     )]
