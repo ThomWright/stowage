@@ -4,11 +4,11 @@
 
 use std::collections::BTreeSet;
 
-use super::{Report, Violation, WayIn};
+use super::{Report, UnusedEntry, Violation, WayIn};
 use crate::check::Block;
 use crate::config::Config;
 use crate::graph::{EdgeKind, Origin, PackageId};
-use crate::rule::PathKind;
+use crate::rule::{EntryLocation, PathKind};
 use crate::workspace::fixtures::fixture;
 
 /// Builds the ID of version 1.0.0 of `name`, from crates.io.
@@ -301,5 +301,39 @@ fn the_workspace_root_package_is_shown_as_the_workspace_root() {
       reason: Because.
 
     1 violation of 1 rule
+    ");
+}
+
+#[test]
+fn unused_allow_entries_and_known_violations_are_counted_apart() {
+    let unused = |location| UnusedEntry {
+        rule: "r".to_owned(),
+        source: "s".to_owned(),
+        target: "t".to_owned(),
+        location,
+    };
+    let report = Report {
+        blocks: Vec::new(),
+        violations: Vec::new(),
+        unused_entries: vec![
+            unused(EntryLocation::Allow),
+            unused(EntryLocation::Allow),
+            unused(EntryLocation::KnownViolations),
+        ],
+        warnings: Vec::new(),
+        ambiguous_names: BTreeSet::new(),
+        ambiguous_versions: BTreeSet::new(),
+    };
+    insta::assert_snapshot!(report.to_string(), @"
+    error[r]: unused allow entry for s → t
+      the `allow` entry matches no violation; remove it
+
+    error[r]: unused allow entry for s → t
+      the `allow` entry matches no violation; remove it
+
+    error[r]: unused known violation for s → t
+      the entry in stowage-violations.toml matches no violation; remove it
+
+    2 unused allow entries, 1 unused known violation
     ");
 }

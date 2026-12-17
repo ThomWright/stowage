@@ -64,7 +64,7 @@ use crate::rule::{EntryLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 /// An unused entry's block says which rule it's in, and where the entry is written:
 ///
 /// ```text
-/// error[no-sql]: unused exception for orders-domain → sqlx-core
+/// error[no-sql]: unused allow entry for orders-domain → sqlx-core
 ///   the `allow` entry matches no violation; remove it
 ///
 /// error[no-sql]: unused known violation for orders-domain → sqlx-core
@@ -346,7 +346,7 @@ impl fmt::Display for Report {
         }
         for unused in &self.unused_entries {
             let (kind, entry) = match unused.location {
-                EntryLocation::Allow => ("exception", "the `allow` entry".to_owned()),
+                EntryLocation::Allow => ("allow entry", "the `allow` entry".to_owned()),
                 EntryLocation::KnownViolations => (
                     "known violation",
                     format!("the entry in {KNOWN_VIOLATIONS_FILE}"),
@@ -369,8 +369,26 @@ impl fmt::Display for Report {
                 count(rules.len(), "rule"),
             ));
         }
-        if !self.unused_entries.is_empty() {
-            counts.push(count(self.unused_entries.len(), "unused exception"));
+        for (location, singular, plural) in [
+            (
+                EntryLocation::Allow,
+                "unused allow entry",
+                "unused allow entries",
+            ),
+            (
+                EntryLocation::KnownViolations,
+                "unused known violation",
+                "unused known violations",
+            ),
+        ] {
+            let n = self
+                .unused_entries
+                .iter()
+                .filter(|unused| unused.location == location)
+                .count();
+            if n > 0 {
+                counts.push(count_of(n, singular, plural));
+            }
         }
         if !counts.is_empty() {
             write!(f, "{separator}{}", counts.join(", "))?;
@@ -604,8 +622,12 @@ fn ways_in_by_member<'a>(
 
 /// Formats `n` of `noun`, such as "1 rule" or "2 rules".
 fn count(n: usize, noun: &str) -> String {
-    let plural = if n == 1 { "" } else { "s" };
-    format!("{n} {noun}{plural}")
+    count_of(n, noun, &format!("{noun}s"))
+}
+
+/// Formats `n` of a noun, `singular` or `plural`, such as "1 entry" or "2 entries".
+fn count_of(n: usize, singular: &str, plural: &str) -> String {
+    format!("{n} {}", if n == 1 { singular } else { plural })
 }
 
 /// Finds the keys shared by more than one package in `graph`, with `key` giving each package's.

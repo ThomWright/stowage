@@ -1089,7 +1089,7 @@ fn a_check_passes_with_no_violations_and_no_unused_entries() {
     assert!(passed(ORDERS_RULES, &ORDERS));
     assert!(passed(all_allowed, &ORDERS_BROKEN));
     assert!(!passed(ORDERS_RULES, &ORDERS_BROKEN), "violations fail");
-    assert!(!passed(unused_only, &ORDERS), "unused exceptions fail");
+    assert!(!passed(unused_only, &ORDERS), "unused allow entries fail");
     // Warnings alone don't fail: an empty config has no rules.
     assert!(passed("", &ORDERS));
 }
@@ -1408,10 +1408,10 @@ fn a_report_may_show_only_unused_entries() {
         ]
     "#;
     insta::assert_snapshot!(report(toml, &ORDERS_BROKEN), @"
-    error[domain-is-the-bottom-layer]: unused exception for orders-domain → orders-db
+    error[domain-is-the-bottom-layer]: unused allow entry for orders-domain → orders-db
       the `allow` entry matches no violation; remove it
 
-    1 unused exception
+    1 unused allow entry
     ");
 }
 
@@ -1430,10 +1430,10 @@ fn the_report_shows_unused_entries_after_the_violations() {
       orders-domain → orders-ids
       reason: Every other package builds on the domain.
 
-    error[domain-is-the-bottom-layer]: unused exception for orders-domain → orders-db
+    error[domain-is-the-bottom-layer]: unused allow entry for orders-domain → orders-db
       the `allow` entry matches no violation; remove it
 
-    1 violation of 1 rule, 1 unused exception
+    1 violation of 1 rule, 1 unused allow entry
     ");
 }
 

@@ -344,7 +344,7 @@ mod checking {
         error[domain-is-the-bottom-layer]: unused known violation for orders-domain → orders-db
           the entry in stowage-violations.toml matches no violation; remove it
 
-        1 unused exception
+        1 unused known violation
         ");
     }
 
