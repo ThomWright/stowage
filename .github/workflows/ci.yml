@@ -21,7 +21,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --all-features
-      - run: cargo doc --workspace --no-deps --all-features
+      - run: cargo doc --workspace --no-deps --all-features --document-private-items
 
   test:
     name: test (${{ matrix.os }}, ${{ matrix.toolchain }})
@@ -54,7 +54,7 @@ jobs:
         with:
           key: ${{ matrix.os }}-${{ matrix.toolchain }}
       - run: cargo test --workspace --all-features --locked
-      # Integration tests load fixture workspaces through `Graph::load_from`, without `--locked`,
+      # Integration tests load fixture workspaces through `Workspace::load_from`, without `--locked`,
       # so a stale fixture lockfile is rewritten rather than failing them.
       - name: Check fixture lockfiles are up to date
         run: git diff --exit-code
