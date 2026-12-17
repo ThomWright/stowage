@@ -42,9 +42,7 @@ impl Place {
     fn origin(self, name: &str, workspace_member: bool) -> Origin {
         match self {
             _ if workspace_member => Origin::Path(name.to_owned()),
-            Self::CratesIo => {
-                Origin::External("registry+https://github.com/rust-lang/crates.io-index".to_owned())
-            }
+            Self::CratesIo => Origin::External(Origin::CRATES_IO.to_owned()),
             Self::Git => Origin::External(format!("git+https://example.com/{name}?rev=1#1")),
             Self::Path => Origin::Path(format!("../{name}")),
         }

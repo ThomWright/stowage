@@ -852,14 +852,6 @@ mod properties {
             .collect()
     }
 
-    fn edge_path_kind(kind: EdgeKind) -> PathKind {
-        match kind {
-            EdgeKind::Normal => PathKind::Normal,
-            EdgeKind::Build => PathKind::Build,
-            EdgeKind::Dev => PathKind::Dev,
-        }
-    }
-
     proptest! {
         /// Property 1: each path starts at the source, ends at the target it's reported for, and is
         /// made of the resolution's edges, joined end to end. A direct search's paths are a single
@@ -911,7 +903,7 @@ mod properties {
         fn each_path_has_the_kind_of_its_edges(scenario in scenarios()) {
             for path in scenario.search().values() {
                 let furthest_from_shipped =
-                    path.edges.iter().map(|edge| edge_path_kind(edge.kind)).max();
+                    path.edges.iter().map(|edge| PathKind::of_edge(edge.kind)).max();
                 prop_assert_eq!(Some(path.kind), furthest_from_shipped);
                 prop_assert!(
                     scenario.kinds.contains(&path.kind),

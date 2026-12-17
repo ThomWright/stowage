@@ -12,9 +12,7 @@ fn id(name: &str) -> PackageId {
     PackageId {
         name: name.to_owned(),
         version: "1.0.0".to_owned(),
-        origin: Origin::External(
-            "registry+https://github.com/rust-lang/crates.io-index".to_owned(),
-        ),
+        origin: Origin::External(Origin::CRATES_IO.to_owned()),
     }
 }
 
