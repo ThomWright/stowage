@@ -53,8 +53,8 @@ use crate::rule::{EntryLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 /// A block with one violation names its source in the header instead. If it also has only one
 /// way in, its path already shows that way in, so the list is left out.
 ///
-/// A block whose violations are all [caused by](Violation::caused_by) the same other violation is
-/// folded into that violation's block, which lists its target instead:
+/// A block whose violations are all [caused by](DependencyViolation::caused_by) the same other
+/// violation is folded into that violation's block, which lists its target instead:
 ///
 /// ```text
 /// error[domain-does-no-io]: orders-domain depends on tonic (grpc)
@@ -74,7 +74,7 @@ use crate::rule::{EntryLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
-    violations: Vec<Violation>,
+    violations: Vec<DependencyViolation>,
     unused_entries: Vec<UnusedEntry>,
     warnings: Vec<ConfigWarning>,
     /// Names shared by more than one package in the graph, so the report shows their versions to
@@ -89,7 +89,7 @@ pub struct Report {
 
 /// A dependency forbidden by a rule: a source package depending on a target package.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Violation {
+pub struct DependencyViolation {
     rule: String,
     reason: String,
     source: PackageId,
@@ -104,11 +104,12 @@ pub struct Violation {
     /// for a violation shown as its block's example, and empty for the others.
     optional_hops: Vec<OptionalHop>,
     ways_in: Vec<WayIn>,
-    /// The violation this one is folded under, as described on [`Violation::caused_by`].
+    /// The violation this one is folded under, as described on [`DependencyViolation::caused_by`].
     caused_by: Option<PackageId>,
 }
 
-/// A hop on the path of a [`Violation`] to an optional dependency, with the features turning it on.
+/// A hop on the path of a [`DependencyViolation`] to an optional dependency, with the features
+/// turning it on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct OptionalHop {
     /// The index in the violation's `path` of the hop to the optional dependency.
@@ -118,8 +119,9 @@ struct OptionalHop {
     chain: Vec<(PackageId, Vec<String>)>,
 }
 
-/// A way a [`Violation`]'s target is brought in: an edge on a forbidden path from the source to the
-/// target, from a workspace member to the target or to a package outside the workspace.
+/// A way a [`DependencyViolation`]'s target is brought in: an edge on a forbidden path from the
+/// source to the target, from a workspace member to the target or to a package outside the
+/// workspace.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct WayIn {
     member: PackageId,
@@ -159,7 +161,7 @@ impl Report {
                 let source = graph.package(violation.source);
                 let target = graph.package(violation.target);
                 let path = violation.path;
-                Violation {
+                DependencyViolation {
                     rule: rule.name.clone(),
                     reason: rule.reason.clone(),
                     source: source.id.clone(),
@@ -230,7 +232,7 @@ impl Report {
     }
     /// Every violation, ordered by rule (in the order the rules are written), then source package,
     /// then target package.
-    pub fn violations(&self) -> &[Violation] {
+    pub fn violations(&self) -> &[DependencyViolation] {
         &self.violations
     }
 
@@ -274,7 +276,7 @@ impl UnusedEntry {
     }
 }
 
-impl Violation {
+impl DependencyViolation {
     /// The name of the rule.
     pub fn rule(&self) -> &str {
         &self.rule
@@ -364,7 +366,11 @@ impl fmt::Display for Report {
         }
         let mut counts = Vec::new();
         if !self.violations.is_empty() {
-            let rules: BTreeSet<&str> = self.violations.iter().map(Violation::rule).collect();
+            let rules: BTreeSet<&str> = self
+                .violations
+                .iter()
+                .map(DependencyViolation::rule)
+                .collect();
             counts.push(format!(
                 "{} of {}",
                 count(self.violations.len(), "violation"),
@@ -422,7 +428,7 @@ impl Report {
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
         let example = &self.violations[block.example];
-        let block: Vec<&Violation> = block
+        let block: Vec<&DependencyViolation> = block
             .violations
             .iter()
             .map(|&index| &self.violations[index])
@@ -461,7 +467,8 @@ impl Report {
         write!(f, "\n  reason: {}", example.reason)
     }
 
-    /// Finds the targets of the violations [caused by](Violation::caused_by) each violation.
+    /// Finds the targets of the violations [caused by](DependencyViolation::caused_by) each
+    /// violation.
     fn caused(&self) -> Caused<'_> {
         let mut caused = Caused::new();
         for violation in &self.violations {
@@ -478,7 +485,7 @@ impl Report {
     /// Writes the targets of the violations caused by `example`'s, if there are any, by name.
     fn fmt_also_brings_in(
         &self,
-        example: &Violation,
+        example: &DependencyViolation,
         caused: &Caused<'_>,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
@@ -499,7 +506,7 @@ impl Report {
     /// depending on it directly, as in `- lib (directly), and via codec-compat`.
     fn fmt_ways_in(
         &self,
-        example: &Violation,
+        example: &DependencyViolation,
         member: &PackageId,
         dependencies: &BTreeMap<&PackageId, EdgeKind>,
         f: &mut fmt::Formatter<'_>,
@@ -536,7 +543,7 @@ impl Report {
     /// Writes the features turning on an optional hop of `example`'s path.
     fn fmt_optional_hop(
         &self,
-        example: &Violation,
+        example: &DependencyViolation,
         optional: &OptionalHop,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
@@ -608,7 +615,7 @@ fn edge_kind_label(kind: EdgeKind) -> &'static str {
 /// Collects the ways in of a block's violations, by member, then dependency. Where a member has
 /// several edges to a dependency, the kind is the one of them closest to shipped code.
 fn ways_in_by_member<'a>(
-    block: &[&'a Violation],
+    block: &[&'a DependencyViolation],
 ) -> BTreeMap<&'a PackageId, BTreeMap<&'a PackageId, EdgeKind>> {
     let mut by_member: BTreeMap<&PackageId, BTreeMap<&PackageId, EdgeKind>> = BTreeMap::new();
     for way in block.iter().flat_map(|violation| &violation.ways_in) {

@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{Report, UnusedEntry, Violation, WayIn};
+use super::{DependencyViolation, Report, UnusedEntry, WayIn};
 use crate::check::Block;
 use crate::graph::{EdgeKind, Origin, PackageId};
 use crate::rule::{EntryLocation, PathKind};
@@ -26,7 +26,7 @@ fn violation(
     path: &[&str],
     kind: PathKind,
     ways_in: &[(&str, &str, EdgeKind)],
-) -> Violation {
+) -> DependencyViolation {
     violation_of("t", source, path, kind, ways_in)
 }
 
@@ -37,8 +37,8 @@ fn violation_of(
     path: &[&str],
     kind: PathKind,
     ways_in: &[(&str, &str, EdgeKind)],
-) -> Violation {
-    Violation {
+) -> DependencyViolation {
+    DependencyViolation {
         rule: "r".to_owned(),
         // A dev path's dev edge is always its first. A build path's is taken to be its last,
         // unless a test sets another.
@@ -68,7 +68,7 @@ fn violation_of(
 
 /// Renders the report of `violations`, in one block, with the first of the shortest paths as its
 /// example.
-fn report(violations: Vec<Violation>) -> String {
+fn report(violations: Vec<DependencyViolation>) -> String {
     let example = (0..violations.len())
         .min_by_key(|&index| violations[index].path.len())
         .expect("a block has a violation");
@@ -142,7 +142,7 @@ fn a_way_in_found_by_several_violations_has_its_kind_closest_to_shipped_code() {
 #[test]
 fn a_paths_kind_is_labelled_on_its_first_hop_of_that_kind() {
     // `x` is a build dependency of `a`, so every edge after it is a build edge too.
-    let violation = Violation {
+    let violation = DependencyViolation {
         kind_hop: Some(0),
         ..violation(
             "a",
@@ -166,7 +166,7 @@ fn an_origin_other_than_crates_io_is_shown_in_full() {
         origin: Origin::External("git+https://github.com/o/t?rev=abc#abc1234".to_owned()),
         ..id("t")
     };
-    let violation = Violation {
+    let violation = DependencyViolation {
         target: git.clone(),
         path: vec![git.clone()],
         ways_in: vec![WayIn {
@@ -203,7 +203,7 @@ fn versions_are_listed_in_version_order() {
         ..id("v")
     };
     // `s` reaches `t` through both versions of `v`.
-    let violation = Violation {
+    let violation = DependencyViolation {
         path: vec![version("9.0.0"), id("t")],
         ways_in: vec![
             WayIn {
@@ -247,7 +247,7 @@ fn the_workspace_root_package_is_shown_as_the_workspace_root() {
         origin: Origin::Path(String::new()),
         ..id("t")
     };
-    let violation = Violation {
+    let violation = DependencyViolation {
         target: root.clone(),
         path: vec![root.clone()],
         ways_in: vec![WayIn {
