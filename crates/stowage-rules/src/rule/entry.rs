@@ -16,7 +16,7 @@ pub(crate) const KNOWN_VIOLATIONS_FILE: &str = "stowage-violations.toml";
 pub(crate) struct Entries(Vec<Entry>);
 
 /// An `allow` entry or known violation of a rule: its source package `from` may depend on its
-/// target package `to`, through any path. Covers every version of either package.
+/// target package `to`, through any path. Covers every version and origin of either package.
 #[derive(Debug)]
 pub(crate) struct Entry {
     /// The source package's name as written.

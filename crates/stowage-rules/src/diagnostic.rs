@@ -1,4 +1,5 @@
-//! Problems found in a `stowage.toml`.
+//! Problems found in a config's files: `stowage.toml`, and `stowage-violations.toml` if there is
+//! one.
 //!
 //! An error makes a config invalid, so none of its rules are checked. A warning points out
 //! something which is probably a mistake, such as a group no rule uses, but the rules are still
@@ -15,7 +16,7 @@ pub struct ConfigErrors(pub(crate) Vec<ConfigError>);
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ConfigError {
-    /// The config isn't valid TOML, or doesn't have the structure of a config: an unknown key, a
+    /// A config file isn't valid TOML, or doesn't have the structure of one: an unknown key, a
     /// value of the wrong type, or a missing required key.
     #[error(transparent)]
     Schema(SchemaError),
@@ -370,7 +371,7 @@ impl fmt::Display for GroupId {
     }
 }
 
-/// The config isn't valid TOML, or doesn't have the structure of a config.
+/// A config file isn't valid TOML, or doesn't have the structure of one.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[error(transparent)]
 pub struct SchemaError(pub(crate) toml::de::Error);
@@ -447,7 +448,7 @@ impl ConfigError {
 }
 
 impl SchemaError {
-    /// Returns where the problem is in the config, as a byte range, if it's known.
+    /// Returns where the problem is in the config file, as a byte range, if it's known.
     pub fn span(&self) -> Option<Range<usize>> {
         self.0.span()
     }

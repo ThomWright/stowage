@@ -44,8 +44,9 @@ use guppy::{DependencyKind, MetadataCommand};
 /// `cargo tree -p <member> --all-features -e normal,build,dev --target all` shows, except that
 /// a dependency on a package with no lib target is left out, as Cargo ignores it when building.
 ///
-/// Features are resolved as Cargo's resolver 2 does, so a workspace on resolver 1, such as a
-/// virtual workspace without `resolver = "2"`, may see differences.
+/// Features are resolved as Cargo's resolver 2 does. On a workspace using resolver 1, such as a
+/// virtual workspace without `resolver = "2"`, Cargo may turn on features which Stowage leaves off,
+/// since resolver 1 unifies features across build dependencies, dev-dependencies and platforms.
 #[derive(Debug)]
 pub struct Workspace {
     /// The directory holding the workspace's root `Cargo.toml`.

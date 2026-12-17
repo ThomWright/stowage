@@ -189,7 +189,7 @@ fn check_rule(index: usize, rule: &Rule, graph: &Graph) -> (Vec<Violation>, BTre
         .iter()
         .filter(|resolution| rule.is_source(graph.package(resolution.source)))
         .collect();
-    // Package indexes are ordered by name, then version.
+    // Package indexes are ordered by name, version, then origin.
     resolutions.sort_by_key(|resolution| resolution.source);
     let mut violations = Vec::new();
     let mut used = BTreeSet::new();

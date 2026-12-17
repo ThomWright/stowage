@@ -159,7 +159,7 @@ reason = "The core's logic is tested on its own."
 
 ## Exceptions
 
-An `allow` entry is an intentional exception to a rule: a dependency of one source on one target, with a reason. It covers every path from the source to the target, and every version of either package:
+An `allow` entry is an intentional exception to a rule: a dependency of one source on one target, with a reason. It covers every path from the source to the target, and every version and origin of either package:
 
 ```toml
 [[forbid]]

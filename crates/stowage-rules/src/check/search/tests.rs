@@ -863,9 +863,9 @@ mod properties {
     }
 
     proptest! {
-        /// Property 1: each path starts at the source on the target platform, ends at the target
-        /// it's reported for, and is made of the resolution's edges, joined end to end. A direct
-        /// search's paths are a single edge.
+        /// Property 1: each path starts at the source, ends at the target it's reported for, and is
+        /// made of the resolution's edges, joined end to end. A direct search's paths are a single
+        /// edge.
         #[test]
         fn each_path_is_made_of_edges_from_the_source_to_its_target(scenario in scenarios()) {
             for (target, path) in scenario.search() {
