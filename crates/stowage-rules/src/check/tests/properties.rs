@@ -14,7 +14,7 @@ use proptest::prelude::*;
 use proptest::sample::{Index, select, subsequence};
 
 use super::super::search::search_rule;
-use super::super::{Block, Outcome, Path, Violation, WaysIn, check};
+use super::super::{Block, EntryIndex, Outcome, Path, Violation, WaysIn, check};
 use crate::config::Config;
 use crate::graph::{
     Edge, EdgeKind, Graph, Node, Origin, Package, PackageId, PackageIndex, Platform, Resolution,
@@ -460,7 +460,7 @@ impl From<&Violation> for Found {
 #[derive(Debug, PartialEq)]
 struct Findings {
     violations: Vec<Found>,
-    unused_entries: Vec<(usize, usize)>,
+    unused_entries: Vec<EntryIndex>,
     blocks: Vec<Block>,
 }
 
@@ -512,7 +512,7 @@ fn expected(rules: &[Rule], graph: &Graph) -> Findings {
         unused_entries.extend(
             (0..count)
                 .filter(|entry| !used.contains(entry))
-                .map(|entry| (index, entry)),
+                .map(|entry| EntryIndex { rule: index, entry }),
         );
     }
 
@@ -616,11 +616,11 @@ proptest! {
             for (found, alone) in violations.iter().zip(&alone.violations) {
                 prop_assert_eq!(&Found { rule: 0, ..(*found).clone() }, alone);
             }
-            let unused: Vec<(usize, usize)> = all
+            let unused: Vec<EntryIndex> = all
                 .unused_entries
                 .iter()
-                .filter(|(rule, _)| *rule == index)
-                .map(|&(_, entry)| (0, entry))
+                .filter(|unused| unused.rule == index)
+                .map(|unused| EntryIndex { rule: 0, ..*unused })
                 .collect();
             prop_assert_eq!(unused, alone.unused_entries);
             let blocks: Vec<Block> = all
@@ -652,7 +652,7 @@ proptest! {
                     ..Change::default()
                 });
                 let more = pairs(&check(without.rules(), &graph));
-                let unused = outcome.unused_entries.contains(&(rule, entry));
+                let unused = outcome.unused_entries.contains(&EntryIndex { rule, entry });
                 prop_assert!(pairs(&outcome).is_subset(&more));
                 prop_assert_eq!(more == pairs(&outcome), unused, "allow entry {} of rule {}", entry, rule);
             }

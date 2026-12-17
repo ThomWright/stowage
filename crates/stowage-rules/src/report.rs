@@ -277,9 +277,9 @@ impl Report {
         let unused_entries = outcome
             .unused_entries
             .iter()
-            .map(|&(rule, entry)| {
-                let rule = &rules[rule];
-                let entry = rule.entries.get(entry);
+            .map(|unused| {
+                let rule = &rules[unused.rule];
+                let entry = rule.entries.get(unused.entry);
                 UnusedEntry {
                     rule: rule.name.clone(),
                     source: entry.from.clone(),
@@ -402,9 +402,10 @@ impl Found<'_> {
                 .get(&index)
                 .into_iter()
                 .flatten()
-                .map(|(index, chain)| OptionalHop {
-                    index: *index,
-                    chain: chain
+                .map(|hop| OptionalHop {
+                    index: hop.index,
+                    chain: hop
+                        .chain
                         .packages
                         .iter()
                         .map(|(package, features)| (self.id(*package), features.clone()))

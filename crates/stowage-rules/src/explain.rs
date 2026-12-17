@@ -8,8 +8,16 @@ use crate::graph::PackageIndex;
 use crate::workspace::{FeatureChain, Features, MemberFeatures};
 
 /// The chain of features turning on each optional hop of a block's example, keyed by the
-/// example's index in [`Outcome::violations`], as (index of the hop in the path, chain).
-pub(crate) type FeatureChains = BTreeMap<usize, Vec<(usize, FeatureChain)>>;
+/// example's index in [`Outcome::violations`].
+pub(crate) type FeatureChains = BTreeMap<usize, Vec<OptionalHop>>;
+
+/// A hop on a path to an optional dependency, with the chain of features turning it on.
+#[derive(Debug)]
+pub(crate) struct OptionalHop {
+    /// The index of the hop in the path.
+    pub(crate) index: usize,
+    pub(crate) chain: FeatureChain,
+}
 
 /// Finds the chain of features turning on each optional hop of each block's example.
 ///
@@ -35,7 +43,10 @@ pub(crate) fn explain(outcome: &Outcome, features: &Features) -> FeatureChains {
             edges
                 .iter()
                 .enumerate()
-                .filter_map(|(index, edge)| Some((index, member_features.chain(*edge)?)))
+                .filter_map(|(index, edge)| {
+                    let chain = member_features.chain(*edge)?;
+                    Some(OptionalHop { index, chain })
+                })
                 .collect(),
         );
     }

@@ -17,9 +17,9 @@ pub(crate) use search::{Path, WaysIn};
 pub(crate) struct Outcome {
     /// Ordered by rule, in config order, then by source, then by target.
     pub(crate) violations: Vec<Violation>,
-    /// Each entry which matches no violation, as (rule index, entry index), in config
-    /// order, then in the order of each rule's entries.
-    pub(crate) unused_entries: Vec<(usize, usize)>,
+    /// Each entry which matches no violation, in config order, then in the order of each rule's
+    /// entries.
+    pub(crate) unused_entries: Vec<EntryIndex>,
     /// The blocks of a report: the violations of a rule with the same target package. Ordered by
     /// rule, then by their first source, then by target. A violation
     /// [caused by](Violation::caused_by) another is in no block, since it's listed in the other's.
@@ -28,6 +28,15 @@ pub(crate) struct Outcome {
     /// then member. `cargo build` builds every member, so each is a violation whatever depends on
     /// it, and [`violations`](Self::violations) leaves out dependencies on it.
     pub(crate) members: Vec<(usize, PackageIndex)>,
+}
+
+/// Where an entry is in a config.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct EntryIndex {
+    /// The index of the entry's rule in the config's rules.
+    pub(crate) rule: usize,
+    /// The index of the entry in its rule's entries.
+    pub(crate) entry: usize,
 }
 
 /// A dependency forbidden by a rule: a source package depending on a target package.
@@ -72,7 +81,7 @@ pub(crate) fn check(rules: &[Rule], graph: &Graph) -> Outcome {
         unused_entries.extend(
             (0..rule.entries.iter().count())
                 .filter(|entry| !used.contains(entry))
-                .map(|entry| (index, entry)),
+                .map(|entry| EntryIndex { rule: index, entry }),
         );
     }
     let folded = whole_blocks_folded(&found);
