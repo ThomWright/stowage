@@ -167,7 +167,7 @@ impl Report {
                     source: source.id.clone(),
                     target: target.id.clone(),
                     target_groups: rule
-                        .to
+                        .targets()
                         .group_chain(target)
                         .into_iter()
                         .map(str::to_owned)

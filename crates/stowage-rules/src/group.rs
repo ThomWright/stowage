@@ -97,9 +97,16 @@ fn except<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<SelectorD
     deserializer.deserialize_any(SelectorVisitor).map(Some)
 }
 
-/// Deserialises a rule's `from` or `to`: a package name or a list of them (shorthand for a group
-/// with just `name`), or a table with a group's keys.
-pub(crate) fn selector<'de, D: Deserializer<'de>>(deserializer: D) -> Result<GroupDef, D::Error> {
+/// Deserialises a rule's `packages`, `from` or `to`, as [`selector`] does, when the key is there.
+pub(crate) fn optional_selector<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<GroupDef>, D::Error> {
+    selector(deserializer).map(Some)
+}
+
+/// Deserialises a rule's `packages`, `from` or `to`: a package name or a list of them (shorthand
+/// for a group with just `name`), or a table with a group's keys.
+fn selector<'de, D: Deserializer<'de>>(deserializer: D) -> Result<GroupDef, D::Error> {
     Ok(match deserializer.deserialize_any(SelectorVisitor)? {
         SelectorDef::Names(names) => GroupDef {
             name: Some(names),

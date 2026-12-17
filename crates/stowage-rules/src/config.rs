@@ -304,7 +304,7 @@ fn read(path: &Path) -> Result<Option<String>, LoadConfigError> {
 
 /// Finds the names of the groups referred to by a rule or by another group.
 fn referred_groups(groups: &BTreeMap<String, GroupDef>, rules: &[RuleDef]) -> BTreeSet<String> {
-    let rule_references = rules.iter().flat_map(|rule| [rule.from(), rule.to()]);
+    let rule_references = rules.iter().flat_map(RuleDef::selectors);
     groups
         .values()
         .chain(rule_references)

@@ -271,6 +271,20 @@ pub enum ConfigError {
         to: String,
     },
 
+    /// A known violation is for a rule with `packages`, which has no sources or targets for the
+    /// entry to name.
+    #[error(
+        "rule `{rule}`: known violation `{from}` → `{to}`: rules with `packages` can't have known violations"
+    )]
+    KnownViolationOfPackageRule {
+        /// The rule's name.
+        rule: String,
+        /// The entry's `from`, as written.
+        from: String,
+        /// The entry's `to`, as written.
+        to: String,
+    },
+
     /// A known violation's `from` isn't a workspace member checked by its rule.
     #[error(
         "rule `{rule}`: known violation `{from}` → `{to}`: `{from}` isn't one of the rule's sources"
@@ -357,7 +371,7 @@ pub enum GroupId {
     Inline {
         /// The rule's name.
         rule: String,
-        /// `from` or `to`.
+        /// `packages`, `from` or `to`.
         key: &'static str,
     },
 }
@@ -438,6 +452,7 @@ impl ConfigError {
             | Self::EmptyAllowReason { .. }
             | Self::DuplicateAllow { .. }
             | Self::KnownViolationUnknownRule { .. }
+            | Self::KnownViolationOfPackageRule { .. }
             | Self::KnownViolationFromNotSource { .. }
             | Self::KnownViolationToNotTarget { .. }
             | Self::KnownViolationAlsoAllowed { .. }

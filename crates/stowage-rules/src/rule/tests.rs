@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{PathKind, Reach, Rule, RuleDef};
+use super::{PathKind, Reach, Rule, RuleDef, Shape};
 use crate::graph::{Origin, Package, PackageId};
 use crate::group::{Group, GroupDef, Groups};
 
@@ -53,6 +53,14 @@ fn rule(toml: &str) -> Rule {
     rule.expect("rule refers only to valid groups")
 }
 
+/// Returns a dependency rule's `from`.
+fn from(rule: &Rule) -> &Group {
+    match &rule.shape {
+        Shape::Dependencies { from, .. } => from,
+        Shape::Packages(_) => panic!("expected a dependency rule"),
+    }
+}
+
 /// Returns the names of `candidates` in `group`.
 fn selected<'a>(group: &Group, candidates: &[&'a str]) -> Vec<&'a str> {
     candidates
@@ -86,7 +94,7 @@ fn reach_and_kinds_have_defaults() {
         reason = "r"
         "#,
     );
-    assert_eq!(rule.reach, Reach::Direct);
+    assert_eq!(rule.reach(), Reach::Direct);
     assert_eq!(
         rule.kinds,
         BTreeSet::from([PathKind::Normal, PathKind::Build, PathKind::Dev])
@@ -105,7 +113,7 @@ fn reach_and_kinds_can_be_set() {
         reason = "r"
         "#,
     );
-    assert_eq!(rule.reach, Reach::Transitive);
+    assert_eq!(rule.reach(), Reach::Transitive);
     assert_eq!(
         rule.kinds,
         BTreeSet::from([PathKind::Normal, PathKind::Dev])
@@ -122,7 +130,7 @@ fn package_names_are_inline_groups() {
         reason = "r"
         "#,
     );
-    assert_eq!(selected(&one.from, &["domain", "shared"]), ["domain"]);
+    assert_eq!(selected(from(&one), &["domain", "shared"]), ["domain"]);
     let list = rule(
         r#"
         name = "r"
@@ -132,7 +140,7 @@ fn package_names_are_inline_groups() {
         "#,
     );
     assert_eq!(
-        selected(&list.from, &["a", "domain", "shared"]),
+        selected(from(&list), &["a", "domain", "shared"]),
         ["domain", "shared"]
     );
 }
@@ -148,7 +156,7 @@ fn inline_groups_have_a_definitions_keys() {
         "#,
     );
     assert_eq!(
-        selected(&rule.from, &["a", "domain", "shared"]),
+        selected(from(&rule), &["a", "domain", "shared"]),
         ["domain", "shared"]
     );
 }
@@ -163,6 +171,29 @@ fn named_groups_are_kept_separate() {
         reason = "r"
         "#,
     );
-    assert_eq!(rule.to.group_chain(&external("sqlx-core")), ["sql"]);
-    assert_eq!(rule.to.group_chain(&external("lapin")), ["amqp"]);
+    assert_eq!(rule.targets().group_chain(&external("sqlx-core")), ["sql"]);
+    assert_eq!(rule.targets().group_chain(&external("lapin")), ["amqp"]);
+}
+
+#[test]
+fn a_package_rule_forbids_its_packages_anywhere_below_every_member() {
+    let rule = rule(
+        r#"
+        name = "r"
+        packages = ["shared", "sqlx-core"]
+        reason = "r"
+        "#,
+    );
+    assert!(
+        ["a", "domain", "shared"]
+            .iter()
+            .all(|&name| rule.is_source(&member(name)))
+    );
+    assert!(!rule.is_source(&external("sqlx-core")));
+    assert_eq!(
+        selected(rule.targets(), &["a", "domain", "shared"]),
+        ["shared"]
+    );
+    assert!(rule.targets().matches(&external("sqlx-core")));
+    assert_eq!(rule.reach(), Reach::Transitive);
 }

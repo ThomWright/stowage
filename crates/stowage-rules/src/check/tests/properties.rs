@@ -385,7 +385,7 @@ fn cases() -> impl Strategy<Value = Case> {
                     names.into_iter().collect()
                 };
                 let sources = names(&|package| rule.is_source(package));
-                let targets = names(&|package| rule.to.matches(package));
+                let targets = names(&|package| rule.targets().matches(package));
                 if targets.is_empty() {
                     continue;
                 }
@@ -462,7 +462,7 @@ fn expected(rules: &[Rule], graph: &Graph) -> Findings {
                 resolution,
                 |package| rule.target(source, graph.package(package)),
                 |package| graph.package(package).workspace_member,
-                rule.reach,
+                rule.reach(),
                 &rule.kinds,
             );
             used.extend(search.used);

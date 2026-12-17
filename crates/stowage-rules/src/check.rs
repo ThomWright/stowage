@@ -164,7 +164,7 @@ fn check_rule(index: usize, rule: &Rule, graph: &Graph) -> (Vec<Violation>, BTre
             resolution,
             |package| rule.target(source, graph.package(package)),
             |package| graph.package(package).workspace_member,
-            rule.reach,
+            rule.reach(),
             &rule.kinds,
         );
         used.append(&mut found.used);

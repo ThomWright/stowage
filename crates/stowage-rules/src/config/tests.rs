@@ -148,6 +148,31 @@ mod loading {
         ));
     }
 
+    /// Entries name a source and a target, which a package rule doesn't have.
+    #[test]
+    fn a_known_violation_of_a_package_rule_is_an_error() {
+        let config = r#"
+            [[forbid]]
+            name = "no-tokio"
+            packages = "tokio"
+            reason = "r"
+        "#;
+        let known = r#"
+            [[violation]]
+            rule = "no-tokio"
+            from = "orders-api"
+            to = "tokio"
+        "#;
+        assert_eq!(
+            errors(config, known, fixture("orders")),
+            [ConfigError::KnownViolationOfPackageRule {
+                rule: "no-tokio".to_owned(),
+                from: "orders-api".to_owned(),
+                to: "tokio".to_owned(),
+            }]
+        );
+    }
+
     #[test]
     fn an_invalid_config_is_reported_before_its_known_violations() {
         let config = "[[forbid]]\nname = \"r\"";

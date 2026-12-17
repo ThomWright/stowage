@@ -5,30 +5,101 @@ use std::collections::BTreeSet;
 use serde::Deserialize;
 
 use super::{PathKind, Reach};
-use crate::group::{GroupDef, selector};
+use crate::group::{GroupDef, optional_selector};
 
 /// A rule as written in a `[[forbid]]` table.
 ///
 /// Deserialising checks only the shape of the rule. [`Rule::new`](super::Rule::new) checks
 /// that it makes sense.
 #[derive(Debug, Deserialize)]
-#[serde(
-    deny_unknown_fields,
-    expecting = "a table with `name`, `from`, `to` and `reason`"
-)]
+#[serde(try_from = "RuleFields")]
 pub(crate) struct RuleDef {
     pub(super) name: String,
-    #[serde(deserialize_with = "selector")]
-    pub(super) from: GroupDef,
-    #[serde(deserialize_with = "selector")]
-    pub(super) to: GroupDef,
-    #[serde(default)]
-    pub(super) reach: Reach,
-    #[serde(default = "all_kinds")]
+    pub(super) shape: ShapeDef,
     pub(super) kinds: BTreeSet<PathKind>,
     pub(super) reason: String,
-    #[serde(default)]
     pub(super) allow: Vec<AllowDef>,
+}
+
+/// What a rule forbids, as written.
+#[derive(Debug)]
+pub(crate) enum ShapeDef {
+    /// Dependencies of a package in `from` on a package in `to`.
+    Dependencies {
+        from: GroupDef,
+        to: GroupDef,
+        reach: Reach,
+    },
+    /// The packages in `packages`.
+    Packages(GroupDef),
+}
+
+/// The keys of a `[[forbid]]` table, before checking which of them go together.
+#[derive(Deserialize)]
+#[serde(
+    deny_unknown_fields,
+    expecting = "a table with `name`, `packages` or `from` and `to`, and `reason`"
+)]
+struct RuleFields {
+    name: String,
+    #[serde(default, deserialize_with = "optional_selector")]
+    packages: Option<GroupDef>,
+    #[serde(default, deserialize_with = "optional_selector")]
+    from: Option<GroupDef>,
+    #[serde(default, deserialize_with = "optional_selector")]
+    to: Option<GroupDef>,
+    reach: Option<Reach>,
+    #[serde(default = "all_kinds")]
+    kinds: BTreeSet<PathKind>,
+    reason: String,
+    allow: Option<Vec<AllowDef>>,
+}
+
+impl TryFrom<RuleFields> for RuleDef {
+    type Error = &'static str;
+
+    fn try_from(fields: RuleFields) -> Result<Self, Self::Error> {
+        let RuleFields {
+            name,
+            packages,
+            from,
+            to,
+            reach,
+            kinds,
+            reason,
+            allow,
+        } = fields;
+        let shape = if let Some(packages) = packages {
+            if from.is_some() || to.is_some() || reach.is_some() {
+                return Err(
+                    "a rule with `packages` can't have `from`, `to` or `reach`: it forbids \
+                     packages, not dependencies",
+                );
+            }
+            if allow.is_some() {
+                return Err("a rule with `packages` can't have `allow` entries");
+            }
+            ShapeDef::Packages(packages)
+        } else {
+            match (from, to) {
+                (Some(from), Some(to)) => ShapeDef::Dependencies {
+                    from,
+                    to,
+                    reach: reach.unwrap_or_default(),
+                },
+                (Some(_), None) => return Err("missing field `to`"),
+                (None, Some(_)) => return Err("missing field `from`"),
+                (None, None) => return Err("missing field `packages`, or `from` and `to`"),
+            }
+        };
+        Ok(Self {
+            name,
+            shape,
+            kinds,
+            reason,
+            allow: allow.unwrap_or_default(),
+        })
+    }
 }
 
 /// An `allow` entry as written. Deserialising checks only its shape.
@@ -64,11 +135,11 @@ fn all_kinds() -> BTreeSet<PathKind> {
 }
 
 impl RuleDef {
-    pub(crate) fn from(&self) -> &GroupDef {
-        &self.from
-    }
-
-    pub(crate) fn to(&self) -> &GroupDef {
-        &self.to
+    /// Returns the groups written in the rule's `packages`, or its `from` and `to`.
+    pub(crate) fn selectors(&self) -> Vec<&GroupDef> {
+        match &self.shape {
+            ShapeDef::Dependencies { from, to, .. } => vec![from, to],
+            ShapeDef::Packages(packages) => vec![packages],
+        }
     }
 }

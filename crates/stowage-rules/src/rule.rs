@@ -1,4 +1,4 @@
-//! Forbid rules: which packages may not depend on which.
+//! Forbid rules: which packages may not depend on which, and which packages may not be built.
 
 mod def;
 mod entry;
@@ -13,26 +13,39 @@ use crate::diagnostic::{ConfigError, GroupId};
 use crate::graph::{EdgeKind, Package};
 use crate::group::{Group, Groups, is_valid_name};
 
+use def::ShapeDef;
 pub(crate) use def::{KnownViolationDef, RuleDef};
 pub use entry::EntryLocation;
 pub(crate) use entry::{Entries, KNOWN_VIOLATIONS_FILE};
 
-/// No package in `from` may depend on a package in `to`.
+/// A `[[forbid]]` rule.
 #[derive(Debug)]
 pub(crate) struct Rule {
     /// Identifies the rule in errors.
     pub(crate) name: String,
-    /// The source packages. Only workspace members in it are checked.
-    pub(crate) from: Group,
-    /// The forbidden targets.
-    pub(crate) to: Group,
-    pub(crate) reach: Reach,
+    pub(crate) shape: Shape,
     /// The kinds of path forbidden by the rule. Paths of other kinds are allowed.
     pub(crate) kinds: BTreeSet<PathKind>,
-    /// Why the dependency is forbidden, shown with every violation.
+    /// Why the dependency or package is forbidden, shown with every violation.
     pub(crate) reason: String,
     /// Sources allowed to depend on targets, despite the rule.
     pub(crate) entries: Entries,
+}
+
+/// What a rule forbids.
+#[derive(Debug)]
+pub(crate) enum Shape {
+    /// No package in `from` may depend on a package in `to`.
+    Dependencies {
+        /// The source packages. Only workspace members in it are checked.
+        from: Group,
+        /// The forbidden targets.
+        to: Group,
+        reach: Reach,
+    },
+    /// No package in the group may be built: none may be a workspace member, or be depended on
+    /// by one.
+    Packages(Group),
 }
 
 /// What a rule says about a source package depending on another package.
@@ -88,14 +101,37 @@ impl PathKind {
 }
 
 impl Rule {
-    /// Returns whether `package` is a source of the rule: a workspace member selected by `from`.
+    /// Returns whether `package` is a source of the rule: a workspace member selected by `from`,
+    /// or any workspace member for a package rule, since any of them can depend on a forbidden
+    /// package.
     pub(crate) fn is_source(&self, package: &Package) -> bool {
-        package.workspace_member && self.from.matches(package)
+        package.workspace_member
+            && match &self.shape {
+                Shape::Dependencies { from, .. } => from.matches(package),
+                Shape::Packages(_) => true,
+            }
+    }
+
+    /// Returns the packages forbidden by the rule: its `to`, or its `packages`.
+    pub(crate) fn targets(&self) -> &Group {
+        match &self.shape {
+            Shape::Dependencies { to, .. } => to,
+            Shape::Packages(packages) => packages,
+        }
+    }
+
+    /// Returns how far the rule looks from each source. A package rule looks through any
+    /// number of packages, since a forbidden package anywhere in the build is a violation.
+    pub(crate) fn reach(&self) -> Reach {
+        match &self.shape {
+            Shape::Dependencies { reach, .. } => *reach,
+            Shape::Packages(_) => Reach::Transitive,
+        }
     }
 
     /// Returns what the rule says about `source` depending on `package`.
     pub(crate) fn target(&self, source: &Package, package: &Package) -> Target {
-        if !self.to.matches(package) {
+        if !self.targets().matches(package) {
             Target::Unselected
         } else if let Some(index) = self.entries.find(source, package) {
             Target::Covered(index)
@@ -109,8 +145,9 @@ impl Rule {
     /// errors are reported with the group.
     ///
     /// `groups` holds the named groups. `from` is checked against the workspace's `members`, and
-    /// `allow` entries against its `packages`. `seen` holds the names of the rules before this
-    /// one, and this rule's name is added to it.
+    /// `allow` entries against its `packages`. A rule's `packages` isn't checked against the
+    /// members, since matching nothing is the passing state of a package rule. `seen` holds the
+    /// names of the rules before this one, and this rule's name is added to it.
     ///
     /// `allow` entries are checked only if the rule's sources and targets are known: if `from`
     /// and `to` are valid, and refer only to valid named groups.
@@ -124,9 +161,7 @@ impl Rule {
     ) -> Option<Self> {
         let RuleDef {
             name,
-            from,
-            to,
-            reach,
+            shape,
             kinds,
             reason,
             allow,
@@ -149,22 +184,31 @@ impl Rule {
             }
             Some(group)
         };
-        let from = selector(from, "from");
-        let to = selector(to, "to");
+        let shape = match shape {
+            ShapeDef::Dependencies { from, to, reach } => {
+                let from = selector(from, "from");
+                let to = selector(to, "to");
+                from.zip(to)
+                    .map(|(from, to)| Shape::Dependencies { from, to, reach })
+            }
+            ShapeDef::Packages(def) => {
+                let id = GroupId::Inline {
+                    rule: name.clone(),
+                    key: "packages",
+                };
+                Group::new(&id, def, &|name| groups.resolve(name), errors).map(Shape::Packages)
+            }
+        };
         if kinds.is_empty() {
             errors.push(ConfigError::EmptyKinds { rule: name.clone() });
         }
         if reason.trim().is_empty() {
             errors.push(ConfigError::EmptyReason { rule: name.clone() });
         }
-        let (Some(from), Some(to)) = (from, to) else {
-            return None;
-        };
+        let shape = shape?;
         let mut rule = Self {
             name,
-            from,
-            to,
-            reach,
+            shape,
             kinds,
             reason,
             entries: Entries::default(),
@@ -177,7 +221,7 @@ impl Rule {
     }
 
     /// Adds a known violation of this rule, after checking it against the rule's sources,
-    /// targets and other entries among `packages`.
+    /// targets and other entries among `packages`. A package rule has no known violations.
     ///
     /// # Errors
     ///
@@ -187,6 +231,14 @@ impl Rule {
         def: KnownViolationDef,
         packages: &[Package],
     ) -> Result<(), Vec<ConfigError>> {
+        if let Shape::Packages(_) = self.shape {
+            let KnownViolationDef { rule, from, to, .. } = def;
+            return Err(vec![ConfigError::KnownViolationOfPackageRule {
+                rule,
+                from,
+                to,
+            }]);
+        }
         let mut entries = std::mem::take(&mut self.entries);
         let added = entries.add_known(def, self, packages);
         self.entries = entries;
