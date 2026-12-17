@@ -19,6 +19,7 @@ static VERSIONS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("version
 static FEATURE_CHAINS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("feature-chains"));
 static KINDS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("kinds"));
 static DEV_CYCLE: LazyLock<Workspace> = LazyLock::new(|| common::fixture("dev-cycle"));
+static SOURCES: LazyLock<Workspace> = LazyLock::new(|| common::fixture("sources"));
 
 /// The `orders` rules: five rules for a service with a domain, adapters, entrypoints and a test
 /// harness. `orders` follows them and `orders-broken` breaks each one.
@@ -1542,5 +1543,28 @@ fn several_violations_can_be_folded_under_one() {
       reason: r
 
     6 violations of 1 rule
+    ");
+}
+
+#[test]
+fn packages_with_the_same_name_and_version_are_shown_with_their_origin() {
+    let toml = r#"
+        [[forbid]]
+        name = "no-twin"
+        from = "app"
+        to = "twin"
+        reason = "Because."
+    "#;
+    let config = Config::parse(toml, &SOURCES).expect("config is valid");
+    insta::assert_snapshot!(config.check(&SOURCES).to_string(), @"
+    error[no-twin]: app depends on twin@1.0.0 (../external/twin)
+      app → twin@1.0.0 (../external/twin)
+      reason: Because.
+
+    error[no-twin]: app depends on twin@1.0.0
+      app → twin@1.0.0
+      reason: Because.
+
+    2 violations of 1 rule
     ");
 }

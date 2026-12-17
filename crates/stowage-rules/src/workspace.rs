@@ -108,12 +108,26 @@ impl Workspace {
     /// Loads the workspace containing `manifest_path` (a `Cargo.toml`), by running
     /// `cargo metadata`.
     ///
+    /// Cargo runs in the manifest's directory, since it finds its config files from the directory
+    /// it runs in. So it reads the workspace's `.cargo/config.toml`, such as a source replacement
+    /// for vendored packages, as `cargo build` in that directory would.
+    ///
     /// # Errors
     ///
     /// Returns an error if `cargo metadata` fails, or its output can't be resolved.
     pub fn load_from(manifest_path: impl AsRef<Path>) -> Result<Self, LoadError> {
+        let manifest_path = manifest_path.as_ref();
+        // Made absolute first, since a relative path is relative to the current directory. If
+        // that can't be read, a relative path can't be resolved anyway.
+        let manifest_path =
+            std::path::absolute(manifest_path).unwrap_or_else(|_| manifest_path.to_owned());
         let mut command = MetadataCommand::new();
-        command.manifest_path(manifest_path.as_ref());
+        // A missing directory is left to `cargo metadata` to report, along with the missing
+        // manifest.
+        if let Some(dir) = manifest_path.parent().filter(|dir| dir.is_dir()) {
+            command.current_dir(dir);
+        }
+        command.manifest_path(&manifest_path);
         Self::from_command(command)
     }
 
