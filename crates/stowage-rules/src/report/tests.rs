@@ -1,15 +1,12 @@
 //! Rendering details missing from the fixture workspaces' reports, over reports built by hand.
-//! The fixtures' reports are snapshotted in `tests/check.rs`, apart from `sources`, which loads
-//! only from its own directory, so its report is snapshotted here.
+//! The fixtures' reports are snapshotted in `tests/check.rs`.
 
 use std::collections::BTreeSet;
 
 use super::{Report, UnusedEntry, Violation, WayIn};
 use crate::check::Block;
-use crate::config::Config;
 use crate::graph::{EdgeKind, Origin, PackageId};
 use crate::rule::{EntryLocation, PathKind};
-use crate::workspace::fixtures::fixture;
 
 /// Builds the ID of version 1.0.0 of `name`, from crates.io.
 fn id(name: &str) -> PackageId {
@@ -160,30 +157,6 @@ fn a_paths_kind_is_labelled_on_its_first_hop_of_that_kind() {
       reason: Because.
 
     1 violation of 1 rule
-    ");
-}
-
-#[test]
-fn packages_with_the_same_name_and_version_are_shown_with_their_origin() {
-    let workspace = fixture("sources");
-    let toml = r#"
-        [[forbid]]
-        name = "no-twin"
-        from = "app"
-        to = "twin"
-        reason = "Because."
-    "#;
-    let config = Config::parse(toml, &workspace).expect("config is valid");
-    insta::assert_snapshot!(config.check(&workspace).to_string(), @"
-    error[no-twin]: app depends on twin@1.0.0 (../external/twin)
-      app → twin@1.0.0 (../external/twin)
-      reason: Because.
-
-    error[no-twin]: app depends on twin@1.0.0
-      app → twin@1.0.0
-      reason: Because.
-
-    2 violations of 1 rule
     ");
 }
 
