@@ -9,7 +9,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::graph::{Graph, PackageIndex};
 use crate::rule::Rule;
-use crate::workspace::{FeatureChain, Features, MemberFeatures};
 use search::search_rule;
 pub(crate) use search::{Path, WaysIn};
 
@@ -53,10 +52,6 @@ pub(crate) struct Block {
     /// which is from the first source by name.
     pub(crate) example: usize,
 }
-
-/// The chain of features turning on each optional hop of a block's example, keyed by the
-/// example's index in [`Outcome::violations`], as (index of the hop in the path, chain).
-pub(crate) type FeatureChains = BTreeMap<usize, Vec<(usize, FeatureChain)>>;
 
 /// Checks every rule against `graph`, from each of its source members in turn.
 pub(crate) fn check(rules: &[Rule], graph: &Graph) -> Outcome {
@@ -146,37 +141,6 @@ fn blocks(violations: &[Violation]) -> Vec<Block> {
             })
         })
         .collect()
-}
-
-/// Finds the chain of features turning on each optional hop of each block's example.
-///
-/// Only examples get them, because finding them means resolving the source's features again,
-/// which for every source of a big workspace takes seconds.
-pub(crate) fn explain(outcome: &Outcome, features: &Features) -> FeatureChains {
-    let mut member_features: BTreeMap<PackageIndex, Option<MemberFeatures<'_>>> = BTreeMap::new();
-    let mut chains = FeatureChains::new();
-    for block in &outcome.blocks {
-        let violation = &outcome.violations[block.example];
-        let edges = &violation.path.edges;
-        if !edges.iter().any(|edge| features.is_optional(*edge)) {
-            continue;
-        }
-        let Some(member_features) = member_features
-            .entry(violation.source)
-            .or_insert_with(|| features.member_features(violation.source))
-        else {
-            continue;
-        };
-        chains.insert(
-            block.example,
-            edges
-                .iter()
-                .enumerate()
-                .filter_map(|(index, edge)| Some((index, member_features.chain(*edge)?)))
-                .collect(),
-        );
-    }
-    chains
 }
 
 /// Checks the rule at `index`, `rule`, from each of its source members. Returns its violations,

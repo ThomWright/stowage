@@ -8,6 +8,7 @@ use serde::Deserialize;
 
 use crate::check;
 use crate::diagnostic::{ConfigError, ConfigErrors, ConfigWarning, SchemaError};
+use crate::explain;
 use crate::graph::Package;
 use crate::group::{GroupDef, Groups};
 use crate::report::Report;
@@ -245,7 +246,7 @@ impl Config {
     /// features on, as described on [`Workspace`].
     pub fn check(&self, workspace: &Workspace) -> Report {
         let outcome = check::check(&self.rules, workspace.graph());
-        let chains = check::explain(&outcome, workspace.features());
+        let chains = explain::explain(&outcome, workspace.features());
         Report::new(
             &self.rules,
             outcome,

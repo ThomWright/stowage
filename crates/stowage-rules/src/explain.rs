@@ -1,0 +1,43 @@
+//! Explaining why a violation's target is built: the features turning on its optional
+//! dependencies.
+
+use std::collections::BTreeMap;
+
+use crate::check::Outcome;
+use crate::graph::PackageIndex;
+use crate::workspace::{FeatureChain, Features, MemberFeatures};
+
+/// The chain of features turning on each optional hop of a block's example, keyed by the
+/// example's index in [`Outcome::violations`], as (index of the hop in the path, chain).
+pub(crate) type FeatureChains = BTreeMap<usize, Vec<(usize, FeatureChain)>>;
+
+/// Finds the chain of features turning on each optional hop of each block's example.
+///
+/// Only examples get them, because finding them means resolving the source's features again,
+/// which for every source of a big workspace takes seconds.
+pub(crate) fn explain(outcome: &Outcome, features: &Features) -> FeatureChains {
+    let mut member_features: BTreeMap<PackageIndex, Option<MemberFeatures<'_>>> = BTreeMap::new();
+    let mut chains = FeatureChains::new();
+    for block in &outcome.blocks {
+        let violation = &outcome.violations[block.example];
+        let edges = &violation.path.edges;
+        if !edges.iter().any(|edge| features.is_optional(*edge)) {
+            continue;
+        }
+        let Some(member_features) = member_features
+            .entry(violation.source)
+            .or_insert_with(|| features.member_features(violation.source))
+        else {
+            continue;
+        };
+        chains.insert(
+            block.example,
+            edges
+                .iter()
+                .enumerate()
+                .filter_map(|(index, edge)| Some((index, member_features.chain(*edge)?)))
+                .collect(),
+        );
+    }
+    chains
+}

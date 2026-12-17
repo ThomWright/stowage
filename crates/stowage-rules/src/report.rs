@@ -6,8 +6,9 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::check::{Block, FeatureChains, Outcome};
+use crate::check::{Block, Outcome};
 use crate::diagnostic::ConfigWarning;
+use crate::explain::FeatureChains;
 use crate::graph::{EdgeKind, Graph, Origin, PackageId, PackageIndex};
 use crate::rule::{EntryLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 

@@ -5,6 +5,7 @@ mod check;
 mod config;
 mod de;
 mod diagnostic;
+mod explain;
 mod graph;
 mod group;
 mod report;
