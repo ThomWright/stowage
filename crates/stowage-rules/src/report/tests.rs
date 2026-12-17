@@ -267,3 +267,39 @@ fn versions_are_listed_in_version_order() {
     1 violation of 1 rule
     ");
 }
+
+#[test]
+fn the_workspace_root_package_is_shown_as_the_workspace_root() {
+    let root = PackageId {
+        origin: Origin::Path(String::new()),
+        ..id("t")
+    };
+    let violation = Violation {
+        target: root.clone(),
+        path: vec![root.clone()],
+        ways_in: vec![WayIn {
+            member: id("a"),
+            dependency: root,
+            kind: EdgeKind::Normal,
+        }],
+        ..violation("a", &["t"], PathKind::Normal, &[])
+    };
+    let report = Report {
+        blocks: vec![Block {
+            violations: vec![0],
+            example: 0,
+        }],
+        violations: vec![violation],
+        unused_entries: Vec::new(),
+        warnings: Vec::new(),
+        ambiguous_names: BTreeSet::from(["t".to_owned()]),
+        ambiguous_versions: BTreeSet::from([("t".to_owned(), "1.0.0".to_owned())]),
+    };
+    insta::assert_snapshot!(report.to_string(), @"
+    error[r]: a depends on t@1.0.0 (workspace root)
+      a → t@1.0.0 (workspace root)
+      reason: Because.
+
+    1 violation of 1 rule
+    ");
+}

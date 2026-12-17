@@ -564,6 +564,7 @@ impl Report {
         }
         match &id.origin {
             Origin::External(source) if source == Origin::CRATES_IO => name,
+            Origin::Path(path) if path.is_empty() => format!("{name} (workspace root)"),
             Origin::Path(origin) | Origin::External(origin) => format!("{name} ({origin})"),
         }
     }
