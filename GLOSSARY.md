@@ -18,19 +18,19 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
 - **Source** – where a package comes from: a registry, a git repository or a path
 
-  Stowage calls this a package's [origin](#stowage-terms), because a rule's source means something else.
+  Stowage calls this a package's [origin](#stowage-terms), because a rule's source is a workspace member it checks.
 
 - **Workspace** – packages sharing one `Cargo.lock`, output directory and settings
 
-  Its **members** are the packages in it. Every other package in its graph is external.
+  Its **members** are the packages in it. Every other package in the dependency graph is external.
 
 - **Dependency kinds** – normal, build and dev
 
   Normal dependencies are listed in `[dependencies]`, and are linked into the package. Build dependencies, in `[build-dependencies]`, are used by its build script. Dev dependencies, in `[dev-dependencies]`, are used only by its tests, examples and benches.
 
-- **Target** – depends on the context
+- **Target** – a package's library, binary, example, test or bench, each built into a crate
 
-  Usually one of a package's library, binary, example, test or bench targets, each of which builds a crate. It can also mean the target directory (`target/`), or the platform being built for.
+  Cargo also says "target" for the target directory (`target/`), and for the platform being built for. A rule's [target](#stowage-terms) is something else.
 
 - **Host and target platforms** – the machine running the compiler, and the platform being built for
 
@@ -54,9 +54,9 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
   A source mustn't depend on it. Not a Cargo target, nor the target platform.
 
-- **Origin** – where a package comes from, which Cargo calls its source
+- **Origin** – where a package comes from: Cargo's source
 
-  Either a path, relative to the workspace root, or the source exactly as Cargo writes it in `Cargo.lock`. Reports show it only when two packages share a name and version.
+  Either a path relative to the workspace root, such as `crates/twin`, or the source as written in `Cargo.lock`, such as `registry+https://github.com/rust-lang/crates.io-index`. Reports show it only when two packages share a name and version.
 
 - **Group** – a set of packages, chosen by conditions such as `name` and `workspace`
 
@@ -68,13 +68,15 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
 - **Path kind** – normal, build or dev, worked out from the dependency kinds along a path
 
-  A path starting with a dev dependency is dev. Otherwise, one with a build dependency is build, and the rest are normal.
+  A path starting with a dev dependency is dev. Any other path with a build dependency is build. The rest are normal.
 
-- **Reach** – how far a rule looks: direct, for a source's own dependencies, or transitive, for theirs too.
+- **Reach** – how far a rule looks, direct or transitive
+
+  Direct checks a source's own dependencies. Transitive checks their dependencies too.
 
 - **Violation** – a dependency of a source on a target, forbidden by a rule
 
-  The report shows one example path for each rule and target, of the most serious path kind.
+  The report shows one example path for each rule and target. It's the shortest path of the most serious kind: normal, then build, then dev.
 
 - **Exception** – an `allow` entry in a rule: a dependency of one source on one target, with a reason
 
@@ -82,4 +84,4 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
 - **Known violation** – an entry in `stowage-violations.toml`
 
-  The violation it names isn't reported. It's debt, to be fixed.
+  Its violation isn't reported. It's debt, to be fixed.

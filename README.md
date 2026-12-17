@@ -31,7 +31,7 @@ CI also checks the example workspace, which is separate from Stowage's:
 cargo test --workspace --locked --manifest-path examples/shop/Cargo.toml
 ```
 
-It builds `stowage-rules` from this repository, but has its own `Cargo.lock`. After changing `stowage-rules`' dependencies, run that command once without `--locked`, and commit the example's updated lockfile.
+The example builds `stowage-rules` from this repository, but has its own `Cargo.lock`. After changing `stowage-rules`' dependencies, run that command once without `--locked`, and commit the example's updated lockfile.
 
 The search for dependency paths has [proptest](https://proptest-rs.github.io/proptest/) property tests. When one fails, proptest saves the failing case under `proptest-regressions/` and replays it on every later run, so commit that file with the fix. Set `PROPTEST_CASES` (default 256) to run more cases.
 

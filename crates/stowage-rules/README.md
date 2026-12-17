@@ -2,7 +2,7 @@
 
 Declarative dependency rules for Cargo workspaces.
 
-Projects split up into a workspace often have rules about which packages may depend on which. Stowage allows you to define these rules in a `stowage.toml` at the workspace root, and write a test which checks them.
+Workspaces often have rules about which packages may depend on which. Stowage lets you write these rules in a `stowage.toml` at the workspace root, and check them from a test.
 
 Stowage is in early development and not yet published.
 
@@ -63,17 +63,17 @@ For a complete workspace, see [`examples/shop`](https://github.com/ThomWright/st
 
 Each `[[forbid]]` table forbids packages in `from` from depending on packages in `to`:
 
-| Key | Value | Default |
+| Key | Meaning | Default |
 | --- | --- | --- |
 | `name` | A unique name for reports: letters, digits, `-` and `_`. | Required |
-| `from` | The source packages, [chosen](#choosing-packages) from the workspace members. | Required |
-| `to` | The forbidden packages, [chosen](#choosing-packages) from every package. | Required |
+| `from` | The rule's sources: the members to check, [chosen](#choosing-packages) from the workspace members. | Required |
+| `to` | The rule's targets: the forbidden packages, [chosen](#choosing-packages) from every package. | Required |
 | `reach` | `"direct"` for each source's own dependencies, or `"transitive"` for dependencies of dependencies too. | `"direct"` |
-| `kinds` | The [path kinds](#path-kinds) forbidden: `"normal"`, `"build"` and `"dev"`. | All three |
+| `kinds` | The [path kinds](#path-kinds) to check: `"normal"`, `"build"` and `"dev"`. | All three |
 | `reason` | Why, shown in the report. | Required |
-| `allow` | [Exceptions](#exceptions): dependencies which aren't violations. | None |
+| `allow` | [Exceptions](#exceptions): permitted dependencies, each with a reason. | None |
 
-The report groups violations by rule and forbidden package. For each, it shows an example path, and lists the members whose own dependencies bring the package in: removing those dependencies fixes every violation in the group.
+The report groups violations by rule and forbidden package. Each group shows an example path, and the members whose own dependencies bring the package in. Removing those dependencies fixes every violation in the group.
 
 Mistakes in `stowage.toml`, such as a misspelt key or an unknown group, fail the test before any rule is checked.
 
@@ -81,15 +81,15 @@ Mistakes in `stowage.toml`, such as a misspelt key or an unknown group, fail the
 
 `from` and `to` each take a package name, a list of package names, an inline group or named groups.
 
-A package name can use `*` to match any run of characters and `?` to match exactly one. Case, and `-` versus `_`, are ignored, as on crates.io.
+A package name can use `*` to match any sequence of characters, including none, and `?` to match exactly one. Case, and `-` versus `_`, are ignored, as on crates.io.
 
 An inline group is a table of conditions, and selects the packages which meet all of them:
 
 - `name`: a package name, or a list of them.
-- `group`: a named group, or a list of them, of which the package is in at least one.
+- `group`: a named group, or a list of them. The package must be in at least one.
 - `workspace`: `true` for workspace members, `false` for external packages.
 - `bin`: `true` for packages with a bin target, `false` for those without.
-- `except`: packages to leave out, even if they meet the other conditions. It takes anything `from` and `to` take: package names, an inline group or named groups.
+- `except`: packages to leave out, even if they meet the other conditions. It accepts the same values as `from` and `to`: package names, an inline group or named groups.
 
 A list selects a package if it matches any name in it, but keys in a table must all match:
 
@@ -109,7 +109,7 @@ to = { workspace = true, bin = true }
 reason = "Code needed by another package belongs in a library."
 ```
 
-To use the same packages in several rules, name the group in `[groups]`, and refer to it with `{ group = "name" }`, or `{ group = [...] }` for several groups. Reports name the group each forbidden package is in:
+To use the same packages in several rules, name the group in `[groups]`, and refer to it with `{ group = "name" }`, or `{ group = [...] }` for several groups:
 
 ```toml
 [groups]
@@ -128,7 +128,9 @@ to = { group = "serialisation" }
 reason = "A serialised form is a contract owned by another package."
 ```
 
-A named group can refer to other groups with `group`, as an inline group can, but groups can't refer to each other in a cycle. Reports name each group down to the one with the forbidden package, such as `sqlx-core (infrastructure › sql)`:
+A named group can refer to other groups with `group`, as an inline group can, but groups can't refer to each other in a cycle.
+
+When a rule's `to` names a group, reports name each group down to the one containing the forbidden package, such as `sqlx-core (infrastructure › sql)`:
 
 ```toml
 [groups]
@@ -174,7 +176,7 @@ allow = [
 
 `except` in `from` leaves a package out of a rule altogether, so the rule checks none of its dependencies. `allow` leaves out only the dependency it names.
 
-An entry matching no violation fails the test, so an exception can't outlive the dependency it was for.
+An entry matching no violation fails the test, so an exception can't outlive its dependency.
 
 ### Adopting a rule
 
@@ -188,21 +190,21 @@ to = "sqlx-core"
 reason = "Being moved into orders-db."
 ```
 
-Known violations aren't reported, but new ones are. Once one is fixed, its entry matches nothing and fails the test, so the list can only shrink. `reason` is optional.
+`reason` is optional here. Known violations aren't reported, but new ones are. Once one is fixed, its entry matches nothing and fails the test, so the list can only shrink.
 
 Known violations are debt, to be fixed. For a dependency which is meant to stay, use `allow` instead.
 
-## Which dependencies are checked
+## Checked dependencies
 
 ### Path kinds
 
-| Kind | The path | So the package |
+| Kind | The path | Where the target ends up |
 | --- | --- | --- |
-| `normal` | has only normal edges | is linked into the source |
-| `build` | has a build edge, and doesn't start with a dev edge | only runs while the source is built, as a proc macro does |
-| `dev` | starts with a dev edge | is only in the source's tests, examples and benches |
+| `normal` | has only normal dependencies | linked into the source |
+| `build` | has a build dependency, and doesn't start with a dev-dependency | only run while the source is built, as a proc macro is |
+| `dev` | starts with a dev-dependency | only in the source's tests, examples and benches |
 
-For example, this rule allows test-only packages only as dev-dependencies:
+For example, this rule keeps test-only packages to dev-dependencies:
 
 ```toml
 [[forbid]]
@@ -211,12 +213,12 @@ from = { workspace = true }
 to = ["insta", "proptest"]
 reach = "transitive"
 kinds = ["normal", "build"]
-reason = "Users shouldn't build test-only packages."
+reason = "Test-only packages don't belong in what users build."
 ```
 
 ### Features
 
-Stowage checks each member as if it were built on its own, with all of its own features on. So a feature turned on by a different member isn't on. For example, if `orders-api` turns on the `sqlx` feature of `shared`, but `orders-domain` doesn't, then `shared`'s optional dependency on `sqlx-core` is checked for `orders-api` only.
+Stowage checks each member as if it were built on its own, with all of its own features on. So a feature turned on by a different member isn't on. For example, if `orders-api` turns on the `sqlx` feature of `shared`, but `orders-domain` doesn't turn it on, then `shared`'s optional dependency on `sqlx-core` is checked for `orders-api` only.
 
 When a path has a hop to an optional dependency, the report shows the features turning it on.
 
@@ -226,7 +228,7 @@ The closest Cargo command to what Stowage checks for a member is `cargo tree -p 
 
 Loading a workspace takes longer the more members it has. Tests build in the dev profile, which doesn't optimise, and loading is several times slower there than in release. For example, measured on a laptop with 2 cores, a workspace with 566 members loaded in 10 seconds.
 
-To speed it up, optimise Stowage, the [guppy](https://crates.io/crates/guppy) graph library it uses to resolve each member, and guppy's hash function, in the workspace's root `Cargo.toml`:
+To speed it up, optimise Stowage, the [guppy](https://crates.io/crates/guppy) graph library it uses to resolve each member, and `ahash`, the hash function guppy uses, in the workspace's root `Cargo.toml`:
 
 ```toml
 [profile.dev.package.stowage-rules]
