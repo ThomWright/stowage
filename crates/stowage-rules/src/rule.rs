@@ -1,7 +1,7 @@
 //! Forbid rules: which packages may not depend on which.
 
 mod def;
-mod exception;
+mod entry;
 #[cfg(test)]
 mod tests;
 
@@ -14,8 +14,8 @@ use crate::graph::{EdgeKind, Package};
 use crate::group::{Group, Groups, is_valid_name};
 
 pub(crate) use def::{KnownViolationDef, RuleDef};
-pub use exception::ExceptionLocation;
-pub(crate) use exception::{Exceptions, KNOWN_VIOLATIONS_FILE};
+pub use entry::EntryLocation;
+pub(crate) use entry::{Entries, KNOWN_VIOLATIONS_FILE};
 
 /// No package in `from` may depend on a package in `to`.
 #[derive(Debug)]
@@ -32,7 +32,7 @@ pub(crate) struct Rule {
     /// Why the dependency is forbidden, shown with every violation.
     pub(crate) reason: String,
     /// Sources allowed to depend on targets, despite the rule.
-    pub(crate) exceptions: Exceptions,
+    pub(crate) entries: Entries,
 }
 
 /// What a rule says about a source package depending on another package.
@@ -42,9 +42,9 @@ pub(crate) enum Target {
     Unselected,
     /// The source may not depend on the package.
     Forbidden,
-    /// The package is selected by the rule's `to`, but the exception at this index allows the
+    /// The package is selected by the rule's `to`, but the entry at this index allows the
     /// source to depend on it.
-    Excepted(usize),
+    Covered(usize),
 }
 
 /// How far a rule looks from each source package.
@@ -96,8 +96,8 @@ impl Rule {
     pub(crate) fn target(&self, source: &Package, package: &Package) -> Target {
         if !self.to.matches(package) {
             Target::Unselected
-        } else if let Some(index) = self.exceptions.find(source, package) {
-            Target::Excepted(index)
+        } else if let Some(index) = self.entries.find(source, package) {
+            Target::Covered(index)
         } else {
             Target::Forbidden
         }
@@ -166,17 +166,17 @@ impl Rule {
             reach,
             kinds,
             reason,
-            exceptions: Exceptions::default(),
+            entries: Entries::default(),
         };
-        match Exceptions::new(allow, &rule, packages) {
-            Ok(exceptions) => rule.exceptions = exceptions,
+        match Entries::new(allow, &rule, packages) {
+            Ok(entries) => rule.entries = entries,
             Err(mut allow_errors) => errors.append(&mut allow_errors),
         }
         (errors.len() == errors_before).then_some(rule)
     }
 
     /// Adds a known violation of this rule, after checking it against the rule's sources,
-    /// targets and other exceptions among `packages`.
+    /// targets and other entries among `packages`.
     ///
     /// # Errors
     ///
@@ -186,9 +186,9 @@ impl Rule {
         def: KnownViolationDef,
         packages: &[Package],
     ) -> Result<(), Vec<ConfigError>> {
-        let mut exceptions = std::mem::take(&mut self.exceptions);
-        let added = exceptions.add_known(def, self, packages);
-        self.exceptions = exceptions;
+        let mut entries = std::mem::take(&mut self.entries);
+        let added = entries.add_known(def, self, packages);
+        self.entries = entries;
         added
     }
 }

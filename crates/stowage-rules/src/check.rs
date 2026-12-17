@@ -13,14 +13,14 @@ use crate::workspace::{FeatureChain, Features, MemberFeatures};
 use search::search_rule;
 pub(crate) use search::{Path, WaysIn};
 
-/// The violations of a config's rules in a graph, and the exceptions which match none.
+/// The violations of a config's rules in a graph, and the entries which match none.
 #[derive(Debug)]
 pub(crate) struct Outcome {
     /// Ordered by rule, in config order, then by source, then by target.
     pub(crate) violations: Vec<Violation>,
-    /// Each exception which matches no violation, as (rule index, exception index), in config
-    /// order, then in the order of each rule's exceptions.
-    pub(crate) unused_exceptions: Vec<(usize, usize)>,
+    /// Each entry which matches no violation, as (rule index, entry index), in config
+    /// order, then in the order of each rule's entries.
+    pub(crate) unused_entries: Vec<(usize, usize)>,
     /// The blocks of a report: the violations of a rule with the same target package. Ordered by
     /// rule, then by their first source, then by target. A violation [caused by](Violation::caused_by)
     /// another is in no block, since it's listed in the other's.
@@ -61,14 +61,14 @@ pub(crate) type FeatureChains = BTreeMap<usize, Vec<(usize, FeatureChain)>>;
 /// Checks every rule against `graph`, from each of its source members in turn.
 pub(crate) fn check(rules: &[Rule], graph: &Graph) -> Outcome {
     let mut found = Vec::new();
-    let mut unused_exceptions = Vec::new();
+    let mut unused_entries = Vec::new();
     for (index, rule) in rules.iter().enumerate() {
         let (mut rule_found, used) = check_rule(index, rule, graph);
         found.append(&mut rule_found);
-        unused_exceptions.extend(
-            (0..rule.exceptions.iter().count())
-                .filter(|exception| !used.contains(exception))
-                .map(|exception| (index, exception)),
+        unused_entries.extend(
+            (0..rule.entries.iter().count())
+                .filter(|entry| !used.contains(entry))
+                .map(|entry| (index, entry)),
         );
     }
     let folded = whole_blocks_folded(&found);
@@ -84,7 +84,7 @@ pub(crate) fn check(rules: &[Rule], graph: &Graph) -> Outcome {
     let blocks = blocks(&violations);
     Outcome {
         violations,
-        unused_exceptions,
+        unused_entries,
         blocks,
     }
 }
@@ -180,7 +180,7 @@ pub(crate) fn explain(outcome: &Outcome, features: &Features) -> FeatureChains {
 }
 
 /// Checks the rule at `index`, `rule`, from each of its source members. Returns its violations,
-/// ordered by source, then target, and the indexes of its exceptions for a dependency which would
+/// ordered by source, then target, and the indexes of its entries for a dependency which would
 /// otherwise be a violation. A violation's `caused_by` is set wherever the search folds it, even
 /// if its whole block doesn't fold.
 fn check_rule(index: usize, rule: &Rule, graph: &Graph) -> (Vec<Violation>, BTreeSet<usize>) {

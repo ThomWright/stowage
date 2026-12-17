@@ -294,7 +294,7 @@ pub enum ConfigError {
         to: String,
     },
 
-    /// A known violation is also in its rule's `allow`. An exception is either intended or debt,
+    /// A known violation is also in its rule's `allow`. An entry is either intended or debt,
     /// not both.
     #[error(
         "rule `{rule}`: known violation `{from}` → `{to}` is also in the rule's `allow`; keep it in one: `allow` if it's intended, or here if it's debt"

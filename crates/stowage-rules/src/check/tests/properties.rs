@@ -429,7 +429,7 @@ impl From<&Violation> for Found {
 #[derive(Debug, PartialEq)]
 struct Findings {
     violations: Vec<Found>,
-    unused_exceptions: Vec<(usize, usize)>,
+    unused_entries: Vec<(usize, usize)>,
     blocks: Vec<Block>,
 }
 
@@ -437,7 +437,7 @@ impl From<&Outcome> for Findings {
     fn from(outcome: &Outcome) -> Self {
         Findings {
             violations: outcome.violations.iter().map(Found::from).collect(),
-            unused_exceptions: outcome.unused_exceptions.clone(),
+            unused_entries: outcome.unused_entries.clone(),
             blocks: outcome.blocks.clone(),
         }
     }
@@ -446,9 +446,9 @@ impl From<&Outcome> for Findings {
 /// Works out what checking `rules` against `graph` should find. Trusts [`search_rule`] for what's
 /// found from one source, and [`Rule`] for which packages it selects.
 fn expected(rules: &[Rule], graph: &Graph) -> Findings {
-    // Every violation of each rule from each of its sources, and each exception used by any.
+    // Every violation of each rule from each of its sources, and each entry used by any.
     let mut found = Vec::new();
-    let mut unused_exceptions = Vec::new();
+    let mut unused_entries = Vec::new();
     let mut members: Vec<&Resolution> = graph.resolutions().iter().collect();
     members.sort_by_key(|resolution| resolution.source);
     for (index, rule) in rules.iter().enumerate() {
@@ -477,11 +477,11 @@ fn expected(rules: &[Rule], graph: &Graph) -> Findings {
                 });
             }
         }
-        let count = rule.exceptions.iter().count();
-        unused_exceptions.extend(
+        let count = rule.entries.iter().count();
+        unused_entries.extend(
             (0..count)
-                .filter(|exception| !used.contains(exception))
-                .map(|exception| (index, exception)),
+                .filter(|entry| !used.contains(entry))
+                .map(|entry| (index, entry)),
         );
     }
 
@@ -542,7 +542,7 @@ fn expected(rules: &[Rule], graph: &Graph) -> Findings {
 
     Findings {
         violations: found,
-        unused_exceptions,
+        unused_entries,
         blocks,
     }
 }
@@ -561,7 +561,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(1024))]
 
     /// A check finds what [`expected`] does: every field of every violation, in order, the unused
-    /// exceptions, and the blocks.
+    /// entries, and the blocks.
     #[test]
     fn a_check_finds_what_is_expected(case in cases()) {
         let config = case.config(Change::default());
@@ -586,12 +586,12 @@ proptest! {
                 prop_assert_eq!(&Found { rule: 0, ..(*found).clone() }, alone);
             }
             let unused: Vec<(usize, usize)> = all
-                .unused_exceptions
+                .unused_entries
                 .iter()
                 .filter(|(rule, _)| *rule == index)
-                .map(|&(_, exception)| (0, exception))
+                .map(|&(_, entry)| (0, entry))
                 .collect();
-            prop_assert_eq!(unused, alone.unused_exceptions);
+            prop_assert_eq!(unused, alone.unused_entries);
             let blocks: Vec<Block> = all
                 .blocks
                 .iter()
@@ -606,11 +606,11 @@ proptest! {
         }
     }
 
-    /// An exception is unused exactly if leaving it out of the config adds no violation. Since an
-    /// exception covers its source and target through any path, from any source, leaving out a
+    /// An entry is unused exactly if leaving it out of the config adds no violation. Since an
+    /// entry covers its source and target through any path, from any source, leaving out a
     /// used one adds at least one.
     #[test]
-    fn an_exception_is_unused_exactly_if_leaving_it_out_adds_no_violation(case in cases()) {
+    fn an_entry_is_unused_exactly_if_leaving_it_out_adds_no_violation(case in cases()) {
         let graph = case.workspace.graph();
         let config = case.config(Change::default());
         let outcome = check(config.rules(), &graph);
@@ -621,7 +621,7 @@ proptest! {
                     ..Change::default()
                 });
                 let more = pairs(&check(without.rules(), &graph));
-                let unused = outcome.unused_exceptions.contains(&(rule, entry));
+                let unused = outcome.unused_entries.contains(&(rule, entry));
                 prop_assert!(pairs(&outcome).is_subset(&more));
                 prop_assert_eq!(more == pairs(&outcome), unused, "allow entry {} of rule {}", entry, rule);
             }

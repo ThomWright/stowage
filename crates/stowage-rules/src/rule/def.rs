@@ -32,7 +32,7 @@ pub(crate) struct RuleDef {
 }
 
 /// An `allow` entry as written. Deserialising checks only its shape.
-/// [`Exceptions::new`](super::exception::Exceptions::new) checks that it makes sense.
+/// [`Entries::new`](super::entry::Entries::new) checks that it makes sense.
 #[derive(Debug, Deserialize)]
 #[serde(
     deny_unknown_fields,

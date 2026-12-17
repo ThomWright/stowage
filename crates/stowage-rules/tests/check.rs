@@ -803,12 +803,12 @@ fn domain_rules_allowing(entries: &str) -> String {
     )
 }
 
-/// Each unused exception as (rule, source, target).
+/// Each unused entry as (rule, source, target).
 fn unused(toml: &str, workspace: &Workspace) -> Vec<(String, String, String)> {
     Config::parse(toml, workspace)
         .expect("config is valid")
         .check(workspace)
-        .unused_exceptions()
+        .unused_entries()
         .iter()
         .map(|unused| {
             (
@@ -1068,7 +1068,7 @@ fn an_allow_entry_covers_every_version_of_its_target() {
 }
 
 #[test]
-fn a_check_passes_with_no_violations_and_no_unused_exceptions() {
+fn a_check_passes_with_no_violations_and_no_unused_entries() {
     let all_allowed = r#"
         [[forbid]]
         name = "domain-is-the-bottom-layer"
@@ -1395,7 +1395,7 @@ fn a_report_without_violations_shows_only_its_warnings() {
 }
 
 #[test]
-fn a_report_may_show_only_unused_exceptions() {
+fn a_report_may_show_only_unused_entries() {
     let toml = r#"
         [[forbid]]
         name = "domain-is-the-bottom-layer"
@@ -1416,7 +1416,7 @@ fn a_report_may_show_only_unused_exceptions() {
 }
 
 #[test]
-fn the_report_shows_unused_exceptions_after_the_violations() {
+fn the_report_shows_unused_entries_after_the_violations() {
     let toml = r#"
         [[forbid]]
         name = "domain-is-the-bottom-layer"

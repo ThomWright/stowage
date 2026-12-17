@@ -44,7 +44,7 @@ fn a_broken_rule_fails_the_check_with_the_report() {
 }
 
 #[test]
-fn an_unused_exception_fails_the_check() {
+fn an_unused_entry_fails_the_check() {
     let workspace = fixture("versions");
 
     let failure = check_workspace(&workspace).expect_err("the workspace should fail");
@@ -54,7 +54,7 @@ fn an_unused_exception_fails_the_check() {
     };
     assert_eq!(report.violations(), []);
     assert_eq!(
-        report.unused_exceptions().len(),
+        report.unused_entries().len(),
         1,
         "only the `allow` entry for `app` should be unused"
     );
@@ -70,7 +70,7 @@ fn a_config_and_its_known_violations_are_found_in_dot_config() {
     let report = check_workspace(&workspace).expect("the workspace should pass");
 
     assert_eq!(report.violations(), []);
-    assert_eq!(report.unused_exceptions(), []);
+    assert_eq!(report.unused_entries(), []);
 }
 
 #[test]

@@ -12,7 +12,7 @@ use super::{Config, LoadConfigError, choose_config, config_candidates};
 use crate::diagnostic::ConfigError;
 use crate::workspace::Workspace;
 use crate::workspace::fixtures::fixture;
-use crate::{ExceptionLocation, UnusedException};
+use crate::{EntryLocation, UnusedEntry};
 
 static ORDERS: LazyLock<Workspace> = LazyLock::new(|| fixture("orders"));
 static ORDERS_BROKEN: LazyLock<Workspace> = LazyLock::new(|| fixture("orders-broken"));
@@ -327,7 +327,7 @@ mod checking {
         let report = config.check(&ORDERS);
         assert!(!report.passed());
         let unused: Vec<_> = report
-            .unused_exceptions()
+            .unused_entries()
             .iter()
             .map(|u| (u.rule(), u.source(), u.target(), u.location()))
             .collect();
@@ -337,7 +337,7 @@ mod checking {
                 "domain-is-the-bottom-layer",
                 "orders-domain",
                 "orders-db",
-                ExceptionLocation::KnownViolations
+                EntryLocation::KnownViolations
             )]
         );
         insta::assert_snapshot!(report.to_string(), @"
@@ -362,10 +362,10 @@ mod checking {
             .expect("the config loads")
             .check(&ORDERS);
         let locations: Vec<_> = report
-            .unused_exceptions()
+            .unused_entries()
             .iter()
-            .map(UnusedException::location)
+            .map(UnusedEntry::location)
             .collect();
-        assert_eq!(locations, [ExceptionLocation::Allow]);
+        assert_eq!(locations, [EntryLocation::Allow]);
     }
 }

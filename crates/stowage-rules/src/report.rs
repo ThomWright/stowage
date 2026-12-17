@@ -9,13 +9,13 @@ use std::fmt;
 use crate::check::{Block, FeatureChains, Outcome};
 use crate::diagnostic::ConfigWarning;
 use crate::graph::{EdgeKind, Graph, Origin, PackageId, PackageIndex};
-use crate::rule::{ExceptionLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
+use crate::rule::{EntryLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 
 /// The result of checking a config against a workspace.
 ///
 /// Its [`Display`](std::fmt::Display) form is the report for people to read: the config's warnings,
-/// then a block for each target of each rule, then a block for each unused exception, then a
-/// count of the violations and unused exceptions. A report with neither shows only its warnings,
+/// then a block for each target of each rule, then a block for each unused entry, then a
+/// count of the violations and unused entries. A report with neither shows only its warnings,
 /// and one with no warnings either is empty.
 ///
 /// A block holds the violations of a rule with the same target. It shows the shortest of their
@@ -61,7 +61,7 @@ use crate::rule::{ExceptionLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 ///   reason: The domain does no IO.
 /// ```
 ///
-/// An unused exception's block says which rule it's in, and where the exception is written:
+/// An unused entry's block says which rule it's in, and where the entry is written:
 ///
 /// ```text
 /// error[no-sql]: unused exception for orders-domain → sqlx-core
@@ -73,7 +73,7 @@ use crate::rule::{ExceptionLocation, KNOWN_VIOLATIONS_FILE, PathKind, Rule};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
     violations: Vec<Violation>,
-    unused_exceptions: Vec<UnusedException>,
+    unused_entries: Vec<UnusedEntry>,
     warnings: Vec<ConfigWarning>,
     /// Names shared by more than one package in the graph, so the report shows their versions to
     /// tell them apart.
@@ -126,15 +126,15 @@ struct WayIn {
     kind: EdgeKind,
 }
 
-/// An exception which matches none of its rule's violations, such as one for a dependency which
-/// has been removed. Kept exceptions must match a violation, so a removed dependency can't come
+/// An entry which matches none of its rule's violations, such as one for a dependency which
+/// has been removed. Kept entries must match a violation, so a removed dependency can't come
 /// back unnoticed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnusedException {
+pub struct UnusedEntry {
     rule: String,
     source: String,
     target: String,
-    location: ExceptionLocation,
+    location: EntryLocation,
 }
 
 impl Report {
@@ -203,23 +203,23 @@ impl Report {
                 }
             })
             .collect();
-        let unused_exceptions = outcome
-            .unused_exceptions
+        let unused_entries = outcome
+            .unused_entries
             .into_iter()
-            .map(|(rule, exception)| {
+            .map(|(rule, entry)| {
                 let rule = &rules[rule];
-                let exception = rule.exceptions.get(exception);
-                UnusedException {
+                let entry = rule.entries.get(entry);
+                UnusedEntry {
                     rule: rule.name.clone(),
-                    source: exception.from.clone(),
-                    target: exception.to.clone(),
-                    location: exception.location,
+                    source: entry.from.clone(),
+                    target: entry.to.clone(),
+                    location: entry.location,
                 }
             })
             .collect();
         Self {
             violations,
-            unused_exceptions,
+            unused_entries,
             warnings,
             ambiguous_names: ambiguous(graph, |id| id.name.clone()),
             ambiguous_versions: ambiguous(graph, |id| (id.name.clone(), id.version.clone())),
@@ -232,10 +232,10 @@ impl Report {
         &self.violations
     }
 
-    /// Every exception matching no violation, ordered by rule (in the order the rules are
-    /// written), then in the order the exceptions are written.
-    pub fn unused_exceptions(&self) -> &[UnusedException] {
-        &self.unused_exceptions
+    /// Every entry matching no violation, ordered by rule (in the order the rules are
+    /// written), then in the order the entries are written.
+    pub fn unused_entries(&self) -> &[UnusedEntry] {
+        &self.unused_entries
     }
 
     /// Things in the config that are probably mistakes.
@@ -243,31 +243,31 @@ impl Report {
         &self.warnings
     }
 
-    /// Returns whether the workspace passed the check: no rule is broken, and every exception
+    /// Returns whether the workspace passed the check: no rule is broken, and every entry
     /// matches a violation. Warnings don't fail the check.
     pub fn passed(&self) -> bool {
-        self.violations.is_empty() && self.unused_exceptions.is_empty()
+        self.violations.is_empty() && self.unused_entries.is_empty()
     }
 }
 
-impl UnusedException {
-    /// The name of the rule with the exception.
+impl UnusedEntry {
+    /// The name of the rule with the entry.
     pub fn rule(&self) -> &str {
         &self.rule
     }
 
-    /// The exception's source package, as written.
+    /// The entry's source package, as written.
     pub fn source(&self) -> &str {
         &self.source
     }
 
-    /// The exception's target package, as written.
+    /// The entry's target package, as written.
     pub fn target(&self) -> &str {
         &self.target
     }
 
-    /// Where the exception is written.
-    pub fn location(&self) -> ExceptionLocation {
+    /// Where the entry is written.
+    pub fn location(&self) -> EntryLocation {
         self.location
     }
 }
@@ -344,10 +344,10 @@ impl fmt::Display for Report {
             self.fmt_block(block, &caused, f)?;
             separator = "\n\n";
         }
-        for unused in &self.unused_exceptions {
+        for unused in &self.unused_entries {
             let (kind, entry) = match unused.location {
-                ExceptionLocation::Allow => ("exception", "the `allow` entry".to_owned()),
-                ExceptionLocation::KnownViolations => (
+                EntryLocation::Allow => ("exception", "the `allow` entry".to_owned()),
+                EntryLocation::KnownViolations => (
                     "known violation",
                     format!("the entry in {KNOWN_VIOLATIONS_FILE}"),
                 ),
@@ -369,8 +369,8 @@ impl fmt::Display for Report {
                 count(rules.len(), "rule"),
             ));
         }
-        if !self.unused_exceptions.is_empty() {
-            counts.push(count(self.unused_exceptions.len(), "unused exception"));
+        if !self.unused_entries.is_empty() {
+            counts.push(count(self.unused_entries.len(), "unused exception"));
         }
         if !counts.is_empty() {
             write!(f, "{separator}{}", counts.join(", "))?;

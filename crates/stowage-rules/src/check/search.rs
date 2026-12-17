@@ -28,14 +28,14 @@ pub(super) struct RuleSearch {
     pub(super) violations: BTreeMap<PackageIndex, Path>,
     /// The ways in to each target of `violations`, as found by [`ways_in`].
     pub(super) ways_in: BTreeMap<PackageIndex, WaysIn>,
-    /// The indexes of the rule's exceptions for a target which would otherwise be a violation.
+    /// The indexes of the rule's entries for a target which would otherwise be a violation.
     pub(super) used: BTreeSet<usize>,
     /// Each target of `violations` folded under another, as found by [`folded`]: removing the
     /// other removes it too.
     pub(super) folded: BTreeMap<PackageIndex, PackageIndex>,
 }
 
-/// Searches the resolution of a source package for violations of a rule, and for the exceptions
+/// Searches the resolution of a source package for violations of a rule, and for the entries
 /// which are used. `target` says what each package is to the rule, for this source, and
 /// `is_member` whether a package is a workspace member.
 ///
@@ -44,16 +44,16 @@ pub(super) struct RuleSearch {
 /// A path is a sequence of edges from the source package `S` through its resolution, with no node
 /// twice, except that it can end back at `S`. Its kind is dev if it starts with a dev edge,
 /// otherwise build if it has a build edge, otherwise normal. A package `T` is forbidden if it's a
-/// [`Target::Forbidden`], so a package with an exception isn't, and `T` may be `S` itself.
+/// [`Target::Forbidden`], so a package with an entry isn't, and `T` may be `S` itself.
 ///
 /// - A path to `T` violates the rule if `T` is forbidden, the path's kind is in `kinds`, and the
 ///   path is a single edge if `reach` is direct.
 /// - `T` is a violation if any path to it violates the rule. The path reported is the shortest of
 ///   the most serious kind.
-/// - An exception for `T` is used if a path to `T` would violate the rule without it.
+/// - An entry for `T` is used if a path to `T` would violate the rule without it.
 ///
 /// A path goes on through forbidden packages, so every forbidden package reached is reported, not
-/// only the first on each path. That way an exception removes only its own violation, and
+/// only the first on each path. That way an entry removes only its own violation, and
 /// forbidding another package or checking another kind of path never removes one.
 pub(super) fn search_rule(
     resolution: &Resolution,
@@ -64,7 +64,7 @@ pub(super) fn search_rule(
 ) -> RuleSearch {
     let forbidden = |package| target(package) == Target::Forbidden;
     let steps = steps(resolution, reach);
-    // Excepted targets are reported too, to find the exceptions which are used.
+    // Covered targets are reported too, to find the entries which are used.
     let paths = search(
         &steps,
         |package| target(package) != Target::Unselected,
@@ -79,7 +79,7 @@ pub(super) fn search_rule(
             Target::Forbidden => {
                 found.violations.insert(package, path);
             }
-            Target::Excepted(index) => {
+            Target::Covered(index) => {
                 found.used.insert(index);
             }
             Target::Unselected => unreachable!("only selected targets are reported"),

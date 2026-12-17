@@ -9,7 +9,7 @@ use super::*;
 use crate::check::search::{RuleSearch, search_rule};
 use crate::rule::Target;
 
-/// A scenario, plus the targets which have an exception, in the order of their indexes.
+/// A scenario, plus the targets which have an entry, in the order of their indexes.
 #[derive(Debug)]
 struct RuleScenario {
     scenario: Scenario,
@@ -19,7 +19,7 @@ struct RuleScenario {
 impl RuleScenario {
     fn target(&self, package: PackageIndex) -> Target {
         if let Some(index) = self.excepted.iter().position(|&p| p == package) {
-            Target::Excepted(index)
+            Target::Covered(index)
         } else if self.scenario.targets.contains(&package) {
             Target::Forbidden
         } else {
@@ -37,7 +37,7 @@ impl RuleScenario {
         )
     }
 
-    /// Works out the model's answer for the rule, with the exceptions in `excepted`.
+    /// Works out the model's answer for the rule, with the entries in `excepted`.
     fn model(&self, excepted: &[PackageIndex]) -> Model {
         let forbidden = |package: PackageIndex| {
             self.scenario.targets.contains(&package) && !excepted.contains(&package)
@@ -111,8 +111,8 @@ impl RuleScenario {
             .collect()
     }
 
-    /// Finds the indexes of the exceptions used: those for a target which is a violation without
-    /// the exception.
+    /// Finds the indexes of the entries used: those for a target which is a violation without
+    /// the entry.
     fn used(&self) -> BTreeSet<usize> {
         (0..self.excepted.len())
             .filter(|&index| {
@@ -211,7 +211,7 @@ impl RuleScenario {
     }
 }
 
-/// Generates scenarios with exceptions for any of their targets.
+/// Generates scenarios with entries for any of their targets.
 fn rule_scenarios() -> impl Strategy<Value = RuleScenario> {
     scenarios()
         .prop_flat_map(|scenario| {
@@ -262,9 +262,9 @@ proptest! {
         prop_assert_eq!(rule.search().folded, rule.folded());
     }
 
-    /// The search finds exactly the exceptions used, according to the model.
+    /// The search finds exactly the entries used, according to the model.
     #[test]
-    fn the_used_exceptions_match_the_model(rule in rule_scenarios()) {
+    fn the_used_entries_match_the_model(rule in rule_scenarios()) {
         prop_assert_eq!(rule.search().used, rule.used());
     }
 }
@@ -272,9 +272,9 @@ proptest! {
 // Properties of the definition itself, checked on the model. Each says how a report changes when
 // a rule or the workspace changes, so that a change never has a surprising effect elsewhere.
 proptest! {
-    /// An exception for a target removes the violation for that target, and no other.
+    /// An entry for a target removes the violation for that target, and no other.
     #[test]
-    fn an_exception_removes_only_its_own_violation(
+    fn an_entry_removes_only_its_own_violation(
         rule in rule_scenarios(),
         pick in any::<prop::sample::Index>(),
     ) {

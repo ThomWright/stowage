@@ -575,7 +575,7 @@ mod folding {
     const V: usize = 4;
 
     /// Finds each violation folded under another, as (target, violation it's folded under), for a
-    /// transitive rule forbidding `forbidden` and with exceptions for `excepted`.
+    /// transitive rule forbidding `forbidden` and with entries for `excepted`.
     fn folded_of_kinds(
         edges: &[Edge],
         forbidden: &[usize],
@@ -584,7 +584,7 @@ mod folding {
     ) -> Vec<(PackageIndex, PackageIndex)> {
         let target = |package: PackageIndex| {
             if let Some(index) = excepted.iter().position(|&e| at(e) == package) {
-                Target::Excepted(index)
+                Target::Covered(index)
             } else if forbidden.iter().any(|&f| at(f) == package) {
                 Target::Forbidden
             } else {
@@ -646,7 +646,7 @@ mod folding {
     }
 
     #[test]
-    fn nothing_is_folded_under_a_package_with_an_exception() {
+    fn nothing_is_folded_under_a_package_with_an_entry() {
         let edges = [
             normal(on_target(S), on_target(U)),
             normal(on_target(U), on_target(T)),
