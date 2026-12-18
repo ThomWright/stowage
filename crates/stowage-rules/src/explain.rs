@@ -7,7 +7,7 @@ use crate::check::Outcome;
 use crate::graph::PackageIndex;
 use crate::workspace::{FeatureChain, Features, MemberFeatures};
 
-/// The chain of features turning on each optional hop of a block's example, keyed by the
+/// The chain of features turning on each optional hop of a finding's example, keyed by the
 /// example's index in [`Outcome::violations`].
 pub(crate) type FeatureChains = BTreeMap<usize, Vec<OptionalHop>>;
 
@@ -19,15 +19,15 @@ pub(crate) struct OptionalHop {
     pub(crate) chain: FeatureChain,
 }
 
-/// Finds the chain of features turning on each optional hop of each block's example.
+/// Finds the chain of features turning on each optional hop of each finding's example.
 ///
 /// Only examples get them, because finding them means resolving the source's features again,
 /// which for every source of a big workspace takes seconds.
 pub(crate) fn explain(outcome: &Outcome, features: &Features) -> FeatureChains {
     let mut member_features: BTreeMap<PackageIndex, Option<MemberFeatures<'_>>> = BTreeMap::new();
     let mut chains = FeatureChains::new();
-    for block in &outcome.blocks {
-        let violation = &outcome.violations[block.example];
+    for finding in &outcome.findings {
+        let violation = &outcome.violations[finding.example];
         let edges = &violation.path.edges;
         if !edges.iter().any(|edge| features.is_optional(*edge)) {
             continue;
@@ -39,7 +39,7 @@ pub(crate) fn explain(outcome: &Outcome, features: &Features) -> FeatureChains {
             continue;
         };
         chains.insert(
-            block.example,
+            finding.example,
             edges
                 .iter()
                 .enumerate()

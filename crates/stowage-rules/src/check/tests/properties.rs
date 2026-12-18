@@ -3,8 +3,8 @@
 //! The search from one source is tested against a model in `search/tests/properties/model.rs`, and
 //! which packages a group matches in `group/tests.rs`. These tests trust both, and check what
 //! [`check`] adds to them: choosing each rule's sources and targets, combining what's found from
-//! each source, folding only whole blocks, and grouping violations into blocks. A package rule is
-//! tested against the dependency rule it matches but for members.
+//! each source, folding only whole findings, and grouping violations into findings. A package rule
+//! is tested against the dependency rule it matches but for members.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -14,7 +14,7 @@ use proptest::prelude::*;
 use proptest::sample::{Index, select, subsequence};
 
 use super::super::search::search_rule;
-use super::super::{Block, EntryIndex, Outcome, Path, Violation, WaysIn, check};
+use super::super::{EntryIndex, Finding, Outcome, Path, Violation, WaysIn, check};
 use crate::config::Config;
 use crate::graph::{
     Edge, EdgeKind, Graph, Node, Origin, Package, PackageId, PackageIndex, Platform, Resolution,
@@ -458,25 +458,25 @@ impl From<&Violation> for Found {
 /// What a check finds, with every field compared: of an [`Outcome`], or as expected by the
 /// definitions on [`Outcome`] and [`Violation`].
 #[derive(Debug, PartialEq)]
-struct Findings {
+struct ComparableOutcome {
     violations: Vec<Found>,
     unused_entries: Vec<EntryIndex>,
-    blocks: Vec<Block>,
+    findings: Vec<Finding>,
 }
 
-impl From<&Outcome> for Findings {
+impl From<&Outcome> for ComparableOutcome {
     fn from(outcome: &Outcome) -> Self {
-        Findings {
+        ComparableOutcome {
             violations: outcome.violations.iter().map(Found::from).collect(),
             unused_entries: outcome.unused_entries.clone(),
-            blocks: outcome.blocks.clone(),
+            findings: outcome.findings.clone(),
         }
     }
 }
 
 /// Works out what checking `rules` against `graph` should find. Trusts [`search_rule`] for what's
 /// found from one source, and [`Rule`] for which packages it selects.
-fn expected(rules: &[Rule], graph: &Graph) -> Findings {
+fn expected(rules: &[Rule], graph: &Graph) -> ComparableOutcome {
     // Every violation of each rule from each of its sources, and each entry used by any.
     let mut found = Vec::new();
     let mut unused_entries = Vec::new();
@@ -516,21 +516,21 @@ fn expected(rules: &[Rule], graph: &Graph) -> Findings {
         );
     }
 
-    // A violation stays folded only if every violation of its block is folded under the same
-    // package, and that package's block has the same sources.
-    let block_of = |rule: usize, target: PackageIndex| {
+    // A violation stays folded only if every violation of its finding is folded under the same
+    // package, and that package's finding has the same sources.
+    let finding_of = |rule: usize, target: PackageIndex| {
         found
             .iter()
             .filter(move |other| other.rule == rule && other.target == target)
     };
     let sources_of = |rule, target| -> BTreeSet<PackageIndex> {
-        block_of(rule, target).map(|other| other.source).collect()
+        finding_of(rule, target).map(|other| other.source).collect()
     };
     let caused_by: Vec<Option<PackageIndex>> = found
         .iter()
         .map(|violation| {
             violation.caused_by.filter(|&cause| {
-                block_of(violation.rule, violation.target)
+                finding_of(violation.rule, violation.target)
                     .all(|other| other.caused_by == Some(cause))
                     && sources_of(violation.rule, violation.target)
                         == sources_of(violation.rule, cause)
@@ -542,39 +542,39 @@ fn expected(rules: &[Rule], graph: &Graph) -> Findings {
     }
 
     // The violations not folded, grouped by rule and target package.
-    let mut blocks: Vec<Vec<usize>> = Vec::new();
+    let mut findings: Vec<Vec<usize>> = Vec::new();
     for (index, violation) in found.iter().enumerate() {
         if violation.caused_by.is_some() {
             continue;
         }
         let key = (violation.rule, violation.target);
-        match blocks
+        match findings
             .iter_mut()
-            .find(|block| (found[block[0]].rule, found[block[0]].target) == key)
+            .find(|finding| (found[finding[0]].rule, found[finding[0]].target) == key)
         {
-            Some(block) => block.push(index),
-            None => blocks.push(vec![index]),
+            Some(finding) => finding.push(index),
+            None => findings.push(vec![index]),
         }
     }
-    blocks.sort_by_key(|block| {
-        let first = &found[block[0]];
+    findings.sort_by_key(|finding| {
+        let first = &found[finding[0]];
         (first.rule, first.source, first.target)
     });
-    let blocks = blocks
+    let findings = findings
         .into_iter()
-        .map(|block| Block {
-            example: *block
+        .map(|finding| Finding {
+            example: *finding
                 .iter()
                 .min_by_key(|&&index| (found[index].path.kind, found[index].path.edges.len()))
-                .expect("a block has a violation"),
-            violations: block,
+                .expect("a finding has a violation"),
+            violations: finding,
         })
         .collect();
 
-    Findings {
+    ComparableOutcome {
         violations: found,
         unused_entries,
-        blocks,
+        findings,
     }
 }
 
@@ -592,13 +592,13 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(1024))]
 
     /// A check finds what [`expected`] does: every field of every violation, in order, the unused
-    /// entries, and the blocks.
+    /// entries, and the findings.
     #[test]
     fn a_check_finds_what_is_expected(case in cases()) {
         let config = case.config(Change::default());
         let graph = case.workspace.graph();
         let outcome = check(config.rules(), &graph);
-        prop_assert_eq!(Findings::from(&outcome), expected(config.rules(), &graph));
+        prop_assert_eq!(ComparableOutcome::from(&outcome), expected(config.rules(), &graph));
     }
 
     /// Checking several rules finds what checking each rule on its own does.
@@ -606,10 +606,10 @@ proptest! {
     fn each_rule_is_checked_on_its_own(case in cases()) {
         let config = case.config(Change::default());
         let graph = case.workspace.graph();
-        let all = Findings::from(&check(config.rules(), &graph));
+        let all = ComparableOutcome::from(&check(config.rules(), &graph));
         let mut offset = 0;
         for (index, rule) in config.rules().iter().enumerate() {
-            let alone = Findings::from(&check(std::slice::from_ref(rule), &graph));
+            let alone = ComparableOutcome::from(&check(std::slice::from_ref(rule), &graph));
             let violations: Vec<&Found> =
                 all.violations.iter().filter(|found| found.rule == index).collect();
             prop_assert_eq!(violations.len(), alone.violations.len());
@@ -623,16 +623,16 @@ proptest! {
                 .map(|unused| EntryIndex { rule: 0, ..*unused })
                 .collect();
             prop_assert_eq!(unused, alone.unused_entries);
-            let blocks: Vec<Block> = all
-                .blocks
+            let findings: Vec<Finding> = all
+                .findings
                 .iter()
-                .filter(|block| all.violations[block.example].rule == index)
-                .map(|block| Block {
-                    violations: block.violations.iter().map(|index| index - offset).collect(),
-                    example: block.example - offset,
+                .filter(|finding| all.violations[finding.example].rule == index)
+                .map(|finding| Finding {
+                    violations: finding.violations.iter().map(|index| index - offset).collect(),
+                    example: finding.example - offset,
                 })
                 .collect();
-            prop_assert_eq!(blocks, alone.blocks);
+            prop_assert_eq!(findings, alone.findings);
             offset += violations.len();
         }
     }

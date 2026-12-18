@@ -84,6 +84,10 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
   The report shows one example path for each rule and target, and for each package forbidden by a package rule, unless it's a member. It's the shortest path of the kind closest to shipped code: normal, then build, then dev.
 
+- **Finding** – the violations of one rule with the same target, or one package forbidden by a package rule
+
+  It's one problem for the user to fix: removing whatever brings the target in fixes every violation in it.
+
 - **Exception** – an `allow` entry in a rule: a dependency of one source on one target, with a reason
 
   It's meant to stay.

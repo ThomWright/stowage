@@ -1267,7 +1267,7 @@ const NO_SQL: &str = r#"
 "#;
 
 #[test]
-fn a_block_lists_the_members_whose_own_dependencies_bring_the_target_in() {
+fn a_finding_lists_the_members_whose_own_dependencies_bring_the_target_in() {
     // The other three members reach `sqlx-core` only through `orders-db` or `orders-domain`.
     // `orders-db` and `orders-domain` have equally short paths, so the first by name is shown.
     insta::assert_snapshot!(report(NO_SQL, &ORDERS_BROKEN), @r#"
@@ -1283,7 +1283,7 @@ fn a_block_lists_the_members_whose_own_dependencies_bring_the_target_in() {
 }
 
 #[test]
-fn a_direct_rule_shares_a_block_between_members_depending_on_one_target() {
+fn a_direct_rule_shares_a_finding_between_members_depending_on_one_target() {
     let toml = r#"
         [[forbid]]
         name = "no-db-pool"
@@ -1304,7 +1304,7 @@ fn a_direct_rule_shares_a_block_between_members_depending_on_one_target() {
 }
 
 #[test]
-fn a_block_for_one_member_lists_its_ways_in_if_it_has_several() {
+fn a_finding_for_one_member_lists_its_ways_in_if_it_has_several() {
     let toml = NO_SQL.replace("{ workspace = true }", r#""orders-api""#);
     insta::assert_snapshot!(report(&toml, &ORDERS_BROKEN), @r#"
     error[no-sql]: orders-api depends on sqlx-core
@@ -1319,7 +1319,7 @@ fn a_block_for_one_member_lists_its_ways_in_if_it_has_several() {
 }
 
 #[test]
-fn a_block_labels_build_dependencies() {
+fn a_finding_labels_build_dependencies() {
     // `api` reaches `sqlx-core` through `shared`, with its `sqlx` feature on, and through
     // `domain`'s build dependency on `dual`.
     let toml = r#"
@@ -1496,7 +1496,7 @@ fn a_violation_reached_only_through_another_is_folded_under_it() {
 }
 
 #[test]
-fn a_violation_is_folded_only_if_it_is_for_every_member_of_the_block() {
+fn a_violation_is_folded_only_if_it_is_for_every_member_of_the_finding() {
     // `orders-db` reaches `sqlx-core` itself, not through `orders-db`, so removing `orders-db`
     // wouldn't remove `sqlx-core` for every member.
     let toml = r#"
@@ -1691,7 +1691,7 @@ fn a_member_is_only_forbidden_by_a_package_rule_forbidding_normal_paths() {
     );
 }
 
-/// Its example is the shortest path from any member, as for a block of dependency violations.
+/// Its example is the shortest path from any member, as for a finding of dependency violations.
 /// `orders-api`, `orders-worker` and `orders-tests` reach `sqlx-core` only through `orders-db`.
 #[test]
 fn a_package_reached_by_several_members_is_one_violation() {

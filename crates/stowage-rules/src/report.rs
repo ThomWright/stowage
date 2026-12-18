@@ -16,15 +16,15 @@ use crate::rule::{EntryLocation, PathKind, Rule, Shape};
 /// The result of checking a config against a workspace.
 ///
 /// Its [`Display`](std::fmt::Display) form is the report for people to read: the config's warnings,
-/// then a block for each target of each rule, then a block for each unused entry, then a
-/// count of the violations and unused entries. A report with neither shows only its warnings,
-/// and one with no warnings either is empty.
+/// then a block for each finding, then a block for each unused entry, then a count of the
+/// violations and unused entries. A report with neither shows only its warnings, and one with no
+/// warnings either is empty.
 ///
-/// A block holds the violations of a rule with the same target. It shows one of their paths as an
+/// A finding holds the violations of a rule with the same target. It shows one of their paths as an
 /// example, the shortest of the kind closest to shipped code, and lists the ways the target is
 /// brought in: each member with its own dependencies on the rule's forbidden paths, where each
 /// dependency is the target or a package outside the workspace. Removing those dependencies fixes
-/// every violation in the block, so a member reaching the target only through other members isn't
+/// every violation in the finding, so a member reaching the target only through other members isn't
 /// listed.
 ///
 /// ```text
@@ -36,9 +36,9 @@ use crate::rule::{EntryLocation, PathKind, Rule, Shape};
 ///   reason: Storage belongs in one package.
 /// ```
 ///
-/// Where the example path has a hop to an optional dependency, the block shows the features turning
-/// it on, from the source. Each package on the chain is followed by its features on the chain, in
-/// order, and each arrow means "turns on":
+/// Where the example path has a hop to an optional dependency, the finding shows the features
+/// turning it on, from the source. Each package on the chain is followed by its features on the
+/// chain, in order, and each arrow means "turns on":
 ///
 /// ```text
 /// error[no-sql]: orders-domain depends on sqlx-core
@@ -51,11 +51,11 @@ use crate::rule::{EntryLocation, PathKind, Rule, Shape};
 /// A chain starting at one of the source's own features ends by saying that the source is checked
 /// with all of its features on.
 ///
-/// A block with one violation names its source in the header instead. If it also has only one
+/// A finding with one violation names its source in the header instead. If it also has only one
 /// way in, its path already shows that way in, so the list is left out.
 ///
-/// A block whose violations are all [caused by](DependencyViolation::caused_by) the same other
-/// violation is folded into that violation's block, which lists its target instead:
+/// A finding whose violations are all [caused by](DependencyViolation::caused_by) the same other
+/// violation is folded into that violation's finding, which lists its target instead:
 ///
 /// ```text
 /// error[domain-does-no-io]: orders-domain depends on tonic (grpc)
@@ -64,7 +64,7 @@ use crate::rule::{EntryLocation, PathKind, Rule, Shape};
 ///   reason: The domain does no IO.
 /// ```
 ///
-/// A package rule's block holds one forbidden package. It's shown as a block of dependency
+/// A package rule's finding holds one forbidden package. It's shown as a finding of dependency
 /// violations is, from every member reaching the package:
 ///
 /// ```text
@@ -104,15 +104,15 @@ pub struct Report {
     /// (name, version) pairs shared by more than one package in the graph, so the report shows
     /// their origins too.
     ambiguous_versions: BTreeSet<(String, String)>,
-    /// The blocks of `violations`, in the order they're shown.
-    blocks: Vec<Block>,
+    /// The findings of `violations`, in the order they're shown.
+    findings: Vec<Finding>,
 }
 
-/// A block of a report, holding indexes into its violations.
+/// A [`check::Finding`], or a package violation, holding indexes into the report's violations.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Block {
+enum Finding {
     /// The dependency violations of a rule with the same target, as described on
-    /// [`Outcome::blocks`].
+    /// [`Outcome::findings`].
     Dependencies {
         violations: Vec<usize>,
         example: usize,
@@ -154,7 +154,7 @@ pub struct PackageViolation {
     package: PackageId,
     groups: Vec<String>,
     kind: PathKind,
-    /// The path shown for a package reached from members, chosen as a block's example is. `None`
+    /// The path shown for a package reached from members, chosen as a finding's example is. `None`
     /// for a member.
     example: Option<Route>,
     /// The ways in of every member reaching the package.
@@ -172,7 +172,7 @@ struct Route {
     /// becomes that kind. `None` for a normal path.
     kind_hop: Option<usize>,
     /// The hops of `path` to optional dependencies, with the features turning each on. Only found
-    /// for a block's example, and empty for the others.
+    /// for a finding's example, and empty for the others.
     optional_hops: Vec<OptionalHop>,
 }
 
@@ -225,7 +225,7 @@ impl Report {
             graph,
         };
         let mut violations = Vec::new();
-        let mut blocks = Vec::new();
+        let mut findings = Vec::new();
         for (index, rule) in rules.iter().enumerate() {
             let of_rule = || {
                 (outcome.violations.iter().enumerate())
@@ -240,14 +240,14 @@ impl Report {
                         let violation = found.dependency_violation(rule, outcome_index);
                         violations.push(Violation::Dependency(violation));
                     }
-                    let blocks_of_rule = outcome
-                        .blocks
+                    let findings_of_rule = outcome
+                        .findings
                         .iter()
-                        .filter(|block| outcome.violations[block.example].rule == index);
-                    for block in blocks_of_rule {
-                        blocks.push(Block::Dependencies {
-                            violations: block.violations.iter().map(|i| indexes[i]).collect(),
-                            example: indexes[&block.example],
+                        .filter(|finding| outcome.violations[finding.example].rule == index);
+                    for finding in findings_of_rule {
+                        findings.push(Finding::Dependencies {
+                            violations: finding.violations.iter().map(|i| indexes[i]).collect(),
+                            example: indexes[&finding.example],
                         });
                     }
                 }
@@ -268,7 +268,7 @@ impl Report {
                     for (package, indexes) in packages {
                         let violation = found.package_violation(rule, package, &indexes);
                         if violation.caused_by.is_none() {
-                            blocks.push(Block::Package(violations.len()));
+                            findings.push(Finding::Package(violations.len()));
                         }
                         violations.push(Violation::Package(violation));
                     }
@@ -295,7 +295,7 @@ impl Report {
             warnings,
             ambiguous_names: ambiguous(graph, |id| id.name.clone()),
             ambiguous_versions: ambiguous(graph, |id| (id.name.clone(), id.version.clone())),
-            blocks,
+            findings,
         }
     }
 
@@ -620,14 +620,14 @@ impl fmt::Display for Report {
             separator = "\n\n";
         }
         let caused = self.caused();
-        for block in &self.blocks {
+        for finding in &self.findings {
             f.write_str(separator)?;
-            match block {
-                Block::Dependencies {
+            match finding {
+                Finding::Dependencies {
                     violations,
                     example,
-                } => self.fmt_dependency_block(violations, *example, &caused, f)?,
-                Block::Package(index) => self.fmt_package_block(*index, &caused, f)?,
+                } => self.fmt_dependency_finding(violations, *example, &caused, f)?,
+                Finding::Package(index) => self.fmt_package_finding(*index, &caused, f)?,
             }
             separator = "\n\n";
         }
@@ -704,14 +704,14 @@ impl Report {
         match &self.violations[index] {
             Violation::Dependency(violation) => violation,
             Violation::Package(_) => {
-                unreachable!("a block of dependency violations holds only dependency violations")
+                unreachable!("a finding of dependency violations holds only dependency violations")
             }
         }
     }
 
-    /// Writes a block of dependency violations: those at `violations` in the report's
+    /// Writes a finding of dependency violations: those at `violations` in the report's
     /// violations, with the one at `example` as the example.
-    fn fmt_dependency_block(
+    fn fmt_dependency_finding(
         &self,
         violations: &[usize],
         example: usize,
@@ -719,23 +719,23 @@ impl Report {
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
         let example = self.dependency(example);
-        let block: Vec<&DependencyViolation> = violations
+        let finding: Vec<&DependencyViolation> = violations
             .iter()
             .map(|&index| self.dependency(index))
             .collect();
-        let block = block.as_slice();
+        let finding = finding.as_slice();
         let target = self.package_name(&example.target);
         write!(f, "error[{}]: ", example.rule)?;
-        if let [violation] = block {
+        if let [violation] = finding {
             let source = self.package_name(&violation.route.source);
             write!(f, "{source} depends on {target}")?;
         } else {
-            write!(f, "{} depend on {target}", count(block.len(), "member"))?;
+            write!(f, "{} depend on {target}", count(finding.len(), "member"))?;
         }
         fmt_groups(&example.target_groups, f)?;
-        let ways_in = ways_in_by_member(block.iter().flat_map(|violation| &violation.ways_in));
+        let ways_in = ways_in_by_member(finding.iter().flat_map(|violation| &violation.ways_in));
         let several_ways = ways_in.values().map(BTreeMap::len).sum::<usize>() > 1;
-        let show_ways = block.len() > 1 || several_ways;
+        let show_ways = finding.len() > 1 || several_ways;
         f.write_str(if show_ways { "\n  e.g. " } else { "\n  " })?;
         self.fmt_route(&example.route, example.kind, f)?;
         if show_ways {
@@ -748,15 +748,15 @@ impl Report {
         write!(f, "\n  reason: {}", example.reason)
     }
 
-    /// Writes the block of the package violation at `index` in the report's violations.
-    fn fmt_package_block(
+    /// Writes the finding of the package violation at `index` in the report's violations.
+    fn fmt_package_finding(
         &self,
         index: usize,
         caused: &Caused<'_>,
         f: &mut fmt::Formatter<'_>,
     ) -> fmt::Result {
         let Violation::Package(violation) = &self.violations[index] else {
-            unreachable!("a package block holds a package violation");
+            unreachable!("a package finding holds a package violation");
         };
         let package = self.package_name(&violation.package);
         write!(
@@ -851,8 +851,8 @@ impl Report {
         Ok(())
     }
 
-    /// Writes one line of a block's ways in: `member`, which depends on each of `dependencies` by
-    /// an edge of the given kind. If one of them is the block's `target`, the member is marked as
+    /// Writes one line of a finding's ways in: `member`, which depends on each of `dependencies` by
+    /// an edge of the given kind. If one of them is the finding's `target`, the member is marked as
     /// depending on it directly, as in `- lib (directly), and via codec-compat`.
     fn fmt_ways_in(
         &self,
@@ -962,7 +962,7 @@ fn edge_kind_label(kind: EdgeKind) -> &'static str {
     kind_label(PathKind::of_edge(kind))
 }
 
-/// Collects the ways in of a block's violations, by member, then dependency. Where a member has
+/// Collects the ways in of a finding's violations, by member, then dependency. Where a member has
 /// several edges to a dependency, the kind is the one of them closest to shipped code.
 fn ways_in_by_member<'a>(
     ways_in: impl Iterator<Item = &'a WayIn>,

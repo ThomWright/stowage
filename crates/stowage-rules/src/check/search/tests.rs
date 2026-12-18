@@ -358,7 +358,7 @@ mod examples {
     }
 }
 
-/// Which packages bring each target in, as listed in a report's blocks.
+/// Which packages bring each target in, as listed in a report's findings.
 mod ways_in {
     use super::*;
 

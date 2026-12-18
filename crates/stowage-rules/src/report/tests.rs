@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use super::{Block, DependencyViolation, Report, Route, UnusedEntry, Violation, WayIn};
+use super::{DependencyViolation, Finding, Report, Route, UnusedEntry, Violation, WayIn};
 use crate::graph::{EdgeKind, Origin, PackageId};
 use crate::rule::{EntryLocation, PathKind};
 
@@ -65,14 +65,14 @@ fn violation_of(
     }
 }
 
-/// Renders the report of `violations`, in one block, with the first of the shortest paths as its
+/// Renders the report of `violations`, in one finding, with the first of the shortest paths as its
 /// example.
 fn report(violations: Vec<DependencyViolation>) -> String {
     let example = (0..violations.len())
         .min_by_key(|&index| violations[index].route.path.len())
-        .expect("a block has a violation");
+        .expect("a finding has a violation");
     Report {
-        blocks: vec![Block::Dependencies {
+        findings: vec![Finding::Dependencies {
             violations: (0..violations.len()).collect(),
             example,
         }],
@@ -174,7 +174,7 @@ fn an_origin_other_than_crates_io_is_shown_in_full() {
     };
     violation.route.path = vec![git];
     let report = Report {
-        blocks: vec![Block::Dependencies {
+        findings: vec![Finding::Dependencies {
             violations: vec![0],
             example: 0,
         }],
@@ -217,7 +217,7 @@ fn versions_are_listed_in_version_order() {
     };
     violation.route.path = vec![version("9.0.0"), id("t")];
     let report = Report {
-        blocks: vec![Block::Dependencies {
+        findings: vec![Finding::Dependencies {
             violations: vec![0],
             example: 0,
         }],
@@ -255,7 +255,7 @@ fn the_workspace_root_package_is_shown_as_the_workspace_root() {
     };
     violation.route.path = vec![root];
     let report = Report {
-        blocks: vec![Block::Dependencies {
+        findings: vec![Finding::Dependencies {
             violations: vec![0],
             example: 0,
         }],
@@ -283,7 +283,7 @@ fn unused_allow_entries_and_known_violations_are_counted_apart() {
         location,
     };
     let report = Report {
-        blocks: Vec::new(),
+        findings: Vec::new(),
         violations: Vec::new(),
         unused_entries: vec![
             unused(EntryLocation::Allow),

@@ -1,11 +1,11 @@
-//! Tests of grouping violations into a report's blocks. The fixtures' reports, which show the
-//! blocks, are snapshotted in `tests/check.rs`.
+//! Tests of grouping violations into a report's findings. The fixtures' reports, which show the
+//! findings, are snapshotted in `tests/check.rs`.
 //!
 //! Checking random configs against random graphs is tested in [`properties`].
 
 mod properties;
 
-use super::{Block, Path, Violation, WaysIn, blocks};
+use super::{Finding, Path, Violation, WaysIn, findings};
 use crate::graph::{Edge, EdgeKind, Node, PackageIndex, Platform};
 use crate::rule::PathKind;
 
@@ -54,20 +54,20 @@ fn violation_through(source: usize, hops: &[usize], target: usize, kind: PathKin
 }
 
 #[test]
-fn blocks_are_ordered_by_their_first_source_then_target() {
+fn findings_are_ordered_by_their_first_source_then_target() {
     let (a, b, t1, t2) = (0, 1, 2, 3);
     // In the order of an outcome's violations: by source, then target. `a` comes first, so the
-    // block for `t2` does, though `t1` comes first by name.
+    // finding for `t2` does, though `t1` comes first by name.
     let violations = [violation(a, t2), violation(b, t1), violation(b, t2)];
 
     assert_eq!(
-        blocks(&violations),
+        findings(&violations),
         [
-            Block {
+            Finding {
                 violations: vec![0, 2],
                 example: 0,
             },
-            Block {
+            Finding {
                 violations: vec![1],
                 example: 1,
             },
@@ -76,18 +76,18 @@ fn blocks_are_ordered_by_their_first_source_then_target() {
 }
 
 #[test]
-fn a_block_shows_the_path_closest_to_shipped_code_over_a_shorter_one() {
+fn a_finding_shows_the_path_closest_to_shipped_code_over_a_shorter_one() {
     let (a, b, hop1, hop2, target) = (0, 1, 2, 3, 4);
     let violations = [
         violation_through(a, &[], target, PathKind::Dev),
         violation_through(b, &[hop1, hop2], target, PathKind::Normal),
     ];
 
-    assert_eq!(blocks(&violations)[0].example, 1);
+    assert_eq!(findings(&violations)[0].example, 1);
 }
 
 #[test]
-fn a_block_shows_the_shortest_path_of_the_kind_closest_to_shipped_code() {
+fn a_finding_shows_the_shortest_path_of_the_kind_closest_to_shipped_code() {
     let (a, b, c, hop1, hop2, target) = (0, 1, 2, 3, 4, 5);
     let violations = [
         violation_through(a, &[hop1, hop2], target, PathKind::Normal),
@@ -95,16 +95,16 @@ fn a_block_shows_the_shortest_path_of_the_kind_closest_to_shipped_code() {
         violation_through(c, &[hop1], target, PathKind::Normal),
     ];
 
-    assert_eq!(blocks(&violations)[0].example, 2);
+    assert_eq!(findings(&violations)[0].example, 2);
 }
 
 #[test]
-fn of_equal_paths_a_block_shows_the_first_sources() {
+fn of_equal_paths_a_finding_shows_the_first_sources() {
     let (a, b, hop, target) = (0, 1, 2, 3);
     let violations = [
         violation_through(a, &[hop], target, PathKind::Build),
         violation_through(b, &[hop], target, PathKind::Build),
     ];
 
-    assert_eq!(blocks(&violations)[0].example, 0);
+    assert_eq!(findings(&violations)[0].example, 0);
 }
