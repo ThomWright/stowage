@@ -1,0 +1,10 @@
+[package]
+name = "storage"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+db-pool = { path = "../../external/db-pool" }
+serde = { path = "../../external/serde" }
+sqlx-core = { path = "../../external/sqlx-core" }

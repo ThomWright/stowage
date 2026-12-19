@@ -20,11 +20,12 @@ pub(crate) fn fixture_manifest(name: &str) -> PathBuf {
 }
 
 /// The fixture workspaces in `tests/fixtures`.
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 14] = [
     "bin-only",
     "dev-cycle",
     "feature-chains",
     "features",
+    "groups",
     "invalid-config",
     "kinds",
     "no-config",

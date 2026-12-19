@@ -286,10 +286,11 @@ fn cargo_tree(fixture_name: &str, member: &str) -> BTreeSet<String> {
 
 /// Every fixture with no dependencies on bin-only packages, which `cargo tree` lists but Cargo
 /// ignores.
-const FIXTURES: [&str; 12] = [
+const FIXTURES: [&str; 13] = [
     "dev-cycle",
     "feature-chains",
     "features",
+    "groups",
     "invalid-config",
     "kinds",
     "no-config",
