@@ -11,9 +11,9 @@ pub(crate) use check::{EntryIndex, Violation, WaysIn};
 pub(crate) use explain::OptionalHop;
 
 use explain::FeatureChains;
-pub(crate) use findings::{Finding, example};
+pub(crate) use findings::Finding;
 
-use crate::graph::{Graph, PackageIndex};
+use crate::graph::Graph;
 use crate::rule::Rule;
 use crate::workspace::Workspace;
 
@@ -24,7 +24,6 @@ pub(crate) struct Analysis<'a> {
     graph: &'a Graph,
     violations: Vec<Violation>,
     unused_entries: Vec<EntryIndex>,
-    members: Vec<(usize, PackageIndex)>,
     findings: Vec<Finding>,
     chains: FeatureChains,
 }
@@ -46,16 +45,10 @@ impl<'a> Analysis<'a> {
         &self.unused_entries
     }
 
-    /// Each workspace member forbidden by a package rule, as (rule index, member), ordered by rule,
-    /// then member. `cargo build` builds every member, so each is a violation whatever depends on
-    /// it, and [`violations`](Self::violations) leaves out dependencies on it.
-    pub(crate) fn members(&self) -> &[(usize, PackageIndex)] {
-        &self.members
-    }
-
     /// The violations grouped into findings, ordered by rule, then by their first source, then by
-    /// target. Folded violations are left out: each is shown in the finding of the violation it's
-    /// [folded under](Violation::caused_by).
+    /// target, with folded findings too. Each rule's forbidden members come after its other
+    /// findings, ordered by member: `cargo build` builds every member, so each is forbidden
+    /// whatever depends on it, and [`violations`](Self::violations) leaves out dependencies on it.
     pub(crate) fn findings(&self) -> &[Finding] {
         &self.findings
     }
@@ -76,13 +69,12 @@ pub(crate) fn analyse<'a>(rules: &[Rule], workspace: &'a Workspace) -> Analysis<
         members,
     } = check::check(rules, workspace.graph());
     let violations = findings::fold(violations);
-    let findings = findings::of(&violations);
+    let findings = findings::of(&violations, &members);
     let chains = explain::explain(&violations, &findings, workspace.features());
     Analysis {
         graph: workspace.graph(),
         violations,
         unused_entries,
-        members,
         findings,
         chains,
     }

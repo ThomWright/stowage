@@ -53,6 +53,17 @@ fn violation_through(source: usize, hops: &[usize], target: usize, kind: PathKin
     }
 }
 
+/// Builds the finding of rule 0 by `violations`, some of a test's, with `target` and `example`.
+fn finding(target: usize, violations: &[usize], example: usize) -> Finding {
+    Finding {
+        rule: 0,
+        target: PackageIndex::from_index(target),
+        violations: violations.to_vec(),
+        example: Some(example),
+        caused_by: None,
+    }
+}
+
 #[test]
 fn findings_are_ordered_by_their_first_source_then_target() {
     let (a, b, t1, t2) = (0, 1, 2, 3);
@@ -61,17 +72,8 @@ fn findings_are_ordered_by_their_first_source_then_target() {
     let violations = [violation(a, t2), violation(b, t1), violation(b, t2)];
 
     assert_eq!(
-        of(&violations),
-        [
-            Finding {
-                violations: vec![0, 2],
-                example: 0,
-            },
-            Finding {
-                violations: vec![1],
-                example: 1,
-            },
-        ]
+        of(&violations, &[]),
+        [finding(t2, &[0, 2], 0), finding(t1, &[1], 1)]
     );
 }
 
@@ -83,7 +85,7 @@ fn a_finding_shows_the_path_closest_to_shipped_code_over_a_shorter_one() {
         violation_through(b, &[hop1, hop2], target, PathKind::Normal),
     ];
 
-    assert_eq!(of(&violations)[0].example, 1);
+    assert_eq!(of(&violations, &[])[0].example, Some(1));
 }
 
 #[test]
@@ -95,7 +97,7 @@ fn a_finding_shows_the_shortest_path_of_the_kind_closest_to_shipped_code() {
         violation_through(c, &[hop1], target, PathKind::Normal),
     ];
 
-    assert_eq!(of(&violations)[0].example, 2);
+    assert_eq!(of(&violations, &[])[0].example, Some(2));
 }
 
 #[test]
@@ -106,11 +108,11 @@ fn of_equal_paths_a_finding_shows_the_first_sources() {
         violation_through(b, &[hop], target, PathKind::Build),
     ];
 
-    assert_eq!(of(&violations)[0].example, 0);
+    assert_eq!(of(&violations, &[])[0].example, Some(0));
 }
 
 #[test]
-fn a_folded_violation_is_not_in_any_finding() {
+fn folded_violations_make_a_finding_folded_under_their_cause() {
     let (a, cause, target) = (0, 1, 2);
     let violations = [
         violation(a, cause),
@@ -121,10 +123,41 @@ fn a_folded_violation_is_not_in_any_finding() {
     ];
 
     assert_eq!(
-        of(&violations),
-        [Finding {
-            violations: vec![0],
-            example: 0,
-        }]
+        of(&violations, &[]),
+        [
+            finding(cause, &[0], 0),
+            Finding {
+                caused_by: Some(PackageIndex::from_index(cause)),
+                ..finding(target, &[1], 1)
+            },
+        ]
+    );
+}
+
+#[test]
+fn a_forbidden_member_is_a_finding_after_its_rules_others() {
+    let (a, b, member, target) = (0, 1, 2, 3);
+    let violations = [
+        violation(a, target),
+        Violation {
+            rule: 1,
+            ..violation(b, target)
+        },
+    ];
+
+    assert_eq!(
+        of(&violations, &[(0, PackageIndex::from_index(member))]),
+        [
+            finding(target, &[0], 0),
+            Finding {
+                violations: Vec::new(),
+                example: None,
+                ..finding(member, &[], 0)
+            },
+            Finding {
+                rule: 1,
+                ..finding(target, &[1], 1)
+            },
+        ]
     );
 }

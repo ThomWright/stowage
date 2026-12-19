@@ -20,8 +20,8 @@ pub(crate) struct OptionalHop {
     pub(crate) chain: FeatureChain,
 }
 
-/// Finds the chain of features turning on each optional hop of the example of each of `findings`,
-/// some of `violations`.
+/// Finds the chain of features turning on each optional hop of the example of each of `findings`
+/// which isn't folded. The examples are some of `violations`.
 ///
 /// Only examples get them, because finding them means resolving the source's features again,
 /// which for every source of a big workspace takes seconds.
@@ -33,7 +33,11 @@ pub(crate) fn explain(
     let mut member_features: BTreeMap<PackageIndex, Option<MemberFeatures<'_>>> = BTreeMap::new();
     let mut chains = FeatureChains::new();
     for finding in findings {
-        let violation = &violations[finding.example()];
+        // A folded finding is shown under another, so its example isn't shown.
+        let (None, Some(example)) = (finding.caused_by(), finding.example()) else {
+            continue;
+        };
+        let violation = &violations[example];
         let edges = &violation.path.edges;
         if !edges.iter().any(|edge| features.is_optional(*edge)) {
             continue;
@@ -45,7 +49,7 @@ pub(crate) fn explain(
             continue;
         };
         chains.insert(
-            finding.example(),
+            example,
             edges
                 .iter()
                 .enumerate()

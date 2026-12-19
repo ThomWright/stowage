@@ -9,24 +9,46 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::check::Violation;
 use crate::graph::PackageIndex;
 
-/// The violations of a rule with the same target: one problem for the user to fix, since removing
-/// whatever brings the target in fixes them all.
+/// The violations of a rule with the same target, or a workspace member forbidden by a package
+/// rule, which has none: one problem for the user to fix, since removing whatever brings the
+/// target in fixes every violation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Finding {
+    rule: usize,
+    target: PackageIndex,
     violations: Vec<usize>,
-    example: usize,
+    example: Option<usize>,
+    caused_by: Option<PackageIndex>,
 }
 
 impl Finding {
-    /// Indexes into [`Analysis::violations`](super::Analysis::violations), ordered by source.
+    /// The index of the rule, in config order.
+    pub(crate) fn rule(&self) -> usize {
+        self.rule
+    }
+
+    /// The violations' target, or the forbidden member.
+    pub(crate) fn target(&self) -> PackageIndex {
+        self.target
+    }
+
+    /// Indexes into [`Analysis::violations`](super::Analysis::violations), ordered by source. Empty
+    /// for a forbidden member.
     pub(crate) fn violations(&self) -> &[usize] {
         &self.violations
     }
 
     /// The index of the violation whose path is shown: the first of those whose path has the kind
     /// closest to shipped code, then is shortest. The first is from the first source by name.
-    pub(crate) fn example(&self) -> usize {
+    /// `None` for a forbidden member.
+    pub(crate) fn example(&self) -> Option<usize> {
         self.example
+    }
+
+    /// The target of the finding this one is folded under: the cause of each of its violations,
+    /// as described on [`Violation::caused_by`].
+    pub(crate) fn caused_by(&self) -> Option<PackageIndex> {
+        self.caused_by
     }
 }
 
@@ -47,7 +69,7 @@ pub(crate) fn fold(violations: Vec<Violation>) -> Vec<Violation> {
 
 /// Returns the index of the violation shown as the example of `indexes`, some of `violations`
 /// ordered by source: the first whose path has the kind closest to shipped code, then is shortest.
-pub(crate) fn example(violations: &[Violation], indexes: &[usize]) -> Option<usize> {
+fn example(violations: &[Violation], indexes: &[usize]) -> Option<usize> {
     indexes.iter().copied().min_by_key(|&index| {
         let path = &violations[index].path;
         (path.kind, path.edges.len())
@@ -80,33 +102,44 @@ fn whole_findings_folded(violations: &[Violation]) -> BTreeSet<FindingKey> {
         .collect()
 }
 
-/// Groups `violations` into findings, as described on
-/// [`Analysis::findings`](super::Analysis::findings).
-pub(crate) fn of(violations: &[Violation]) -> Vec<Finding> {
+/// Groups `violations` and the forbidden `members`, as (rule index, member), into findings, as
+/// described on [`Analysis::findings`](super::Analysis::findings).
+pub(crate) fn of(violations: &[Violation], members: &[(usize, PackageIndex)]) -> Vec<Finding> {
     // The violations are ordered by rule, then source, then target, so the findings are in order of
     // their first violation.
-    let mut findings: Vec<Vec<usize>> = Vec::new();
+    let mut groups: Vec<Vec<usize>> = Vec::new();
     let mut indexes = BTreeMap::new();
     for (index, violation) in violations.iter().enumerate() {
-        if violation.caused_by.is_some() {
-            continue;
-        }
         match indexes.entry((violation.rule, violation.target)) {
             Entry::Vacant(entry) => {
-                entry.insert(findings.len());
-                findings.push(vec![index]);
+                entry.insert(groups.len());
+                groups.push(vec![index]);
             }
-            Entry::Occupied(entry) => findings[*entry.get()].push(index),
+            Entry::Occupied(entry) => groups[*entry.get()].push(index),
         }
     }
-    findings
+    let mut findings: Vec<Finding> = groups
         .into_iter()
-        .filter_map(|finding| {
-            let example = example(violations, &finding)?;
-            Some(Finding {
-                violations: finding,
-                example,
-            })
+        .map(|indexes| {
+            // Every violation of a finding is folded under the same violation, or none is.
+            let first = &violations[indexes[0]];
+            Finding {
+                rule: first.rule,
+                target: first.target,
+                example: example(violations, &indexes),
+                caused_by: first.caused_by,
+                violations: indexes,
+            }
         })
-        .collect()
+        .collect();
+    findings.extend(members.iter().map(|&(rule, member)| Finding {
+        rule,
+        target: member,
+        violations: Vec::new(),
+        example: None,
+        caused_by: None,
+    }));
+    // A stable sort, so each rule's members come after its other findings.
+    findings.sort_by_key(|finding| finding.rule);
+    findings
 }

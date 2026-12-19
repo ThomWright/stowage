@@ -19,7 +19,7 @@ use super::Analysis;
 use super::check::search::search_rule;
 use super::check::{EntryIndex, Outcome, Path, Violation, WaysIn, check};
 use super::explain::FeatureChains;
-use super::findings;
+use super::findings::{self, Finding};
 use crate::config::Config;
 use crate::graph::{
     Edge, EdgeKind, Graph, Node, Origin, Package, PackageId, PackageIndex, Platform, Resolution,
@@ -486,12 +486,11 @@ fn analyse_graph<'a>(rules: &[Rule], graph: &'a Graph) -> Analysis<'a> {
         members,
     } = check(rules, graph);
     let violations = findings::fold(violations);
-    let findings = findings::of(&violations);
+    let findings = findings::of(&violations, &members);
     Analysis {
         graph,
         violations,
         unused_entries,
-        members,
         findings,
         chains: FeatureChains::new(),
     }
@@ -687,10 +686,13 @@ proptest! {
                 Vec::new()
             };
             let analysis = analyse_graph(packages.rules(), &graph);
-            prop_assert_eq!(
-                &analysis.members,
-                &members.iter().map(|&member| (0, member)).collect::<Vec<_>>()
-            );
+            let found_members: Vec<PackageIndex> = analysis
+                .findings
+                .iter()
+                .filter(|finding| finding.violations().is_empty())
+                .map(Finding::target)
+                .collect();
+            prop_assert_eq!(found_members, members.clone());
             let expected: Vec<Found> = analyse_graph(dependencies.rules(), &graph)
                 .violations
                 .iter()

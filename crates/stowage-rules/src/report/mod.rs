@@ -105,7 +105,7 @@ pub struct Report {
     findings: Vec<Finding>,
 }
 
-/// An [`analysis::Finding`], or a package violation, holding indexes into the report's violations.
+/// An [`analysis::Finding`] which isn't folded, holding indexes into the report's violations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Finding {
     /// The dependency violations of a rule with the same target, as described on
@@ -217,49 +217,40 @@ impl Report {
         let mut violations = Vec::new();
         let mut findings = Vec::new();
         for (index, rule) in rules.iter().enumerate() {
-            let of_rule = || {
-                (analysis.violations().iter().enumerate())
-                    .filter(move |(_, found)| found.rule == index)
-            };
+            let findings_of_rule = analysis
+                .findings()
+                .iter()
+                .filter(|finding| finding.rule() == index);
             match &rule.shape {
                 Shape::Dependencies { .. } => {
                     // Each of the rule's violations in the analysis, by its index in `violations`.
                     let mut indexes = BTreeMap::new();
-                    for (analysis_index, _) in of_rule() {
+                    let of_rule = (analysis.violations().iter().enumerate())
+                        .filter(|(_, found)| found.rule == index);
+                    for (analysis_index, _) in of_rule {
                         indexes.insert(analysis_index, violations.len());
                         let violation = dependency_violation(analysis, rule, analysis_index);
                         violations.push(Violation::Dependency(violation));
                     }
-                    let findings_of_rule = analysis
-                        .findings()
-                        .iter()
-                        .filter(|finding| analysis.violations()[finding.example()].rule == index);
-                    for finding in findings_of_rule {
+                    for finding in findings_of_rule.filter(|finding| finding.caused_by().is_none())
+                    {
+                        let Some(example) = finding.example() else {
+                            unreachable!("a dependency rule's finding has violations");
+                        };
                         findings.push(Finding::Dependencies {
                             violations: finding.violations().iter().map(|i| indexes[i]).collect(),
-                            example: indexes[&finding.example()],
+                            example: indexes[&example],
                         });
                     }
                 }
                 Shape::Packages(_) => {
-                    // The violations of each forbidden package, by their indexes in the analysis.
-                    let mut packages: BTreeMap<PackageIndex, Vec<usize>> = analysis
-                        .members()
-                        .iter()
-                        .filter(|(rule, _)| *rule == index)
-                        .map(|&(_, member)| (member, Vec::new()))
-                        .collect();
-                    for (analysis_index, violation) in of_rule() {
-                        packages
-                            .entry(violation.target)
-                            .or_default()
-                            .push(analysis_index);
-                    }
-                    for (package, indexes) in packages {
-                        let violation = package_violation(analysis, rule, package, &indexes);
-                        if violation.caused_by.is_none() {
+                    let mut findings_of_rule: Vec<&analysis::Finding> = findings_of_rule.collect();
+                    findings_of_rule.sort_by_key(|finding| finding.target());
+                    for finding in findings_of_rule {
+                        if finding.caused_by().is_none() {
                             findings.push(Finding::Package(violations.len()));
                         }
+                        let violation = package_violation(analysis, rule, finding);
                         violations.push(Violation::Package(violation));
                     }
                 }
@@ -343,15 +334,14 @@ fn dependency_violation(analysis: &Analysis<'_>, rule: &Rule, index: usize) -> D
     }
 }
 
-/// Builds the violation of package rule `rule` by `package`, from the violations at `indexes`
-/// in the analysis's violations, ordered by source. These are empty if `package` is a member.
+/// Builds the violation of package rule `rule` by the package of `finding`, one of its findings.
 fn package_violation(
     analysis: &Analysis<'_>,
     rule: &Rule,
-    package: PackageIndex,
-    indexes: &[usize],
+    finding: &analysis::Finding,
 ) -> PackageViolation {
-    let example = analysis::example(analysis.violations(), indexes);
+    let package = finding.target();
+    let example = finding.example();
     PackageViolation {
         rule: rule.name.clone(),
         reason: rule.reason.clone(),
@@ -361,12 +351,8 @@ fn package_violation(
             analysis.violations()[index].path.kind
         }),
         example: example.map(|index| route(analysis, index)),
-        ways_in: ways_in(analysis, indexes),
-        // Either every violation of the package is folded under the same one, or none is.
-        caused_by: indexes
-            .first()
-            .and_then(|&index| analysis.violations()[index].caused_by)
-            .map(|cause| id(analysis.graph(), cause)),
+        ways_in: ways_in(analysis, finding.violations()),
+        caused_by: finding.caused_by().map(|cause| id(analysis.graph(), cause)),
     }
 }
 
