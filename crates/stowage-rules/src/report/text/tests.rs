@@ -3,8 +3,8 @@
 
 use std::collections::BTreeSet;
 
-use super::{DependencyViolation, Finding, Report, Route, UnusedEntry, Violation, WayIn};
 use crate::graph::{EdgeKind, Origin, PackageId};
+use crate::report::{DependencyViolation, Finding, Report, Route, UnusedEntry, Violation, WayIn};
 use crate::rule::{EntryLocation, PathKind};
 
 /// Builds the ID of version 1.0.0 of `name`, from crates.io.
