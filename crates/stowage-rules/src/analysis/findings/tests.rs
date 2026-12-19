@@ -108,3 +108,23 @@ fn of_equal_paths_a_finding_shows_the_first_sources() {
 
     assert_eq!(of(&violations)[0].example, 0);
 }
+
+#[test]
+fn a_folded_violation_is_not_in_any_finding() {
+    let (a, cause, target) = (0, 1, 2);
+    let violations = [
+        violation(a, cause),
+        Violation {
+            caused_by: Some(PackageIndex::from_index(cause)),
+            ..violation_through(a, &[cause], target, PathKind::Normal)
+        },
+    ];
+
+    assert_eq!(
+        of(&violations),
+        [Finding {
+            violations: vec![0],
+            example: 0,
+        }]
+    );
+}

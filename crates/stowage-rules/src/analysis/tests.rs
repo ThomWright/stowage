@@ -3,9 +3,10 @@
 //! The search from one source is tested against a model in
 //! `check/search/tests/properties/model.rs`, and which packages a group matches in
 //! `group/tests.rs`. These tests trust both, and check what analysing adds to them: choosing each
-//! rule's sources and targets, combining what's found from each source, folding only whole
-//! findings, and grouping violations into findings. A package rule is tested against the
-//! dependency rule it matches but for members.
+//! rule's sources and targets, combining what's found from each source, and folding only whole
+//! findings. A package rule is tested against the dependency rule it matches but for members.
+//!
+//! Grouping violations into findings is tested in `findings/tests.rs`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -18,7 +19,7 @@ use super::Analysis;
 use super::check::search::search_rule;
 use super::check::{EntryIndex, Outcome, Path, Violation, WaysIn, check};
 use super::explain::FeatureChains;
-use super::findings::{self, Finding};
+use super::findings;
 use crate::config::Config;
 use crate::graph::{
     Edge, EdgeKind, Graph, Node, Origin, Package, PackageId, PackageIndex, Platform, Resolution,
@@ -459,13 +460,12 @@ impl From<&Violation> for Found {
     }
 }
 
-/// What an analysis finds, with every field compared: of an [`Analysis`], or as expected by the
-/// definitions on [`Analysis`] and [`Violation`].
+/// The violations and unused entries of an analysis, with every field compared: of an
+/// [`Analysis`], or as expected by the definitions on [`Analysis`] and [`Violation`].
 #[derive(Debug, PartialEq)]
 struct ComparableAnalysis {
     violations: Vec<Found>,
     unused_entries: Vec<EntryIndex>,
-    findings: Vec<Finding>,
 }
 
 impl From<&Analysis<'_>> for ComparableAnalysis {
@@ -473,7 +473,6 @@ impl From<&Analysis<'_>> for ComparableAnalysis {
         ComparableAnalysis {
             violations: analysis.violations.iter().map(Found::from).collect(),
             unused_entries: analysis.unused_entries.clone(),
-            findings: analysis.findings.clone(),
         }
     }
 }
@@ -565,40 +564,9 @@ fn expected(rules: &[Rule], graph: &Graph) -> ComparableAnalysis {
         violation.caused_by = caused_by;
     }
 
-    // The violations not folded, grouped by rule and target package.
-    let mut findings: Vec<Vec<usize>> = Vec::new();
-    for (index, violation) in found.iter().enumerate() {
-        if violation.caused_by.is_some() {
-            continue;
-        }
-        let key = (violation.rule, violation.target);
-        match findings
-            .iter_mut()
-            .find(|finding| (found[finding[0]].rule, found[finding[0]].target) == key)
-        {
-            Some(finding) => finding.push(index),
-            None => findings.push(vec![index]),
-        }
-    }
-    findings.sort_by_key(|finding| {
-        let first = &found[finding[0]];
-        (first.rule, first.source, first.target)
-    });
-    let findings = findings
-        .into_iter()
-        .map(|finding| Finding {
-            example: *finding
-                .iter()
-                .min_by_key(|&&index| (found[index].path.kind, found[index].path.edges.len()))
-                .expect("a finding has a violation"),
-            violations: finding,
-        })
-        .collect();
-
     ComparableAnalysis {
         violations: found,
         unused_entries,
-        findings,
     }
 }
 
@@ -615,8 +583,8 @@ proptest! {
     // Many cases, since most rules in a small random workspace find no violation, and few fold.
     #![proptest_config(ProptestConfig::with_cases(1024))]
 
-    /// An analysis finds what [`expected`] does: every field of every violation, in order, the
-    /// unused entries, and the findings.
+    /// An analysis finds what [`expected`] does: every field of every violation, in order, and the
+    /// unused entries.
     #[test]
     fn an_analysis_finds_what_is_expected(case in cases()) {
         let config = case.config(Change::default());
@@ -631,7 +599,6 @@ proptest! {
         let config = case.config(Change::default());
         let graph = case.workspace.graph();
         let all = ComparableAnalysis::from(&analyse_graph(config.rules(), &graph));
-        let mut offset = 0;
         for (index, rule) in config.rules().iter().enumerate() {
             let alone = analyse_graph(std::slice::from_ref(rule), &graph);
             let alone = ComparableAnalysis::from(&alone);
@@ -648,17 +615,6 @@ proptest! {
                 .map(|unused| EntryIndex { rule: 0, ..*unused })
                 .collect();
             prop_assert_eq!(unused, alone.unused_entries);
-            let findings: Vec<Finding> = all
-                .findings
-                .iter()
-                .filter(|finding| all.violations[finding.example].rule == index)
-                .map(|finding| Finding {
-                    violations: finding.violations.iter().map(|index| index - offset).collect(),
-                    example: finding.example - offset,
-                })
-                .collect();
-            prop_assert_eq!(findings, alone.findings);
-            offset += violations.len();
         }
     }
 
