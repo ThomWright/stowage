@@ -14,7 +14,7 @@ use crate::workspace::fixtures::fixture;
 use crate::{EntryLocation, UnusedEntry, Violation};
 
 /// The `orders` rules, broken once each by `orders-broken`.
-const ORDERS_RULES: &str = include_str!("../../tests/fixtures/orders/stowage.toml");
+const ORDERS_RULES: &str = include_str!("../../../tests/fixtures/orders/stowage.toml");
 
 /// Loads a config from the text of its files, at a root which reads the same on every platform.
 fn load(
@@ -279,7 +279,7 @@ mod checking {
 
     /// The crate README's TOML blocks starting with `start`.
     fn readme_blocks(start: &str) -> Vec<&'static str> {
-        include_str!("../../README.md")
+        include_str!("../../../README.md")
             .split("```toml\n")
             .skip(1)
             .filter_map(|rest| rest.split("```").next())

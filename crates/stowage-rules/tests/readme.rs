@@ -2,7 +2,7 @@
 //!
 //! Configs are checked against the `orders` fixture workspace, whose package names appear in the
 //! README, and the getting started report against `orders-broken`. The known violation example
-//! is loaded with the getting started config in `src/config/tests.rs`, since only the crate can
+//! is loaded with the getting started config in `src/config/tests/mod.rs`, since only the crate can
 //! load a config from text with its known violations.
 
 mod common;
