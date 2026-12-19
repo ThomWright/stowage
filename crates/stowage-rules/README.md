@@ -115,6 +115,8 @@ packages = { workspace = true, except = { group = "layers" } }
 reason = "The layering rules only check members in a layer."
 ```
 
+The group is inline because it's empty when every member is in a layer, and a named group with `workspace = true` can't be empty, as described in [Choosing packages](#choosing-packages).
+
 The report shows each forbidden package once, however many members reach it, with an example path and the members whose own dependencies bring it in. A forbidden member has no path.
 
 Package rules have no [exceptions](#exceptions) or [known violations](#adopting-a-rule) yet.
@@ -173,6 +175,8 @@ reason = "A serialised form is a contract owned by another package."
 ```
 
 A named group can refer to other groups with `group`, as an inline group can, but groups can't refer to each other in a cycle.
+
+A named group with `workspace = true` must match at least one workspace member, and each name pattern, group and `except` in it must change which members it matches. Otherwise the config fails, since a group of members which matches none most likely has a misspelt or renamed package in it.
 
 When a rule's `to` names a group, reports name each group down to the one containing the forbidden package, such as `sqlx-core (infrastructure › sql)`:
 

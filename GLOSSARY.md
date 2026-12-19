@@ -66,7 +66,7 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
 - **Group** – a set of packages, chosen by conditions such as `name` and `workspace`
 
-  It's inline in a rule, or named in `[groups]`.
+  It's inline in a rule, or named in `[groups]`. A named group with `workspace = true` matches at least one workspace member.
 
 - **Path** – a chain of dependencies from a source to a target
 
