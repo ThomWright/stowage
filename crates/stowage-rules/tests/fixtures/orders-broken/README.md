@@ -10,6 +10,8 @@ The `orders` workspace with one deliberate violation of each of the five `orders
 | `domain-is-independent-of-infrastructure` | `orders-domain ──► db-pool ──► sqlx-core` |
 | `domain-does-not-serialise` | `orders-domain ┄┄[serde]┄┄► serde` |
 
+Tests can rely on these five violations, for example to test `allow` entries and reports.
+
 The `serde` dependency is optional, behind `orders-domain`'s own `serde` feature, which nothing turns on. It's still checked, because Stowage turns on all of `orders-domain`'s own features when checking it.
 
 The rules are in [`stowage.toml`](stowage.toml), the same as in `orders`.

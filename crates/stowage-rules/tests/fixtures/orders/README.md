@@ -1,6 +1,6 @@
 # orders
 
-A workspace which follows the five rules in its `stowage.toml`, for a service with a domain, adapters, entrypoints and a test harness.
+A small service with a domain, adapters, entrypoints and a test harness, which follows the five rules in its `stowage.toml`. It's also a realistic graph for testing how rules and reports behave: tests can rely on every package and edge in the diagram below.
 
 ```text
 orders-tests ──► orders-api ──┬──► orders-domain
