@@ -20,4 +20,5 @@ Most tests write their rules in the test, and check them against a fixture's pac
 - `no-rules`: no rules, so checking it passes with a warning.
 - `unused-entry`: an `allow` entry for a dependency which doesn't exist, so checking it fails.
 - `invalid-config`: invalid, with three errors.
-- The others have none, so checking them fails.
+- `no-config`: none, so checking it fails because the config is missing.
+- The others have none too, but tests shouldn't rely on that.

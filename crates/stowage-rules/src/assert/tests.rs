@@ -75,7 +75,7 @@ fn a_config_and_its_known_violations_are_found_in_dot_config() {
 
 #[test]
 fn a_missing_config_fails_the_check() {
-    let workspace = fixture("features");
+    let workspace = fixture("no-config");
 
     let failure = check_workspace(workspace).expect_err("the workspace should fail");
 
