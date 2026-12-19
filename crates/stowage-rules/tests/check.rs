@@ -1620,7 +1620,7 @@ fn package_violations(toml: &str, workspace: &Workspace) -> Vec<FoundPackage> {
         .collect()
 }
 
-/// A violation of rule `r` by `package`, in no named group, with `example` as (source, path).
+/// A violation of rule `r` by `package`, not in a named group, with `example` as (source, path).
 fn found_package(package: &str, kind: PathKind, example: Option<(&str, &[&str])>) -> FoundPackage {
     (
         "r".to_owned(),
@@ -1678,7 +1678,7 @@ fn a_member_matching_a_package_rule_is_a_violation_with_no_path() {
     );
 }
 
-/// A member is in the normal build, but in no build or dev build of its own.
+/// A member is in the normal build, but not in a build or dev build of its own.
 #[test]
 fn a_member_is_only_forbidden_by_a_package_rule_forbidding_normal_paths() {
     assert_eq!(

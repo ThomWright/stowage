@@ -96,7 +96,7 @@ pub enum ConfigError {
         group: GroupId,
     },
 
-    /// A group with `workspace = true`, or a rule's `from`, matches no workspace member.
+    /// A group with `workspace = true`, or a rule's `from`, doesn't match any workspace member.
     #[error("{group} matches no workspace member; was a package renamed?")]
     GroupMatchesNoMembers {
         /// The group.
@@ -117,8 +117,8 @@ pub enum ConfigError {
         name: String,
     },
 
-    /// A name pattern in a group with `workspace = true`, or in a rule's `from`, matches none of
-    /// the members meeting the group's `workspace` and `bin` conditions, so it has no effect.
+    /// A name pattern in a group with `workspace = true`, or in a rule's `from`, doesn't match any
+    /// of the members meeting the group's `workspace` and `bin` conditions, so it has no effect.
     /// It's most likely misspelt. Reported only when the group as a whole matches at least one
     /// member.
     #[error(
@@ -131,8 +131,8 @@ pub enum ConfigError {
         pattern: String,
     },
 
-    /// An `except` pattern in a group with `workspace = true`, or in a rule's `from`, matches none
-    /// of the members meeting the group's other conditions, so it leaves nothing out. It's most
+    /// An `except` pattern in a group with `workspace = true`, or in a rule's `from`, doesn't match
+    /// any of the members meeting the group's other conditions, so it leaves nothing out. It's most
     /// likely misspelt. Reported only when the group as a whole matches at least one member.
     #[error(
         "{group}: `except` pattern `{pattern}` leaves out no workspace member in the group; is it misspelt?"

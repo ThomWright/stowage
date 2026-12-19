@@ -16,21 +16,21 @@ use crate::rule::Rule;
 use crate::workspace::Workspace;
 
 /// The violations of a config's rules in a workspace, grouped into findings, and the entries which
-/// match none.
+/// don't match any.
 #[derive(Debug)]
 pub(crate) struct Analysis {
     /// Ordered by rule, in config order, then by source, then by target.
     pub(crate) violations: Vec<Violation>,
-    /// Each entry which matches no violation, in config order, then in the order of each rule's
-    /// entries.
+    /// Each entry which doesn't match any violation, in config order, then in the order of each
+    /// rule's entries.
     pub(crate) unused_entries: Vec<EntryIndex>,
     /// Each workspace member forbidden by a package rule, as (rule index, member), ordered by rule,
     /// then member. `cargo build` builds every member, so each is a violation whatever depends on
     /// it, and [`violations`](Self::violations) leaves out dependencies on it.
     pub(crate) members: Vec<(usize, PackageIndex)>,
     /// The violations grouped into findings, ordered by rule, then by their first source, then by
-    /// target. A violation [caused by](Violation::caused_by) another is in no finding, since it's
-    /// listed in the other's.
+    /// target. Folded violations are left out: each is shown in the finding of the violation it's
+    /// [folded under](Violation::caused_by).
     pub(crate) findings: Vec<Finding>,
     /// The chain of features turning on each optional hop of each finding's example.
     pub(crate) chains: FeatureChains,

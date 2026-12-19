@@ -810,7 +810,7 @@ fn each_group_referred_to_by_a_group_of_members_must_hold_a_member() {
                 group: named("sources"),
                 name: s("serialisation")
             },
-            // Only the whole group is reported when it matches no member.
+            // Only the whole group is reported when it doesn't match any member.
             ConfigError::GroupMatchesNoMembers {
                 group: named("sql-members")
             },

@@ -461,8 +461,8 @@ impl Group {
     }
 
     /// Finds the named groups containing `package`, from one referred to by this group down to the
-    /// innermost, taking the first in written order at each step. Empty if the group refers to no
-    /// named group containing `package`.
+    /// innermost, taking the first in written order at each step. Empty if the group doesn't refer
+    /// to any named group containing `package`.
     pub(crate) fn group_chain(&self, package: &Package) -> Vec<&str> {
         let mut chain = Vec::new();
         let mut group = self;
@@ -516,8 +516,8 @@ impl Group {
             && self.bin.is_none_or(|bin| bin == package.has_bin)
     }
 
-    /// Finds the errors for a group which matches no workspace member, or has a part with no effect
-    /// on which members it matches, as described on [`ConfigError::GroupMatchesNoMembers`],
+    /// Finds the errors for a group which doesn't match any workspace member, or has a part with no
+    /// effect on which members it matches, as described on [`ConfigError::GroupMatchesNoMembers`],
     /// [`ConfigError::ReferenceMatchesNoMembers`] and [`ConfigError::PatternMatchesNoMembers`]. Its
     /// `except` is checked as described on [`Group::except_errors`].
     ///
@@ -612,8 +612,8 @@ impl Group {
             .map(|named| named.name.as_str())
     }
 
-    /// Finds the group's name patterns which match none of `members` meeting its `workspace` and
-    /// `bin` conditions.
+    /// Finds the group's name patterns which don't match any of `members` meeting its `workspace`
+    /// and `bin` conditions.
     fn unmatched_names<'a>(&'a self, members: &'a [&Package]) -> impl Iterator<Item = &'a str> {
         self.names
             .iter()

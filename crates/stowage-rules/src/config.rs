@@ -313,8 +313,8 @@ fn referred_groups(groups: &BTreeMap<String, GroupDef>, rules: &[RuleDef]) -> BT
         .collect()
 }
 
-/// Finds the warnings about a config: a group referred to by no rule and no group, and a config
-/// without rules. An unused group's warning covers the groups it refers to.
+/// Finds the warnings about a config: a group no rule or group refers to, and a config without
+/// rules. An unused group's warning covers the groups it refers to.
 fn warnings(groups: &Groups, rules: &[Rule], referred: &BTreeSet<String>) -> Vec<ConfigWarning> {
     let mut warnings: Vec<ConfigWarning> = groups
         .names()

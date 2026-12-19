@@ -197,9 +197,9 @@ struct WayIn {
     kind: EdgeKind,
 }
 
-/// An entry which matches none of its rule's violations, such as one for a dependency which
-/// has been removed. Kept entries must match a violation, so a removed dependency can't come
-/// back unnoticed.
+/// An entry which doesn't match any of its rule's violations, such as one for a dependency which
+/// has been removed. Kept entries must match a violation, so a removed dependency can't come back
+/// unnoticed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnusedEntry {
     rule: String,
@@ -300,7 +300,7 @@ impl Report {
         &self.violations
     }
 
-    /// Every entry matching no violation, ordered by rule (in the order the rules are
+    /// Every entry which doesn't match any violation, ordered by rule (in the order the rules are
     /// written), then in the order the entries are written.
     pub fn unused_entries(&self) -> &[UnusedEntry] {
         &self.unused_entries
@@ -682,7 +682,7 @@ impl fmt::Display for Report {
 type Caused<'a> = BTreeMap<(&'a str, &'a PackageId), BTreeSet<(&'a PackageId, &'a [String])>>;
 
 /// Writes a target's named groups, outermost first, such as ` (infrastructure › sql)`, or nothing
-/// if it's in none.
+/// if it isn't in any.
 fn fmt_groups(groups: &[String], f: &mut fmt::Formatter<'_>) -> fmt::Result {
     if groups.is_empty() {
         Ok(())

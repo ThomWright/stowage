@@ -9,15 +9,15 @@ use crate::rule::{PathKind, Rule, Shape};
 use search::search_rule;
 pub(crate) use search::{Path, WaysIn};
 
-/// The violations of a config's rules in a graph, and the entries which match none.
+/// The violations of a config's rules in a graph, and the entries which don't match any.
 #[derive(Debug)]
 pub(crate) struct Outcome {
     /// Ordered by rule, in config order, then by source, then by target. Each violation's
     /// [`caused_by`](Violation::caused_by) is set wherever the search folds it, even if its whole
     /// finding doesn't fold.
     pub(crate) violations: Vec<Violation>,
-    /// Each entry which matches no violation, in config order, then in the order of each rule's
-    /// entries.
+    /// Each entry which doesn't match any violation, in config order, then in the order of each
+    /// rule's entries.
     pub(crate) unused_entries: Vec<EntryIndex>,
     /// Each workspace member forbidden by a package rule, as (rule index, member), ordered by rule,
     /// then member. `cargo build` builds every member, so each is a violation whatever depends on

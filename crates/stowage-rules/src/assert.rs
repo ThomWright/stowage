@@ -31,9 +31,9 @@ use crate::{Config, LoadConfigError, LoadError, Report, Workspace};
 ///
 /// # Panics
 ///
-/// If the workspace can't be loaded, `stowage.toml` is missing, a config file is invalid, a rule
-/// is broken, or an `allow` entry or known violation matches no violation. The panic message says
-/// which, and lists every violation, unused entry or config error.
+/// If the workspace can't be loaded, `stowage.toml` is missing, a config file is invalid, a rule is
+/// broken, or an `allow` entry or known violation doesn't match any violation. The panic message
+/// says which, and lists every violation, unused entry or config error.
 #[expect(clippy::panic, reason = "a broken rule fails the test that calls this")]
 // The panic then points at the test, not at this function.
 #[track_caller]
@@ -64,7 +64,7 @@ pub fn assert_workspace() {
 enum Failure {
     /// The workspace's config couldn't be loaded.
     Config(LoadConfigError),
-    /// At least one rule is broken, or an entry matches no violation.
+    /// At least one rule is broken, or an entry doesn't match any violation.
     Report(Box<Report>),
 }
 
