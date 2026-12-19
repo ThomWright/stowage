@@ -6,8 +6,7 @@ use std::{fs, io};
 
 use serde::Deserialize;
 
-use crate::analysis::check;
-use crate::analysis::explain;
+use crate::analysis;
 use crate::diagnostic::{ConfigError, ConfigErrors, ConfigWarning, SchemaError};
 use crate::graph::Package;
 use crate::group::{GroupDef, Groups};
@@ -248,12 +247,10 @@ impl Config {
     /// Each rule is checked from each of its source packages in turn, with all of the source's own
     /// features on, as described on [`Workspace`].
     pub fn check(&self, workspace: &Workspace) -> Report {
-        let outcome = check::check(&self.rules, workspace.graph());
-        let chains = explain::explain(&outcome, workspace.features());
+        let analysis = analysis::analyse(&self.rules, workspace);
         Report::new(
             &self.rules,
-            &outcome,
-            &chains,
+            &analysis,
             workspace.graph(),
             self.warnings.clone(),
         )

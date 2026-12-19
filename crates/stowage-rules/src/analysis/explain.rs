@@ -3,12 +3,13 @@
 
 use std::collections::BTreeMap;
 
-use crate::analysis::check::Outcome;
+use super::check::Violation;
+use super::findings::Finding;
 use crate::graph::PackageIndex;
 use crate::workspace::{FeatureChain, Features, MemberFeatures};
 
 /// The chain of features turning on each optional hop of a finding's example, keyed by the
-/// example's index in [`Outcome::violations`].
+/// example's index in [`Analysis::violations`](super::Analysis::violations).
 pub(crate) type FeatureChains = BTreeMap<usize, Vec<OptionalHop>>;
 
 /// A hop on a path to an optional dependency, with the chain of features turning it on.
@@ -19,15 +20,20 @@ pub(crate) struct OptionalHop {
     pub(crate) chain: FeatureChain,
 }
 
-/// Finds the chain of features turning on each optional hop of each finding's example.
+/// Finds the chain of features turning on each optional hop of the example of each of `findings`,
+/// some of `violations`.
 ///
 /// Only examples get them, because finding them means resolving the source's features again,
 /// which for every source of a big workspace takes seconds.
-pub(crate) fn explain(outcome: &Outcome, features: &Features) -> FeatureChains {
+pub(crate) fn explain(
+    violations: &[Violation],
+    findings: &[Finding],
+    features: &Features,
+) -> FeatureChains {
     let mut member_features: BTreeMap<PackageIndex, Option<MemberFeatures<'_>>> = BTreeMap::new();
     let mut chains = FeatureChains::new();
-    for finding in &outcome.findings {
-        let violation = &outcome.violations[finding.example];
+    for finding in findings {
+        let violation = &violations[finding.example];
         let edges = &violation.path.edges;
         if !edges.iter().any(|edge| features.is_optional(*edge)) {
             continue;

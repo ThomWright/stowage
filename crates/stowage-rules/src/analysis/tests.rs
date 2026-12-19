@@ -1,10 +1,11 @@
-//! Property tests of checking random configs against random graphs.
+//! Property tests of analysing random configs against random graphs.
 //!
-//! The search from one source is tested against a model in `search/tests/properties/model.rs`, and
-//! which packages a group matches in `group/tests.rs`. These tests trust both, and check what
-//! [`check`] adds to them: choosing each rule's sources and targets, combining what's found from
-//! each source, folding only whole findings, and grouping violations into findings. A package rule
-//! is tested against the dependency rule it matches but for members.
+//! The search from one source is tested against a model in
+//! `check/search/tests/properties/model.rs`, and which packages a group matches in
+//! `group/tests.rs`. These tests trust both, and check what analysing adds to them: choosing each
+//! rule's sources and targets, combining what's found from each source, folding only whole
+//! findings, and grouping violations into findings. A package rule is tested against the
+//! dependency rule it matches but for members.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -13,8 +14,11 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 use proptest::sample::{Index, select, subsequence};
 
-use super::super::search::search_rule;
-use super::super::{EntryIndex, Finding, Outcome, Path, Violation, WaysIn, check};
+use super::Analysis;
+use super::check::search::search_rule;
+use super::check::{EntryIndex, Outcome, Path, Violation, WaysIn, check};
+use super::explain::FeatureChains;
+use super::findings::{self, Finding};
 use crate::config::Config;
 use crate::graph::{
     Edge, EdgeKind, Graph, Node, Origin, Package, PackageId, PackageIndex, Platform, Resolution,
@@ -455,28 +459,47 @@ impl From<&Violation> for Found {
     }
 }
 
-/// What a check finds, with every field compared: of an [`Outcome`], or as expected by the
-/// definitions on [`Outcome`] and [`Violation`].
+/// What an analysis finds, with every field compared: of an [`Analysis`], or as expected by the
+/// definitions on [`Analysis`] and [`Violation`].
 #[derive(Debug, PartialEq)]
-struct ComparableOutcome {
+struct ComparableAnalysis {
     violations: Vec<Found>,
     unused_entries: Vec<EntryIndex>,
     findings: Vec<Finding>,
 }
 
-impl From<&Outcome> for ComparableOutcome {
-    fn from(outcome: &Outcome) -> Self {
-        ComparableOutcome {
-            violations: outcome.violations.iter().map(Found::from).collect(),
-            unused_entries: outcome.unused_entries.clone(),
-            findings: outcome.findings.clone(),
+impl From<&Analysis> for ComparableAnalysis {
+    fn from(analysis: &Analysis) -> Self {
+        ComparableAnalysis {
+            violations: analysis.violations.iter().map(Found::from).collect(),
+            unused_entries: analysis.unused_entries.clone(),
+            findings: analysis.findings.clone(),
         }
     }
 }
 
-/// Works out what checking `rules` against `graph` should find. Trusts [`search_rule`] for what's
+/// Analyses `graph` as [`analyse`](super::analyse) does, but finds no feature chains, since those
+/// need a workspace loaded by Cargo.
+fn analyse_graph(rules: &[Rule], graph: &Graph) -> Analysis {
+    let Outcome {
+        violations,
+        unused_entries,
+        members,
+    } = check(rules, graph);
+    let violations = findings::fold(violations);
+    let findings = findings::of(&violations);
+    Analysis {
+        violations,
+        unused_entries,
+        members,
+        findings,
+        chains: FeatureChains::new(),
+    }
+}
+
+/// Works out what analysing `rules` against `graph` should find. Trusts [`search_rule`] for what's
 /// found from one source, and [`Rule`] for which packages it selects.
-fn expected(rules: &[Rule], graph: &Graph) -> ComparableOutcome {
+fn expected(rules: &[Rule], graph: &Graph) -> ComparableAnalysis {
     // Every violation of each rule from each of its sources, and each entry used by any.
     let mut found = Vec::new();
     let mut unused_entries = Vec::new();
@@ -571,7 +594,7 @@ fn expected(rules: &[Rule], graph: &Graph) -> ComparableOutcome {
         })
         .collect();
 
-    ComparableOutcome {
+    ComparableAnalysis {
         violations: found,
         unused_entries,
         findings,
@@ -579,8 +602,8 @@ fn expected(rules: &[Rule], graph: &Graph) -> ComparableOutcome {
 }
 
 /// Returns each violation's (rule, source, target).
-fn pairs(outcome: &Outcome) -> BTreeSet<(usize, PackageIndex, PackageIndex)> {
-    outcome
+fn pairs(analysis: &Analysis) -> BTreeSet<(usize, PackageIndex, PackageIndex)> {
+    analysis
         .violations
         .iter()
         .map(|violation| (violation.rule, violation.source, violation.target))
@@ -591,14 +614,14 @@ proptest! {
     // Many cases, since most rules in a small random workspace find no violation, and few fold.
     #![proptest_config(ProptestConfig::with_cases(1024))]
 
-    /// A check finds what [`expected`] does: every field of every violation, in order, the unused
-    /// entries, and the findings.
+    /// An analysis finds what [`expected`] does: every field of every violation, in order, the
+    /// unused entries, and the findings.
     #[test]
-    fn a_check_finds_what_is_expected(case in cases()) {
+    fn an_analysis_finds_what_is_expected(case in cases()) {
         let config = case.config(Change::default());
         let graph = case.workspace.graph();
-        let outcome = check(config.rules(), &graph);
-        prop_assert_eq!(ComparableOutcome::from(&outcome), expected(config.rules(), &graph));
+        let analysis = analyse_graph(config.rules(), &graph);
+        prop_assert_eq!(ComparableAnalysis::from(&analysis), expected(config.rules(), &graph));
     }
 
     /// Checking several rules finds what checking each rule on its own does.
@@ -606,10 +629,11 @@ proptest! {
     fn each_rule_is_checked_on_its_own(case in cases()) {
         let config = case.config(Change::default());
         let graph = case.workspace.graph();
-        let all = ComparableOutcome::from(&check(config.rules(), &graph));
+        let all = ComparableAnalysis::from(&analyse_graph(config.rules(), &graph));
         let mut offset = 0;
         for (index, rule) in config.rules().iter().enumerate() {
-            let alone = ComparableOutcome::from(&check(std::slice::from_ref(rule), &graph));
+            let alone = analyse_graph(std::slice::from_ref(rule), &graph);
+            let alone = ComparableAnalysis::from(&alone);
             let violations: Vec<&Found> =
                 all.violations.iter().filter(|found| found.rule == index).collect();
             prop_assert_eq!(violations.len(), alone.violations.len());
@@ -644,17 +668,17 @@ proptest! {
     fn an_entry_is_unused_exactly_if_leaving_it_out_adds_no_violation(case in cases()) {
         let graph = case.workspace.graph();
         let config = case.config(Change::default());
-        let outcome = check(config.rules(), &graph);
+        let analysis = analyse_graph(config.rules(), &graph);
         for (rule, spec) in case.config.rules.iter().enumerate() {
             for entry in 0..spec.allow.len() {
                 let without = case.config(Change {
                     without_allow: Some((rule, entry)),
                     ..Change::default()
                 });
-                let more = pairs(&check(without.rules(), &graph));
-                let unused = outcome.unused_entries.contains(&EntryIndex { rule, entry });
-                prop_assert!(pairs(&outcome).is_subset(&more));
-                prop_assert_eq!(more == pairs(&outcome), unused, "allow entry {} of rule {}", entry, rule);
+                let more = pairs(&analyse_graph(without.rules(), &graph));
+                let unused = analysis.unused_entries.contains(&EntryIndex { rule, entry });
+                prop_assert!(pairs(&analysis).is_subset(&more));
+                prop_assert_eq!(more == pairs(&analysis), unused, "allow entry {} of rule {}", entry, rule);
             }
         }
     }
@@ -665,20 +689,20 @@ proptest! {
     fn except_removes_only_violations_of_its_package(case in cases()) {
         let graph = case.workspace.graph();
         let config = case.config(Change::default());
-        let outcome = check(config.rules(), &graph);
+        let analysis = analyse_graph(config.rules(), &graph);
         for (rule, spec) in case.config.rules.iter().enumerate() {
             let Some(except) = spec.except else { continue };
             let without = case.config(Change {
                 without_except: Some(rule),
                 ..Change::default()
             });
-            let expected: BTreeSet<_> = pairs(&check(without.rules(), &graph))
+            let expected: BTreeSet<_> = pairs(&analyse_graph(without.rules(), &graph))
                 .into_iter()
                 .filter(|&(other, _, target)| {
                     other != rule || graph.package(target).name() != except
                 })
                 .collect();
-            prop_assert_eq!(pairs(&outcome), expected);
+            prop_assert_eq!(pairs(&analysis), expected);
         }
     }
 
@@ -705,12 +729,12 @@ proptest! {
             } else {
                 Vec::new()
             };
-            let outcome = check(packages.rules(), &graph);
+            let analysis = analyse_graph(packages.rules(), &graph);
             prop_assert_eq!(
-                &outcome.members,
+                &analysis.members,
                 &members.iter().map(|&member| (0, member)).collect::<Vec<_>>()
             );
-            let expected: Vec<Found> = check(dependencies.rules(), &graph)
+            let expected: Vec<Found> = analyse_graph(dependencies.rules(), &graph)
                 .violations
                 .iter()
                 .filter(|violation| !members.contains(&violation.target))
@@ -719,7 +743,7 @@ proptest! {
                     ..Found::from(violation)
                 })
                 .collect();
-            let found: Vec<Found> = outcome.violations.iter().map(Found::from).collect();
+            let found: Vec<Found> = analysis.violations.iter().map(Found::from).collect();
             prop_assert_eq!(found, expected);
         }
     }

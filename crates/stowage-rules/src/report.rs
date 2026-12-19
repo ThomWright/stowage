@@ -6,8 +6,7 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
-use crate::analysis::check::{self, Outcome};
-use crate::analysis::explain::FeatureChains;
+use crate::analysis::{self, Analysis};
 use crate::config::KNOWN_VIOLATIONS_FILE;
 use crate::diagnostic::ConfigWarning;
 use crate::graph::{EdgeKind, Graph, Origin, Package, PackageId, PackageIndex};
@@ -108,11 +107,11 @@ pub struct Report {
     findings: Vec<Finding>,
 }
 
-/// A [`check::Finding`], or a package violation, holding indexes into the report's violations.
+/// An [`analysis::Finding`], or a package violation, holding indexes into the report's violations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Finding {
     /// The dependency violations of a rule with the same target, as described on
-    /// [`Outcome::findings`].
+    /// [`Analysis::findings`].
     Dependencies {
         violations: Vec<usize>,
         example: usize,
@@ -210,40 +209,35 @@ pub struct UnusedEntry {
 }
 
 impl Report {
-    /// Builds the report of `outcome`, found by checking `rules` against `graph`, with the
-    /// features in `chains` turning on its examples' optional hops, and the config's `warnings`.
+    /// Builds the report of `analysis`, found by analysing `rules` against a workspace with
+    /// `graph`, with the config's `warnings`.
     pub(crate) fn new(
         rules: &[Rule],
-        outcome: &Outcome,
-        chains: &FeatureChains,
+        analysis: &Analysis,
         graph: &Graph,
         warnings: Vec<ConfigWarning>,
     ) -> Self {
-        let found = Found {
-            outcome,
-            chains,
-            graph,
-        };
+        let found = Found { analysis, graph };
         let mut violations = Vec::new();
         let mut findings = Vec::new();
         for (index, rule) in rules.iter().enumerate() {
             let of_rule = || {
-                (outcome.violations.iter().enumerate())
+                (analysis.violations.iter().enumerate())
                     .filter(move |(_, found)| found.rule == index)
             };
             match &rule.shape {
                 Shape::Dependencies { .. } => {
-                    // Each of the rule's violations in the outcome, by its index in `violations`.
+                    // Each of the rule's violations in the analysis, by its index in `violations`.
                     let mut indexes = BTreeMap::new();
-                    for (outcome_index, _) in of_rule() {
-                        indexes.insert(outcome_index, violations.len());
-                        let violation = found.dependency_violation(rule, outcome_index);
+                    for (analysis_index, _) in of_rule() {
+                        indexes.insert(analysis_index, violations.len());
+                        let violation = found.dependency_violation(rule, analysis_index);
                         violations.push(Violation::Dependency(violation));
                     }
-                    let findings_of_rule = outcome
+                    let findings_of_rule = analysis
                         .findings
                         .iter()
-                        .filter(|finding| outcome.violations[finding.example].rule == index);
+                        .filter(|finding| analysis.violations[finding.example].rule == index);
                     for finding in findings_of_rule {
                         findings.push(Finding::Dependencies {
                             violations: finding.violations.iter().map(|i| indexes[i]).collect(),
@@ -252,18 +246,18 @@ impl Report {
                     }
                 }
                 Shape::Packages(_) => {
-                    // The violations of each forbidden package, by their indexes in the outcome.
-                    let mut packages: BTreeMap<PackageIndex, Vec<usize>> = outcome
+                    // The violations of each forbidden package, by their indexes in the analysis.
+                    let mut packages: BTreeMap<PackageIndex, Vec<usize>> = analysis
                         .members
                         .iter()
                         .filter(|(rule, _)| *rule == index)
                         .map(|&(_, member)| (member, Vec::new()))
                         .collect();
-                    for (outcome_index, violation) in of_rule() {
+                    for (analysis_index, violation) in of_rule() {
                         packages
                             .entry(violation.target)
                             .or_default()
-                            .push(outcome_index);
+                            .push(analysis_index);
                     }
                     for (package, indexes) in packages {
                         let violation = found.package_violation(rule, package, &indexes);
@@ -275,7 +269,7 @@ impl Report {
                 }
             }
         }
-        let unused_entries = outcome
+        let unused_entries = analysis
             .unused_entries
             .iter()
             .map(|unused| {
@@ -324,11 +318,9 @@ impl Report {
     }
 }
 
-/// What a report is built from: the outcome of a check, with the features turning on its
-/// examples' optional hops, and the graph it was checked against.
+/// What a report is built from: an analysis, and the graph of the workspace analysed.
 struct Found<'a> {
-    outcome: &'a Outcome,
-    chains: &'a FeatureChains,
+    analysis: &'a Analysis,
     graph: &'a Graph,
 }
 
@@ -337,9 +329,9 @@ impl Found<'_> {
         self.graph.package(package).id.clone()
     }
 
-    /// Builds the violation of `rule` at `index` in the outcome's violations.
+    /// Builds the violation of `rule` at `index` in the analysis's violations.
     fn dependency_violation(&self, rule: &Rule, index: usize) -> DependencyViolation {
-        let violation = &self.outcome.violations[index];
+        let violation = &self.analysis.violations[index];
         let target = self.graph.package(violation.target);
         DependencyViolation {
             rule: rule.name.clone(),
@@ -354,35 +346,35 @@ impl Found<'_> {
     }
 
     /// Builds the violation of package rule `rule` by `package`, from the violations at `indexes`
-    /// in the outcome's violations, ordered by source. These are empty if `package` is a member.
+    /// in the analysis's violations, ordered by source. These are empty if `package` is a member.
     fn package_violation(
         &self,
         rule: &Rule,
         package: PackageIndex,
         indexes: &[usize],
     ) -> PackageViolation {
-        let example = check::example(&self.outcome.violations, indexes);
+        let example = analysis::example(&self.analysis.violations, indexes);
         PackageViolation {
             rule: rule.name.clone(),
             reason: rule.reason.clone(),
             package: self.id(package),
             groups: groups(rule, self.graph.package(package)),
             kind: example.map_or(PathKind::Normal, |index| {
-                self.outcome.violations[index].path.kind
+                self.analysis.violations[index].path.kind
             }),
             example: example.map(|index| self.route(index)),
             ways_in: self.ways_in(indexes),
             // Either every violation of the package is folded under the same one, or none is.
             caused_by: indexes
                 .first()
-                .and_then(|&index| self.outcome.violations[index].caused_by)
+                .and_then(|&index| self.analysis.violations[index].caused_by)
                 .map(|cause| self.id(cause)),
         }
     }
 
-    /// Builds the route of the violation at `index` in the outcome's violations.
+    /// Builds the route of the violation at `index` in the analysis's violations.
     fn route(&self, index: usize) -> Route {
-        let violation = &self.outcome.violations[index];
+        let violation = &self.analysis.violations[index];
         let path = &violation.path;
         Route {
             source: self.id(violation.source),
@@ -399,6 +391,7 @@ impl Found<'_> {
                     .position(|edge| PathKind::of_edge(edge.kind) == kind),
             },
             optional_hops: self
+                .analysis
                 .chains
                 .get(&index)
                 .into_iter()
@@ -416,12 +409,12 @@ impl Found<'_> {
         }
     }
 
-    /// Collects the ways in of the violations at `indexes` in the outcome's violations. Where
+    /// Collects the ways in of the violations at `indexes` in the analysis's violations. Where
     /// several have the same way in, its kind is the one of them closest to shipped code.
     fn ways_in(&self, indexes: &[usize]) -> Vec<WayIn> {
-        let mut ways_in = check::WaysIn::new();
+        let mut ways_in = analysis::WaysIn::new();
         for &index in indexes {
-            for (&way, &kind) in &self.outcome.violations[index].ways_in {
+            for (&way, &kind) in &self.analysis.violations[index].ways_in {
                 ways_in
                     .entry(way)
                     .and_modify(|existing| *existing = (*existing).min(kind))

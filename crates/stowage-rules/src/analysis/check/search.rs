@@ -22,17 +22,17 @@ pub(crate) struct Path {
 
 /// What a search of one source package's resolution finds for a rule.
 #[derive(Debug, Default)]
-pub(super) struct RuleSearch {
+pub(in crate::analysis) struct RuleSearch {
     /// The path to report for each forbidden target reached by a path of a kind checked by the
     /// rule, as found by [`search`].
-    pub(super) violations: BTreeMap<PackageIndex, Path>,
+    pub(in crate::analysis) violations: BTreeMap<PackageIndex, Path>,
     /// The ways in to each target of `violations`, as found by [`ways_in`].
-    pub(super) ways_in: BTreeMap<PackageIndex, WaysIn>,
+    pub(in crate::analysis) ways_in: BTreeMap<PackageIndex, WaysIn>,
     /// The indexes of the rule's entries for a target which would otherwise be a violation.
-    pub(super) used: BTreeSet<usize>,
+    pub(in crate::analysis) used: BTreeSet<usize>,
     /// Each target of `violations` folded under another, as found by [`folded`]: removing the
     /// other removes it too.
-    pub(super) folded: BTreeMap<PackageIndex, PackageIndex>,
+    pub(in crate::analysis) folded: BTreeMap<PackageIndex, PackageIndex>,
 }
 
 /// Searches the resolution of a source package for violations of a rule, and for the entries
@@ -55,7 +55,7 @@ pub(super) struct RuleSearch {
 /// A path goes on through forbidden packages, so every forbidden package reached is reported, not
 /// only the first on each path. That way an entry removes only its own violation, and
 /// forbidding another package or checking another kind of path never removes one.
-pub(super) fn search_rule(
+pub(in crate::analysis) fn search_rule(
     resolution: &Resolution,
     target: impl Fn(PackageIndex) -> Target,
     is_member: impl Fn(PackageIndex) -> bool,

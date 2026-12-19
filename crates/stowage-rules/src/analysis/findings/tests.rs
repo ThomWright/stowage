@@ -1,11 +1,11 @@
 //! Tests of grouping violations into a report's findings. The fixtures' reports, which show the
 //! findings, are snapshotted in `tests/check.rs`.
 //!
-//! Checking random configs against random graphs is tested in [`properties`].
+//! Analysing random configs against random graphs, folding included, is tested in
+//! `analysis/tests.rs`.
 
-mod properties;
-
-use super::{Finding, Path, Violation, WaysIn, findings};
+use super::{Finding, of};
+use crate::analysis::check::{Path, Violation, WaysIn};
 use crate::graph::{Edge, EdgeKind, Node, PackageIndex, Platform};
 use crate::rule::PathKind;
 
@@ -61,7 +61,7 @@ fn findings_are_ordered_by_their_first_source_then_target() {
     let violations = [violation(a, t2), violation(b, t1), violation(b, t2)];
 
     assert_eq!(
-        findings(&violations),
+        of(&violations),
         [
             Finding {
                 violations: vec![0, 2],
@@ -83,7 +83,7 @@ fn a_finding_shows_the_path_closest_to_shipped_code_over_a_shorter_one() {
         violation_through(b, &[hop1, hop2], target, PathKind::Normal),
     ];
 
-    assert_eq!(findings(&violations)[0].example, 1);
+    assert_eq!(of(&violations)[0].example, 1);
 }
 
 #[test]
@@ -95,7 +95,7 @@ fn a_finding_shows_the_shortest_path_of_the_kind_closest_to_shipped_code() {
         violation_through(c, &[hop1], target, PathKind::Normal),
     ];
 
-    assert_eq!(findings(&violations)[0].example, 2);
+    assert_eq!(of(&violations)[0].example, 2);
 }
 
 #[test]
@@ -106,5 +106,5 @@ fn of_equal_paths_a_finding_shows_the_first_sources() {
         violation_through(b, &[hop], target, PathKind::Build),
     ];
 
-    assert_eq!(findings(&violations)[0].example, 0);
+    assert_eq!(of(&violations)[0].example, 0);
 }
