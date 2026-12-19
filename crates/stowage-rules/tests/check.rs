@@ -1422,7 +1422,7 @@ fn a_report_may_show_only_unused_entries() {
     "#;
     insta::assert_snapshot!(report(toml, &ORDERS_BROKEN), @"
     error[domain-is-the-bottom-layer]: unused allow entry for orders-domain → orders-db
-      the `allow` entry matches no violation; remove it
+      the `allow` entry doesn't match any violation; remove it
 
     1 unused allow entry
     ");
@@ -1444,7 +1444,7 @@ fn the_report_shows_unused_entries_after_the_violations() {
       reason: Every other package builds on the domain.
 
     error[domain-is-the-bottom-layer]: unused allow entry for orders-domain → orders-db
-      the `allow` entry matches no violation; remove it
+      the `allow` entry doesn't match any violation; remove it
 
     1 violation of 1 rule, 1 unused allow entry
     ");

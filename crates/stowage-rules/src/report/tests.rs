@@ -296,13 +296,13 @@ fn unused_allow_entries_and_known_violations_are_counted_apart() {
     };
     insta::assert_snapshot!(report.to_string(), @"
     error[r]: unused allow entry for s → t
-      the `allow` entry matches no violation; remove it
+      the `allow` entry doesn't match any violation; remove it
 
     error[r]: unused allow entry for s → t
-      the `allow` entry matches no violation; remove it
+      the `allow` entry doesn't match any violation; remove it
 
     error[r]: unused known violation for s → t
-      the entry in stowage-violations.toml matches no violation; remove it
+      the entry in stowage-violations.toml doesn't match any violation; remove it
 
     2 unused allow entries, 1 unused known violation
     ");

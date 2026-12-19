@@ -87,10 +87,10 @@ use crate::rule::{EntryLocation, PathKind, Rule, Shape};
 ///
 /// ```text
 /// error[no-sql]: unused allow entry for orders-domain → sqlx-core
-///   the `allow` entry matches no violation; remove it
+///   the `allow` entry doesn't match any violation; remove it
 ///
 /// error[no-sql]: unused known violation for orders-domain → sqlx-core
-///   the entry in stowage-violations.toml matches no violation; remove it
+///   the entry in stowage-violations.toml doesn't match any violation; remove it
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Report {
@@ -635,7 +635,7 @@ impl fmt::Display for Report {
             write!(
                 f,
                 "{separator}error[{}]: unused {kind} for {} → {}\n  \
-                 {entry} matches no violation; remove it",
+                 {entry} doesn't match any violation; remove it",
                 unused.rule, unused.source, unused.target,
             )?;
             separator = "\n\n";

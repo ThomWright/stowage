@@ -220,7 +220,7 @@ allow = [
 
 `except` in `from` leaves a package out of a rule altogether, so the rule checks none of its dependencies. `allow` leaves out only the dependency it names.
 
-An entry matching no violation fails the test, so an exception can't outlive its dependency.
+An entry which doesn't match any violation fails the test, so an exception can't outlive its dependency.
 
 ### Adopting a rule
 

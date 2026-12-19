@@ -404,7 +404,7 @@ mod checking {
         );
         insta::assert_snapshot!(report.to_string(), @"
         error[domain-is-the-bottom-layer]: unused known violation for orders-domain → orders-db
-          the entry in stowage-violations.toml matches no violation; remove it
+          the entry in stowage-violations.toml doesn't match any violation; remove it
 
         1 unused known violation
         ");

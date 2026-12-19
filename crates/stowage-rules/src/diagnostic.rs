@@ -97,7 +97,7 @@ pub enum ConfigError {
     },
 
     /// A group with `workspace = true`, or a rule's `from`, doesn't match any workspace member.
-    #[error("{group} matches no workspace member; was a package renamed?")]
+    #[error("{group} doesn't match any workspace member; was a package renamed?")]
     GroupMatchesNoMembers {
         /// The group.
         group: GroupId,
@@ -108,7 +108,7 @@ pub enum ConfigError {
     /// conditions, so it has no effect. Reported only when the referring group as a whole
     /// matches at least one member.
     #[error(
-        "{group}: group `{name}` holds no workspace member in the group; is it the right group?"
+        "{group}: group `{name}` doesn't hold any workspace member in the group; is it the right group?"
     )]
     ReferenceMatchesNoMembers {
         /// The group with the reference.
@@ -122,7 +122,7 @@ pub enum ConfigError {
     /// It's most likely misspelt. Reported only when the group as a whole matches at least one
     /// member.
     #[error(
-        "{group}: name pattern `{pattern}` matches no workspace member in the group; is it misspelt?"
+        "{group}: name pattern `{pattern}` doesn't match any workspace member in the group; is it misspelt?"
     )]
     PatternMatchesNoMembers {
         /// The group the pattern is in.
@@ -135,7 +135,7 @@ pub enum ConfigError {
     /// any of the members meeting the group's other conditions, so it leaves nothing out. It's most
     /// likely misspelt. Reported only when the group as a whole matches at least one member.
     #[error(
-        "{group}: `except` pattern `{pattern}` leaves out no workspace member in the group; is it misspelt?"
+        "{group}: `except` pattern `{pattern}` doesn't leave out any workspace member in the group; is it misspelt?"
     )]
     ExceptMatchesNoMembers {
         /// The group the pattern is in.
@@ -145,10 +145,10 @@ pub enum ConfigError {
     },
 
     /// A group named in the `except` of a group with `workspace = true`, or of a rule's `from`,
-    /// leaves out no workspace member in the group, so it's most likely the wrong group. Reported
-    /// only when the group as a whole matches at least one member.
+    /// doesn't leave out any workspace member in the group, so it's most likely the wrong group.
+    /// Reported only when the group as a whole matches at least one member.
     #[error(
-        "{group}: `except` group `{name}` leaves out no workspace member in the group; is it the right group?"
+        "{group}: `except` group `{name}` doesn't leave out any workspace member in the group; is it the right group?"
     )]
     ExceptReferenceMatchesNoMembers {
         /// The group the `except` is in.
@@ -162,7 +162,9 @@ pub enum ConfigError {
     /// name patterns or group names, and for an `except` inside an `except` table, each of which
     /// is checked as a whole. Reported only when the group as a whole matches at least one
     /// member.
-    #[error("{group}: `except` leaves out no workspace member in the group, so it has no effect")]
+    #[error(
+        "{group}: `except` doesn't leave out any workspace member in the group, so it has no effect"
+    )]
     ExceptLeavesOutNoMembers {
         /// The group the `except` is in.
         group: GroupId,

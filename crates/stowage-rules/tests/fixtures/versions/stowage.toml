@@ -1,5 +1,5 @@
 # Fails `assert_workspace()`: no rule is broken, but the `allow` entry for
-# `app` matches no dependency, since only `lib` depends on `codec-utils`.
+# `app` doesn't match any dependency, since only `lib` depends on `codec-utils`.
 
 [[forbid]]
 name = "encoding-stays-at-the-edges"

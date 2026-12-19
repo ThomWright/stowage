@@ -1874,17 +1874,17 @@ fn messages_name_the_group_or_rule_and_the_problem() {
     group name `g h` may only contain letters, digits, `-` and `_`
     group `h`: `except` is an empty list, so it leaves nothing out; remove it
     group `hollow`: the list of groups is empty, so it would match nothing
-    group `leave-out`: `except` pattern `sahred` leaves out no workspace member in the group; is it misspelt?
+    group `leave-out`: `except` pattern `sahred` doesn't leave out any workspace member in the group; is it misspelt?
     group `leave-out-all`: `except` has no `name`, `group`, `workspace` or `bin`, so it would leave out every package
-    group `leave-out-externals`: `except` leaves out no workspace member in the group, so it has no effect
-    group `leave-out-outsiders`: `except` group `outsiders` leaves out no workspace member in the group; is it the right group?
+    group `leave-out-externals`: `except` doesn't leave out any workspace member in the group, so it has no effect
+    group `leave-out-outsiders`: `except` group `outsiders` doesn't leave out any workspace member in the group; is it the right group?
     group `loop` refers to itself
-    group `mixed`: group `outsiders` holds no workspace member in the group; is it the right group?
+    group `mixed`: group `outsiders` doesn't hold any workspace member in the group; is it the right group?
     group `negated`: name pattern `!api` starts with `!`, but a `!` prefix doesn't negate; to leave packages out of a group, use `except`
     groups `p` and `q` refer to each other
     groups `r1`, `r2` and `r3` refer to each other
-    group `renamed` matches no workspace member; was a package renamed?
-    group `typo`: name pattern `sahred` matches no workspace member in the group; is it misspelt?
+    group `renamed` doesn't match any workspace member; was a package renamed?
+    group `typo`: name pattern `sahred` doesn't match any workspace member in the group; is it misspelt?
     rule name `no sql` may only contain letters, digits, `-` and `_`
     `from` of rule `no sql`: the list of groups is empty, so it would match nothing
     `to` of rule `no sql` refers to unknown group `missing`
@@ -1892,7 +1892,7 @@ fn messages_name_the_group_or_rule_and_the_problem() {
     rule `no sql` has an empty `reason`; say why the dependency is forbidden
     rule name `no sql` may only contain letters, digits, `-` and `_`
     rule name `no sql` is used by more than one rule
-    `from` of rule `inline` matches no workspace member; was a package renamed?
+    `from` of rule `inline` doesn't match any workspace member; was a package renamed?
     `to` of rule `inline`: name pattern `sqlx core` contains ` `; patterns may only contain letters, digits, `-`, `_`, `*` and `?`
     `to` of rule `inline`: name pattern `!serde` starts with `!`, but a `!` prefix doesn't negate; to leave packages out of a group, use `except`
     ");
