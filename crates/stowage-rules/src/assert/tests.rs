@@ -19,7 +19,7 @@ fn a_workspace_that_follows_its_rules_passes() {
 
 #[test]
 fn warnings_alone_dont_fail_the_check() {
-    let workspace = fixture("kinds");
+    let workspace = fixture("no-rules");
 
     let report = check_workspace(workspace).expect("the workspace should pass");
 
@@ -45,7 +45,7 @@ fn a_broken_rule_fails_the_check_with_the_report() {
 
 #[test]
 fn an_unused_entry_fails_the_check() {
-    let workspace = fixture("versions");
+    let workspace = fixture("unused-entry");
 
     let failure = check_workspace(workspace).expect_err("the workspace should fail");
 
@@ -56,7 +56,7 @@ fn an_unused_entry_fails_the_check() {
     assert_eq!(
         report.unused_entries().len(),
         1,
-        "only the `allow` entry for `app` should be unused"
+        "the `allow` entry should be unused"
     );
     assert_eq!(failure.to_string(), report.to_string());
 }
@@ -92,7 +92,7 @@ fn a_missing_config_fails_the_check() {
 
 #[test]
 fn an_invalid_config_fails_the_check_with_every_error() {
-    let workspace = fixture("bin-only");
+    let workspace = fixture("invalid-config");
 
     let failure = check_workspace(workspace).expect_err("the workspace should fail");
 

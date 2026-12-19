@@ -1,0 +1,9 @@
+# Fails `assert_workspace()`: no rule is broken, but the `allow` entry doesn't match any
+# dependency, since `app` doesn't depend on `lib`.
+
+[[forbid]]
+name = "nothing-depends-on-lib"
+from = { workspace = true }
+to = "lib"
+reason = "lib is being retired."
+allow = [{ from = "app", to = "lib", reason = "The app still reads lib's old format." }]

@@ -25,5 +25,3 @@ It covers these cases:
 - **A proc macro member is built for the host.** Its own dependencies keep the kinds they're declared with, and its optional `tls-impl` is turned on by its own dependency on `outer` with `tls`.
 - **Build and dev dependencies of the source** are kept, with their kinds.
 - **Platform-specific dependencies** are checked for every platform, so `winonly` is included.
-
-Its `stowage.toml` has no rules, so checking it passes with a warning.
