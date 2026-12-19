@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::check::Outcome;
+use crate::analysis::check::Outcome;
 use crate::graph::PackageIndex;
 use crate::workspace::{FeatureChain, Features, MemberFeatures};
 

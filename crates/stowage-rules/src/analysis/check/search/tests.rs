@@ -565,7 +565,7 @@ mod ways_in {
 
 mod folding {
     use super::*;
-    use crate::check::search::search_rule;
+    use crate::analysis::check::search::search_rule;
     use crate::rule::Target;
 
     const S: usize = SOURCE;

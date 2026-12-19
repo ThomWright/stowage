@@ -6,7 +6,7 @@
 //! to be repeated in the other.
 
 use super::*;
-use crate::check::search::{RuleSearch, search_rule};
+use crate::analysis::check::search::{RuleSearch, search_rule};
 use crate::rule::Target;
 
 /// A scenario, plus the targets which have an entry, in the order of their indexes.
