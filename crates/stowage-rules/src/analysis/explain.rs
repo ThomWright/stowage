@@ -33,7 +33,7 @@ pub(crate) fn explain(
     let mut member_features: BTreeMap<PackageIndex, Option<MemberFeatures<'_>>> = BTreeMap::new();
     let mut chains = FeatureChains::new();
     for finding in findings {
-        let violation = &violations[finding.example];
+        let violation = &violations[finding.example()];
         let edges = &violation.path.edges;
         if !edges.iter().any(|edge| features.is_optional(*edge)) {
             continue;
@@ -45,7 +45,7 @@ pub(crate) fn explain(
             continue;
         };
         chains.insert(
-            finding.example,
+            finding.example(),
             edges
                 .iter()
                 .enumerate()

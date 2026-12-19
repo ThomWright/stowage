@@ -13,11 +13,21 @@ use crate::graph::PackageIndex;
 /// whatever brings the target in fixes them all.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Finding {
+    violations: Vec<usize>,
+    example: usize,
+}
+
+impl Finding {
     /// Indexes into [`Analysis::violations`](super::Analysis::violations), ordered by source.
-    pub(crate) violations: Vec<usize>,
+    pub(crate) fn violations(&self) -> &[usize] {
+        &self.violations
+    }
+
     /// The index of the violation whose path is shown: the first of those whose path has the kind
     /// closest to shipped code, then is shortest. The first is from the first source by name.
-    pub(crate) example: usize,
+    pub(crate) fn example(&self) -> usize {
+        self.example
+    }
 }
 
 /// Keeps each of `violations` folded only if its whole finding folds, as described on

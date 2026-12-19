@@ -8,7 +8,9 @@ mod findings;
 mod tests;
 
 pub(crate) use check::{EntryIndex, Violation, WaysIn};
-pub(crate) use explain::FeatureChains;
+pub(crate) use explain::OptionalHop;
+
+use explain::FeatureChains;
 pub(crate) use findings::{Finding, example};
 
 use crate::graph::{Graph, PackageIndex};
@@ -19,23 +21,50 @@ use crate::workspace::Workspace;
 /// don't match any.
 #[derive(Debug)]
 pub(crate) struct Analysis<'a> {
+    graph: &'a Graph,
+    violations: Vec<Violation>,
+    unused_entries: Vec<EntryIndex>,
+    members: Vec<(usize, PackageIndex)>,
+    findings: Vec<Finding>,
+    chains: FeatureChains,
+}
+
+impl<'a> Analysis<'a> {
     /// The workspace's dependency graph, holding the packages indexed by the rest of the analysis.
-    pub(crate) graph: &'a Graph,
-    /// Ordered by rule, in config order, then by source, then by target.
-    pub(crate) violations: Vec<Violation>,
+    pub(crate) fn graph(&self) -> &'a Graph {
+        self.graph
+    }
+
+    /// Every violation, ordered by rule, in config order, then by source, then by target.
+    pub(crate) fn violations(&self) -> &[Violation] {
+        &self.violations
+    }
+
     /// Each entry which doesn't match any violation, in config order, then in the order of each
     /// rule's entries.
-    pub(crate) unused_entries: Vec<EntryIndex>,
+    pub(crate) fn unused_entries(&self) -> &[EntryIndex] {
+        &self.unused_entries
+    }
+
     /// Each workspace member forbidden by a package rule, as (rule index, member), ordered by rule,
     /// then member. `cargo build` builds every member, so each is a violation whatever depends on
     /// it, and [`violations`](Self::violations) leaves out dependencies on it.
-    pub(crate) members: Vec<(usize, PackageIndex)>,
+    pub(crate) fn members(&self) -> &[(usize, PackageIndex)] {
+        &self.members
+    }
+
     /// The violations grouped into findings, ordered by rule, then by their first source, then by
     /// target. Folded violations are left out: each is shown in the finding of the violation it's
     /// [folded under](Violation::caused_by).
-    pub(crate) findings: Vec<Finding>,
-    /// The chain of features turning on each optional hop of each finding's example.
-    pub(crate) chains: FeatureChains,
+    pub(crate) fn findings(&self) -> &[Finding] {
+        &self.findings
+    }
+
+    /// Returns the chain of features turning on each optional hop of the violation at `example` in
+    /// [`violations`](Self::violations), the example of a finding. Empty if it has none.
+    pub(crate) fn chains(&self, example: usize) -> &[OptionalHop] {
+        self.chains.get(&example).map_or(&[], Vec::as_slice)
+    }
 }
 
 /// Checks every rule against `workspace`, from each of its source members in turn, then groups the

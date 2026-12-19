@@ -218,7 +218,7 @@ impl Report {
         let mut findings = Vec::new();
         for (index, rule) in rules.iter().enumerate() {
             let of_rule = || {
-                (analysis.violations.iter().enumerate())
+                (analysis.violations().iter().enumerate())
                     .filter(move |(_, found)| found.rule == index)
             };
             match &rule.shape {
@@ -231,20 +231,20 @@ impl Report {
                         violations.push(Violation::Dependency(violation));
                     }
                     let findings_of_rule = analysis
-                        .findings
+                        .findings()
                         .iter()
-                        .filter(|finding| analysis.violations[finding.example].rule == index);
+                        .filter(|finding| analysis.violations()[finding.example()].rule == index);
                     for finding in findings_of_rule {
                         findings.push(Finding::Dependencies {
-                            violations: finding.violations.iter().map(|i| indexes[i]).collect(),
-                            example: indexes[&finding.example],
+                            violations: finding.violations().iter().map(|i| indexes[i]).collect(),
+                            example: indexes[&finding.example()],
                         });
                     }
                 }
                 Shape::Packages(_) => {
                     // The violations of each forbidden package, by their indexes in the analysis.
                     let mut packages: BTreeMap<PackageIndex, Vec<usize>> = analysis
-                        .members
+                        .members()
                         .iter()
                         .filter(|(rule, _)| *rule == index)
                         .map(|&(_, member)| (member, Vec::new()))
@@ -266,7 +266,7 @@ impl Report {
             }
         }
         let unused_entries = analysis
-            .unused_entries
+            .unused_entries()
             .iter()
             .map(|unused| {
                 let rule = &rules[unused.rule];
@@ -283,8 +283,8 @@ impl Report {
             violations,
             unused_entries,
             warnings,
-            ambiguous_names: ambiguous(analysis.graph, |id| id.name.clone()),
-            ambiguous_versions: ambiguous(analysis.graph, |id| {
+            ambiguous_names: ambiguous(analysis.graph(), |id| id.name.clone()),
+            ambiguous_versions: ambiguous(analysis.graph(), |id| {
                 (id.name.clone(), id.version.clone())
             }),
             findings,
@@ -329,8 +329,8 @@ fn id(graph: &Graph, package: PackageIndex) -> PackageId {
 
 /// Builds the violation of `rule` at `index` in the analysis's violations.
 fn dependency_violation(analysis: &Analysis<'_>, rule: &Rule, index: usize) -> DependencyViolation {
-    let violation = &analysis.violations[index];
-    let target = analysis.graph.package(violation.target);
+    let violation = &analysis.violations()[index];
+    let target = analysis.graph().package(violation.target);
     DependencyViolation {
         rule: rule.name.clone(),
         reason: rule.reason.clone(),
@@ -339,7 +339,7 @@ fn dependency_violation(analysis: &Analysis<'_>, rule: &Rule, index: usize) -> D
         kind: violation.path.kind,
         route: route(analysis, index),
         ways_in: ways_in(analysis, &[index]),
-        caused_by: violation.caused_by.map(|cause| id(analysis.graph, cause)),
+        caused_by: violation.caused_by.map(|cause| id(analysis.graph(), cause)),
     }
 }
 
@@ -351,35 +351,35 @@ fn package_violation(
     package: PackageIndex,
     indexes: &[usize],
 ) -> PackageViolation {
-    let example = analysis::example(&analysis.violations, indexes);
+    let example = analysis::example(analysis.violations(), indexes);
     PackageViolation {
         rule: rule.name.clone(),
         reason: rule.reason.clone(),
-        package: id(analysis.graph, package),
-        groups: groups(rule, analysis.graph.package(package)),
+        package: id(analysis.graph(), package),
+        groups: groups(rule, analysis.graph().package(package)),
         kind: example.map_or(PathKind::Normal, |index| {
-            analysis.violations[index].path.kind
+            analysis.violations()[index].path.kind
         }),
         example: example.map(|index| route(analysis, index)),
         ways_in: ways_in(analysis, indexes),
         // Either every violation of the package is folded under the same one, or none is.
         caused_by: indexes
             .first()
-            .and_then(|&index| analysis.violations[index].caused_by)
-            .map(|cause| id(analysis.graph, cause)),
+            .and_then(|&index| analysis.violations()[index].caused_by)
+            .map(|cause| id(analysis.graph(), cause)),
     }
 }
 
 /// Builds the route of the violation at `index` in the analysis's violations.
 fn route(analysis: &Analysis<'_>, index: usize) -> Route {
-    let violation = &analysis.violations[index];
+    let violation = &analysis.violations()[index];
     let path = &violation.path;
     Route {
-        source: id(analysis.graph, violation.source),
+        source: id(analysis.graph(), violation.source),
         path: path
             .edges
             .iter()
-            .map(|edge| id(analysis.graph, edge.to.package))
+            .map(|edge| id(analysis.graph(), edge.to.package))
             .collect(),
         kind_hop: match path.kind {
             PathKind::Normal => None,
@@ -389,17 +389,15 @@ fn route(analysis: &Analysis<'_>, index: usize) -> Route {
                 .position(|edge| PathKind::of_edge(edge.kind) == kind),
         },
         optional_hops: analysis
-            .chains
-            .get(&index)
-            .into_iter()
-            .flatten()
+            .chains(index)
+            .iter()
             .map(|hop| OptionalHop {
                 index: hop.index,
                 chain: hop
                     .chain
                     .packages
                     .iter()
-                    .map(|(package, features)| (id(analysis.graph, *package), features.clone()))
+                    .map(|(package, features)| (id(analysis.graph(), *package), features.clone()))
                     .collect(),
             })
             .collect(),
@@ -411,7 +409,7 @@ fn route(analysis: &Analysis<'_>, index: usize) -> Route {
 fn ways_in(analysis: &Analysis<'_>, indexes: &[usize]) -> Vec<WayIn> {
     let mut ways_in = analysis::WaysIn::new();
     for &index in indexes {
-        for (&way, &kind) in &analysis.violations[index].ways_in {
+        for (&way, &kind) in &analysis.violations()[index].ways_in {
             ways_in
                 .entry(way)
                 .and_modify(|existing| *existing = (*existing).min(kind))
@@ -421,8 +419,8 @@ fn ways_in(analysis: &Analysis<'_>, indexes: &[usize]) -> Vec<WayIn> {
     ways_in
         .into_iter()
         .map(|((member, dependency), kind)| WayIn {
-            member: id(analysis.graph, member),
-            dependency: id(analysis.graph, dependency),
+            member: id(analysis.graph(), member),
+            dependency: id(analysis.graph(), dependency),
             kind,
         })
         .collect()
