@@ -248,12 +248,7 @@ impl Config {
     /// features on, as described on [`Workspace`].
     pub fn check(&self, workspace: &Workspace) -> Report {
         let analysis = analysis::analyse(&self.rules, workspace);
-        Report::new(
-            &self.rules,
-            &analysis,
-            workspace.graph(),
-            self.warnings.clone(),
-        )
+        Report::new(&self.rules, &analysis, self.warnings.clone())
     }
 }
 

@@ -207,15 +207,13 @@ pub struct UnusedEntry {
 }
 
 impl Report {
-    /// Builds the report of `analysis`, found by analysing `rules` against a workspace with
-    /// `graph`, with the config's `warnings`.
+    /// Builds the report of `analysis`, found by analysing `rules` against a workspace, with the
+    /// config's `warnings`.
     pub(crate) fn new(
         rules: &[Rule],
-        analysis: &Analysis,
-        graph: &Graph,
+        analysis: &Analysis<'_>,
         warnings: Vec<ConfigWarning>,
     ) -> Self {
-        let found = Found { analysis, graph };
         let mut violations = Vec::new();
         let mut findings = Vec::new();
         for (index, rule) in rules.iter().enumerate() {
@@ -229,7 +227,7 @@ impl Report {
                     let mut indexes = BTreeMap::new();
                     for (analysis_index, _) in of_rule() {
                         indexes.insert(analysis_index, violations.len());
-                        let violation = found.dependency_violation(rule, analysis_index);
+                        let violation = dependency_violation(analysis, rule, analysis_index);
                         violations.push(Violation::Dependency(violation));
                     }
                     let findings_of_rule = analysis
@@ -258,7 +256,7 @@ impl Report {
                             .push(analysis_index);
                     }
                     for (package, indexes) in packages {
-                        let violation = found.package_violation(rule, package, &indexes);
+                        let violation = package_violation(analysis, rule, package, &indexes);
                         if violation.caused_by.is_none() {
                             findings.push(Finding::Package(violations.len()));
                         }
@@ -285,8 +283,10 @@ impl Report {
             violations,
             unused_entries,
             warnings,
-            ambiguous_names: ambiguous(graph, |id| id.name.clone()),
-            ambiguous_versions: ambiguous(graph, |id| (id.name.clone(), id.version.clone())),
+            ambiguous_names: ambiguous(analysis.graph, |id| id.name.clone()),
+            ambiguous_versions: ambiguous(analysis.graph, |id| {
+                (id.name.clone(), id.version.clone())
+            }),
             findings,
         }
     }
@@ -316,124 +316,116 @@ impl Report {
     }
 }
 
-/// What a report is built from: an analysis, and the graph of the workspace analysed.
-struct Found<'a> {
-    analysis: &'a Analysis,
-    graph: &'a Graph,
-}
-
-impl Found<'_> {
-    fn id(&self, package: PackageIndex) -> PackageId {
-        self.graph.package(package).id.clone()
-    }
-
-    /// Builds the violation of `rule` at `index` in the analysis's violations.
-    fn dependency_violation(&self, rule: &Rule, index: usize) -> DependencyViolation {
-        let violation = &self.analysis.violations[index];
-        let target = self.graph.package(violation.target);
-        DependencyViolation {
-            rule: rule.name.clone(),
-            reason: rule.reason.clone(),
-            target: target.id.clone(),
-            target_groups: groups(rule, target),
-            kind: violation.path.kind,
-            route: self.route(index),
-            ways_in: self.ways_in(&[index]),
-            caused_by: violation.caused_by.map(|cause| self.id(cause)),
-        }
-    }
-
-    /// Builds the violation of package rule `rule` by `package`, from the violations at `indexes`
-    /// in the analysis's violations, ordered by source. These are empty if `package` is a member.
-    fn package_violation(
-        &self,
-        rule: &Rule,
-        package: PackageIndex,
-        indexes: &[usize],
-    ) -> PackageViolation {
-        let example = analysis::example(&self.analysis.violations, indexes);
-        PackageViolation {
-            rule: rule.name.clone(),
-            reason: rule.reason.clone(),
-            package: self.id(package),
-            groups: groups(rule, self.graph.package(package)),
-            kind: example.map_or(PathKind::Normal, |index| {
-                self.analysis.violations[index].path.kind
-            }),
-            example: example.map(|index| self.route(index)),
-            ways_in: self.ways_in(indexes),
-            // Either every violation of the package is folded under the same one, or none is.
-            caused_by: indexes
-                .first()
-                .and_then(|&index| self.analysis.violations[index].caused_by)
-                .map(|cause| self.id(cause)),
-        }
-    }
-
-    /// Builds the route of the violation at `index` in the analysis's violations.
-    fn route(&self, index: usize) -> Route {
-        let violation = &self.analysis.violations[index];
-        let path = &violation.path;
-        Route {
-            source: self.id(violation.source),
-            path: path
-                .edges
-                .iter()
-                .map(|edge| self.id(edge.to.package))
-                .collect(),
-            kind_hop: match path.kind {
-                PathKind::Normal => None,
-                kind @ (PathKind::Build | PathKind::Dev) => path
-                    .edges
-                    .iter()
-                    .position(|edge| PathKind::of_edge(edge.kind) == kind),
-            },
-            optional_hops: self
-                .analysis
-                .chains
-                .get(&index)
-                .into_iter()
-                .flatten()
-                .map(|hop| OptionalHop {
-                    index: hop.index,
-                    chain: hop
-                        .chain
-                        .packages
-                        .iter()
-                        .map(|(package, features)| (self.id(*package), features.clone()))
-                        .collect(),
-                })
-                .collect(),
-        }
-    }
-
-    /// Collects the ways in of the violations at `indexes` in the analysis's violations. Where
-    /// several have the same way in, its kind is the one of them closest to shipped code.
-    fn ways_in(&self, indexes: &[usize]) -> Vec<WayIn> {
-        let mut ways_in = analysis::WaysIn::new();
-        for &index in indexes {
-            for (&way, &kind) in &self.analysis.violations[index].ways_in {
-                ways_in
-                    .entry(way)
-                    .and_modify(|existing| *existing = (*existing).min(kind))
-                    .or_insert(kind);
-            }
-        }
-        ways_in
-            .into_iter()
-            .map(|((member, dependency), kind)| WayIn {
-                member: self.id(member),
-                dependency: self.id(dependency),
-                kind,
-            })
-            .collect()
-    }
-}
-
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         text::write(self, f)
     }
+}
+
+/// Returns the ID of the package at `package` in `graph`.
+fn id(graph: &Graph, package: PackageIndex) -> PackageId {
+    graph.package(package).id.clone()
+}
+
+/// Builds the violation of `rule` at `index` in the analysis's violations.
+fn dependency_violation(analysis: &Analysis<'_>, rule: &Rule, index: usize) -> DependencyViolation {
+    let violation = &analysis.violations[index];
+    let target = analysis.graph.package(violation.target);
+    DependencyViolation {
+        rule: rule.name.clone(),
+        reason: rule.reason.clone(),
+        target: target.id.clone(),
+        target_groups: groups(rule, target),
+        kind: violation.path.kind,
+        route: route(analysis, index),
+        ways_in: ways_in(analysis, &[index]),
+        caused_by: violation.caused_by.map(|cause| id(analysis.graph, cause)),
+    }
+}
+
+/// Builds the violation of package rule `rule` by `package`, from the violations at `indexes`
+/// in the analysis's violations, ordered by source. These are empty if `package` is a member.
+fn package_violation(
+    analysis: &Analysis<'_>,
+    rule: &Rule,
+    package: PackageIndex,
+    indexes: &[usize],
+) -> PackageViolation {
+    let example = analysis::example(&analysis.violations, indexes);
+    PackageViolation {
+        rule: rule.name.clone(),
+        reason: rule.reason.clone(),
+        package: id(analysis.graph, package),
+        groups: groups(rule, analysis.graph.package(package)),
+        kind: example.map_or(PathKind::Normal, |index| {
+            analysis.violations[index].path.kind
+        }),
+        example: example.map(|index| route(analysis, index)),
+        ways_in: ways_in(analysis, indexes),
+        // Either every violation of the package is folded under the same one, or none is.
+        caused_by: indexes
+            .first()
+            .and_then(|&index| analysis.violations[index].caused_by)
+            .map(|cause| id(analysis.graph, cause)),
+    }
+}
+
+/// Builds the route of the violation at `index` in the analysis's violations.
+fn route(analysis: &Analysis<'_>, index: usize) -> Route {
+    let violation = &analysis.violations[index];
+    let path = &violation.path;
+    Route {
+        source: id(analysis.graph, violation.source),
+        path: path
+            .edges
+            .iter()
+            .map(|edge| id(analysis.graph, edge.to.package))
+            .collect(),
+        kind_hop: match path.kind {
+            PathKind::Normal => None,
+            kind @ (PathKind::Build | PathKind::Dev) => path
+                .edges
+                .iter()
+                .position(|edge| PathKind::of_edge(edge.kind) == kind),
+        },
+        optional_hops: analysis
+            .chains
+            .get(&index)
+            .into_iter()
+            .flatten()
+            .map(|hop| OptionalHop {
+                index: hop.index,
+                chain: hop
+                    .chain
+                    .packages
+                    .iter()
+                    .map(|(package, features)| (id(analysis.graph, *package), features.clone()))
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
+/// Collects the ways in of the violations at `indexes` in the analysis's violations. Where
+/// several have the same way in, its kind is the one of them closest to shipped code.
+fn ways_in(analysis: &Analysis<'_>, indexes: &[usize]) -> Vec<WayIn> {
+    let mut ways_in = analysis::WaysIn::new();
+    for &index in indexes {
+        for (&way, &kind) in &analysis.violations[index].ways_in {
+            ways_in
+                .entry(way)
+                .and_modify(|existing| *existing = (*existing).min(kind))
+                .or_insert(kind);
+        }
+    }
+    ways_in
+        .into_iter()
+        .map(|((member, dependency), kind)| WayIn {
+            member: id(analysis.graph, member),
+            dependency: id(analysis.graph, dependency),
+            kind,
+        })
+        .collect()
 }
 
 /// Returns the named groups of `rule`'s targets containing `package`, as described on

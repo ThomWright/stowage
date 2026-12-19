@@ -11,14 +11,16 @@ pub(crate) use check::{EntryIndex, Violation, WaysIn};
 pub(crate) use explain::FeatureChains;
 pub(crate) use findings::{Finding, example};
 
-use crate::graph::PackageIndex;
+use crate::graph::{Graph, PackageIndex};
 use crate::rule::Rule;
 use crate::workspace::Workspace;
 
 /// The violations of a config's rules in a workspace, grouped into findings, and the entries which
 /// don't match any.
 #[derive(Debug)]
-pub(crate) struct Analysis {
+pub(crate) struct Analysis<'a> {
+    /// The workspace's dependency graph, holding the packages indexed by the rest of the analysis.
+    pub(crate) graph: &'a Graph,
     /// Ordered by rule, in config order, then by source, then by target.
     pub(crate) violations: Vec<Violation>,
     /// Each entry which doesn't match any violation, in config order, then in the order of each
@@ -38,7 +40,7 @@ pub(crate) struct Analysis {
 
 /// Checks every rule against `workspace`, from each of its source members in turn, then groups the
 /// violations into findings and explains why each finding's example is built.
-pub(crate) fn analyse(rules: &[Rule], workspace: &Workspace) -> Analysis {
+pub(crate) fn analyse<'a>(rules: &[Rule], workspace: &'a Workspace) -> Analysis<'a> {
     let check::Outcome {
         violations,
         unused_entries,
@@ -48,6 +50,7 @@ pub(crate) fn analyse(rules: &[Rule], workspace: &Workspace) -> Analysis {
     let findings = findings::of(&violations);
     let chains = explain::explain(&violations, &findings, workspace.features());
     Analysis {
+        graph: workspace.graph(),
         violations,
         unused_entries,
         members,

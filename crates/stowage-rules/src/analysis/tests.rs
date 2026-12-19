@@ -468,8 +468,8 @@ struct ComparableAnalysis {
     findings: Vec<Finding>,
 }
 
-impl From<&Analysis> for ComparableAnalysis {
-    fn from(analysis: &Analysis) -> Self {
+impl From<&Analysis<'_>> for ComparableAnalysis {
+    fn from(analysis: &Analysis<'_>) -> Self {
         ComparableAnalysis {
             violations: analysis.violations.iter().map(Found::from).collect(),
             unused_entries: analysis.unused_entries.clone(),
@@ -480,7 +480,7 @@ impl From<&Analysis> for ComparableAnalysis {
 
 /// Analyses `graph` as [`analyse`](super::analyse) does, but finds no feature chains, since those
 /// need a workspace loaded by Cargo.
-fn analyse_graph(rules: &[Rule], graph: &Graph) -> Analysis {
+fn analyse_graph<'a>(rules: &[Rule], graph: &'a Graph) -> Analysis<'a> {
     let Outcome {
         violations,
         unused_entries,
@@ -489,6 +489,7 @@ fn analyse_graph(rules: &[Rule], graph: &Graph) -> Analysis {
     let violations = findings::fold(violations);
     let findings = findings::of(&violations);
     Analysis {
+        graph,
         violations,
         unused_entries,
         members,
@@ -602,7 +603,7 @@ fn expected(rules: &[Rule], graph: &Graph) -> ComparableAnalysis {
 }
 
 /// Returns each violation's (rule, source, target).
-fn pairs(analysis: &Analysis) -> BTreeSet<(usize, PackageIndex, PackageIndex)> {
+fn pairs(analysis: &Analysis<'_>) -> BTreeSet<(usize, PackageIndex, PackageIndex)> {
     analysis
         .violations
         .iter()
