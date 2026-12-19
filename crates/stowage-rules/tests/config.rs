@@ -1,7 +1,6 @@
-//! Parsing and validating `stowage.toml` through the public API, against the `features` fixture
-//! workspace, whose members are `api`, `domain` and `shared`, none of which has a bin target. Its
-//! external packages are `dual`, `serde` and `sqlx-core`. The rules for a valid config are tested
-//! in `src/config/tests/parsing.rs`, against the same packages built by hand.
+//! Parsing and validating `stowage.toml` through the public API, against the `groups` fixture
+//! workspace, whose members are `api`, `domain` and `storage`. The rules for a valid config are
+//! tested in `src/config/tests/parsing.rs`, against packages built by hand.
 
 #![expect(
     clippy::expect_used,
@@ -14,7 +13,7 @@ use std::sync::LazyLock;
 
 use stowage_rules::{Config, ConfigError, ConfigWarning, GroupId, Workspace};
 
-static WORKSPACE: LazyLock<Workspace> = LazyLock::new(|| common::fixture("features"));
+static WORKSPACE: LazyLock<Workspace> = LazyLock::new(|| common::fixture("groups"));
 
 fn warnings(toml: &str) -> Vec<ConfigWarning> {
     Config::parse(toml, &WORKSPACE)

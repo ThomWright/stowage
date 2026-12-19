@@ -17,6 +17,7 @@ use stowage_rules::{
 static ORDERS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("orders"));
 static ORDERS_BROKEN: LazyLock<Workspace> = LazyLock::new(|| common::fixture("orders-broken"));
 static FEATURES: LazyLock<Workspace> = LazyLock::new(|| common::fixture("features"));
+static GROUPS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("groups"));
 static VERSIONS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("versions"));
 static FEATURE_CHAINS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("feature-chains"));
 static KINDS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("kinds"));
@@ -196,16 +197,15 @@ fn a_package_named_in_a_rule_is_a_target() {
     let toml = r#"
         [[forbid]]
         name = "r"
-        from = "domain"
+        from = "storage"
         to = ["serde", "sqlx-*"]
-        reach = "transitive"
         reason = "r"
     "#;
     assert_eq!(
-        violations(toml, &FEATURES),
+        violations(toml, &GROUPS),
         [
-            found("r", "domain", "serde", PathKind::Normal),
-            found("r", "domain", "sqlx-core", PathKind::Build),
+            found("r", "storage", "serde", PathKind::Normal),
+            found("r", "storage", "sqlx-core", PathKind::Normal),
         ]
     );
 }
@@ -215,15 +215,16 @@ fn an_inline_group_selects_its_targets() {
     let toml = r#"
         [[forbid]]
         name = "r"
-        from = "domain"
+        from = "storage"
         to = { workspace = false }
         reason = "r"
     "#;
     assert_eq!(
-        violations(toml, &FEATURES),
+        violations(toml, &GROUPS),
         [
-            found("r", "domain", "dual", PathKind::Normal),
-            found("r", "domain", "serde", PathKind::Normal),
+            found("r", "storage", "db-pool", PathKind::Normal),
+            found("r", "storage", "serde", PathKind::Normal),
+            found("r", "storage", "sqlx-core", PathKind::Normal),
         ]
     );
 }
@@ -233,7 +234,6 @@ fn a_target_in_a_named_group_is_labelled_with_it() {
     let toml = r#"
         [groups]
         serialisation = { name = "serde" }
-
         [[forbid]]
         name = "r"
         from = "domain"
@@ -241,7 +241,7 @@ fn a_target_in_a_named_group_is_labelled_with_it() {
         reason = "r"
     "#;
     assert_eq!(
-        violations(toml, &FEATURES),
+        violations(toml, &GROUPS),
         [found_in(
             "r",
             "domain",
@@ -258,18 +258,24 @@ fn a_target_in_several_groups_is_labelled_with_the_first() {
         [groups]
         serialisation = { name = "serde" }
         external = { workspace = false }
-
         [[forbid]]
         name = "r"
-        from = "domain"
+        from = "storage"
         to = { group = ["serialisation", "external"] }
         reason = "r"
     "#;
     assert_eq!(
-        violations(toml, &FEATURES),
+        violations(toml, &GROUPS),
         [
-            found_in("r", "domain", "dual", &["external"], PathKind::Normal),
-            found_in("r", "domain", "serde", &["serialisation"], PathKind::Normal),
+            found_in("r", "storage", "db-pool", &["external"], PathKind::Normal),
+            found_in(
+                "r",
+                "storage",
+                "serde",
+                &["serialisation"],
+                PathKind::Normal
+            ),
+            found_in("r", "storage", "sqlx-core", &["external"], PathKind::Normal),
         ]
     );
 }
@@ -281,30 +287,28 @@ fn a_target_in_a_nested_group_is_labelled_with_each_group_down_to_it() {
         sql = { name = "sqlx-core" }
         serialisation = { name = "serde" }
         infrastructure = { group = ["sql", "serialisation"] }
-
         [[forbid]]
         name = "r"
-        from = "domain"
+        from = "storage"
         to = { group = "infrastructure" }
-        reach = "transitive"
         reason = "r"
     "#;
     assert_eq!(
-        violations(toml, &FEATURES),
+        violations(toml, &GROUPS),
         [
             found_in(
                 "r",
-                "domain",
+                "storage",
                 "serde",
                 &["infrastructure", "serialisation"],
                 PathKind::Normal
             ),
             found_in(
                 "r",
-                "domain",
+                "storage",
                 "sqlx-core",
                 &["infrastructure", "sql"],
-                PathKind::Build
+                PathKind::Normal
             ),
         ]
     );
@@ -317,22 +321,20 @@ fn an_inline_group_may_leave_packages_out_of_a_named_group() {
         sql = { name = "sqlx-core" }
         serialisation = { name = "serde" }
         infrastructure = { group = ["sql", "serialisation"] }
-
         [[forbid]]
         name = "r"
-        from = "domain"
+        from = "storage"
         to = { group = "infrastructure", except = "serde" }
-        reach = "transitive"
         reason = "r"
     "#;
     assert_eq!(
-        violations(toml, &FEATURES),
+        violations(toml, &GROUPS),
         [found_in(
             "r",
-            "domain",
+            "storage",
             "sqlx-core",
             &["infrastructure", "sql"],
-            PathKind::Build
+            PathKind::Normal
         )]
     );
 }
@@ -342,13 +344,13 @@ fn except_leaves_packages_out_of_the_sources() {
     let toml = r#"
         [[forbid]]
         name = "r"
-        from = { workspace = true, except = "dom*" }
-        to = { workspace = false }
+        from = { workspace = true, except = "domain" }
+        to = "serde"
         reason = "r"
     "#;
     assert_eq!(
-        violations(toml, &FEATURES),
-        [found("r", "shared", "sqlx-core", PathKind::Normal)]
+        violations(toml, &GROUPS),
+        [found("r", "storage", "serde", PathKind::Normal)]
     );
 }
 
@@ -357,25 +359,23 @@ fn except_leaves_packages_out_of_the_targets() {
     let toml = r#"
         [groups]
         external = { workspace = false, except = "serde" }
-
         [[forbid]]
         name = "r"
-        from = { workspace = true }
+        from = "storage"
         to = { group = "external" }
         reason = "r"
-
         [[forbid]]
         name = "s"
-        from = { workspace = true }
-        to = { workspace = false, except = ["dual", "sqlx_*"] }
+        from = "storage"
+        to = { workspace = false, except = ["db-pool", "sqlx-core"] }
         reason = "r"
     "#;
     assert_eq!(
-        violations(toml, &FEATURES),
+        violations(toml, &GROUPS),
         [
-            found_in("r", "domain", "dual", &["external"], PathKind::Normal),
-            found_in("r", "shared", "sqlx-core", &["external"], PathKind::Normal),
-            found("s", "domain", "serde", PathKind::Normal),
+            found_in("r", "storage", "db-pool", &["external"], PathKind::Normal),
+            found_in("r", "storage", "sqlx-core", &["external"], PathKind::Normal),
+            found("s", "storage", "serde", PathKind::Normal),
         ]
     );
 }
@@ -384,17 +384,16 @@ fn except_leaves_packages_out_of_the_targets() {
 fn except_may_leave_a_named_group_out_of_the_sources() {
     let toml = r#"
         [groups]
-        core = { name = "dom*" }
-
+        core = { name = "domain" }
         [[forbid]]
         name = "r"
         from = { workspace = true, except = { group = "core" } }
-        to = { workspace = false }
+        to = "serde"
         reason = "r"
     "#;
     assert_eq!(
-        violations(toml, &FEATURES),
-        [found("r", "shared", "sqlx-core", PathKind::Normal)]
+        violations(toml, &GROUPS),
+        [found("r", "storage", "serde", PathKind::Normal)]
     );
 }
 
@@ -404,17 +403,16 @@ fn except_may_leave_a_named_group_out_of_the_sources() {
 fn except_may_leave_a_named_group_out_of_the_targets() {
     let toml = r#"
         [groups]
-        allowed = { name = ["dual", "sqlx_*"] }
-
+        sql = { name = ["db-pool", "sqlx-core"] }
         [[forbid]]
         name = "r"
-        from = { workspace = true }
-        to = { workspace = false, except = { group = "allowed" } }
+        from = "storage"
+        to = { workspace = false, except = { group = "sql" } }
         reason = "r"
     "#;
     assert_eq!(
-        violations(toml, &FEATURES),
-        [found("r", "domain", "serde", PathKind::Normal)]
+        violations(toml, &GROUPS),
+        [found("r", "storage", "serde", PathKind::Normal)]
     );
 }
 
@@ -422,31 +420,27 @@ fn except_may_leave_a_named_group_out_of_the_targets() {
 /// package may only build on certain others.
 #[test]
 fn a_transitive_rule_searches_through_packages_left_out_of_its_targets() {
-    // `api` reaches `dual` only through `domain`, which isn't a target. `domain`'s optional
-    // `serde` is off, because `api` doesn't turn it on. `sqlx-core` is behind `shared`, a
-    // target, so it's reported too.
+    // `api` reaches `db-pool` and `sqlx-core` only through `storage`, which isn't a target.
     let toml = r#"
         [[forbid]]
         name = "r"
         from = "api"
-        to = { name = "*", except = "domain" }
+        to = { name = "*", except = "storage" }
         reach = "transitive"
-        kinds = ["normal"]
         reason = "r"
     "#;
     assert_eq!(
-        violations(toml, &FEATURES)
+        violations(toml, &GROUPS)
             .into_iter()
             .map(|(_, _, target, _, _)| target)
             .collect::<Vec<_>>(),
-        ["dual", "shared", "sqlx-core"]
+        ["db-pool", "domain", "serde", "sqlx-core"]
     );
 }
 
 #[test]
 fn only_workspace_members_are_sources() {
-    // `dual → sqlx-core` is an edge from an external package, so it isn't checked. `shared` reaches
-    // `sqlx-core` through its own optional `sqlx` feature, which is on when it's the source.
+    // `db-pool → sqlx-core` is an edge from an external package, so it isn't checked.
     let toml = r#"
         [[forbid]]
         name = "r"
@@ -455,8 +449,8 @@ fn only_workspace_members_are_sources() {
         reason = "r"
     "#;
     assert_eq!(
-        violations(toml, &FEATURES),
-        [found("r", "shared", "sqlx-core", PathKind::Normal)]
+        violations(toml, &GROUPS),
+        [found("r", "storage", "sqlx-core", PathKind::Normal)]
     );
 }
 
@@ -503,11 +497,12 @@ fn violations_are_ordered_by_source_then_target() {
         reason = "r"
     "#;
     assert_eq!(
-        violations(toml, &FEATURES),
+        violations(toml, &GROUPS),
         [
-            found("r", "domain", "dual", PathKind::Normal),
             found("r", "domain", "serde", PathKind::Normal),
-            found("r", "shared", "sqlx-core", PathKind::Normal),
+            found("r", "storage", "db-pool", PathKind::Normal),
+            found("r", "storage", "serde", PathKind::Normal),
+            found("r", "storage", "sqlx-core", PathKind::Normal),
         ]
     );
 }
@@ -1168,20 +1163,16 @@ fn a_target_in_a_nested_group_is_shown_with_each_group_down_to_it() {
         [groups]
         sql = { name = "sqlx-core" }
         infrastructure = { group = "sql" }
-
         [[forbid]]
-        name = "domain-avoids-infrastructure"
-        from = "domain"
+        name = "storage-uses-a-pool"
+        from = "storage"
         to = { group = "infrastructure" }
-        reach = "transitive"
-        reason = "The domain is tested without infrastructure."
+        reason = "Storage reaches the database only through db-pool."
     "#;
-    insta::assert_snapshot!(report(toml, &FEATURES), @"
-    error[domain-avoids-infrastructure]: domain depends on sqlx-core (infrastructure › sql)
-      domain → dual (build) → sqlx-core
-      dual's optional dependency on sqlx-core is turned on by:
-        domain → dual[sqlx] → sqlx-core
-      reason: The domain is tested without infrastructure.
+    insta::assert_snapshot!(report(toml, &GROUPS), @"
+    error[storage-uses-a-pool]: storage depends on sqlx-core (infrastructure › sql)
+      storage → sqlx-core
+      reason: Storage reaches the database only through db-pool.
 
     1 violation of 1 rule
     ");
