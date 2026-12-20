@@ -152,7 +152,7 @@ impl PackageId {
 
 /// Where a package in a resolution is built to run.
 ///
-/// - **Target**: the platform the source member is being built to run on. Normal and dev
+/// - **Target**: the platform the source is being built to run on. Normal and dev
 ///   dependencies are compiled for the target and linked into what the source member produces.
 /// - **Host**: the machine running the compiler. Build scripts, proc macros, and all of their
 ///   dependencies are compiled for the host and run there, at build time.
@@ -181,7 +181,7 @@ pub(crate) enum EdgeKind {
     /// The dependency runs at build time: it's a build-dependency, or a proc macro depended on by
     /// a package on the target.
     Build,
-    /// The dependency is used only by the source member's tests, examples and benches.
+    /// The dependency is used only by the source's tests, examples and benches.
     Dev,
 }
 
@@ -198,11 +198,11 @@ pub(crate) struct Edge {
 #[derive(Debug)]
 pub(crate) struct Resolution {
     pub(crate) source: PackageIndex,
-    /// The platform the source member is built for.
+    /// The platform the source is built for.
     pub(crate) platform: Platform,
     /// Every node in the resolution, with the named features enabled on it. Not built outside
-    /// tests, because copying every feature name of every node, for every member, is a large
-    /// part of loading a big workspace.
+    /// tests, because copying every feature name of every node, for every workspace member, is a
+    /// large part of loading a big workspace.
     #[cfg(test)]
     pub(crate) features: BTreeMap<Node, BTreeSet<String>>,
     pub(crate) edges: BTreeSet<Edge>,

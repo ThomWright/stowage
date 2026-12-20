@@ -547,8 +547,8 @@ impl Group {
     }
 
     /// Finds the errors for a group's `except` which has a part leaving out none of `members`, the
-    /// members meeting the group's conditions. The parts are the `except`'s references and name
-    /// patterns, as described on [`ConfigError::ExceptReferenceMatchesNoMembers`] and
+    /// workspace members meeting the group's conditions. The parts are the `except`'s references
+    /// and name patterns, as described on [`ConfigError::ExceptReferenceMatchesNoMembers`] and
     /// [`ConfigError::ExceptMatchesNoMembers`], or the `except` as a whole if it has neither. An
     /// `except` inside it is checked as a whole. Each error is against `id`, the group's.
     fn except_errors(&self, id: &GroupId, members: &[&Package]) -> Vec<ConfigError> {
@@ -586,7 +586,8 @@ impl Group {
         errors
     }
 
-    /// Finds the members among `members` meeting the group's conditions, ignoring `except`.
+    /// Finds the workspace members among `members` meeting the group's conditions, ignoring
+    /// `except`.
     fn members_meeting_conditions<'a>(&self, members: &[&'a Package]) -> Vec<&'a Package> {
         members
             .iter()

@@ -225,8 +225,8 @@ impl Text<'_> {
     }
 
     /// Writes one line of a finding's ways in: `member`, which depends on each of `dependencies` by
-    /// an edge of the given kind. If one of them is the finding's `target`, the member is marked as
-    /// depending on it directly, as in `- lib (directly), and via codec-compat`.
+    /// an edge of the given kind. If one of them is the finding's `target`, the workspace member is
+    /// marked as depending on it directly, as in `- lib (directly), and via codec-compat`.
     fn fmt_ways_in(
         &self,
         target: &PackageId,
@@ -379,8 +379,8 @@ fn edge_kind_label(kind: EdgeKind) -> &'static str {
     kind_label(PathKind::of_edge(kind))
 }
 
-/// Collects the ways in of a finding's violations, by member, then dependency. Where a member has
-/// several edges to a dependency, the kind is the one of them closest to shipped code.
+/// Collects the ways in of a finding's violations, by workspace member, then dependency. Where a
+/// member has several edges to a dependency, the kind is the one of them closest to shipped code.
 fn ways_in_by_member<'a>(
     ways_in: impl Iterator<Item = &'a WayIn>,
 ) -> BTreeMap<&'a PackageId, BTreeMap<&'a PackageId, EdgeKind>> {

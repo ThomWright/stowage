@@ -19,10 +19,10 @@ use crate::rule::{EntryLocation, PathKind, Rule, Shape};
 ///
 /// A finding holds the violations of a rule with the same target. It shows one of their paths as an
 /// example, the shortest of the kind closest to shipped code, and lists the ways the target is
-/// brought in: each member with its own dependencies on the rule's forbidden paths, where each
-/// dependency is the target or a package outside the workspace. Removing those dependencies fixes
-/// every violation in the finding, so a member reaching the target only through other members isn't
-/// listed.
+/// brought in: each workspace member with its own dependencies on the rule's forbidden paths, where
+/// each dependency is the target or a package outside the workspace. Removing those dependencies
+/// fixes every violation in the finding, so a member reaching the target only through other members
+/// isn't listed.
 ///
 /// ```text
 /// error[no-sql]: 5 workspace members depend on sqlx-core
@@ -151,15 +151,15 @@ pub struct PackageViolation {
     package: PackageId,
     groups: Vec<String>,
     kind: PathKind,
-    /// The path shown for a package reached from members, chosen as a finding's example is. `None`
-    /// for a member.
+    /// The path shown for a package reached from workspace members, chosen as a finding's example
+    /// is. `None` for a member.
     example: Option<Route>,
-    /// The ways in of every member reaching the package.
+    /// The ways in of every workspace member reaching the package.
     ways_in: Vec<WayIn>,
     caused_by: Option<PackageId>,
 }
 
-/// A path from a source member to a target, as a report shows it.
+/// A path from a source to a target, as a report shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Route {
     source: PackageId,
@@ -190,8 +190,8 @@ struct OptionalHop {
 struct WayIn {
     member: PackageId,
     dependency: PackageId,
-    /// Of the member's edges to the dependency on forbidden paths, the kind closest to shipped
-    /// code.
+    /// Of the workspace member's edges to the dependency on forbidden paths, the kind closest to
+    /// shipped code.
     kind: EdgeKind,
 }
 
@@ -502,16 +502,16 @@ impl PackageViolation {
         &self.groups
     }
 
-    /// The kind of build the package is in that's closest to shipped code: normal for a member,
-    /// otherwise the kind of its [`example`](Self::example) path.
+    /// The kind of build the package is in that's closest to shipped code: normal for a workspace
+    /// member, otherwise the kind of its [`example`](Self::example) path.
     pub fn kind(&self) -> PathKind {
         self.kind
     }
 
-    /// A path to the package from a member, as (member, the packages after it), ending with the
-    /// package. It's the shortest path of the kind closest to shipped code, from the first member
-    /// by name. `None` if the package is a member, which `cargo build` builds whatever depends
-    /// on it.
+    /// A path to the package from a workspace member, as (member, the packages after it), ending
+    /// with the package. It's the shortest path of the kind closest to shipped code, from the first
+    /// member by name. `None` if the package is a member, which `cargo build` builds whatever
+    /// depends on it.
     pub fn example(&self) -> Option<(&PackageId, &[PackageId])> {
         self.example
             .as_ref()
@@ -519,8 +519,8 @@ impl PackageViolation {
     }
 
     /// Another forbidden package of the same rule which causes this one: it's on every forbidden
-    /// path to this one, from every member reaching this one, and those members are exactly the
-    /// members reaching it. So removing the dependencies on it removes this one too.
+    /// path to this one, from every workspace member reaching this one, and those members are
+    /// exactly the members reaching it. So removing the dependencies on it removes this one too.
     pub fn caused_by(&self) -> Option<&PackageId> {
         self.caused_by.as_ref()
     }
@@ -574,8 +574,8 @@ impl DependencyViolation {
     /// this one too. It's another violation of the same rule with the same source, on every
     /// forbidden path to this violation's target, and not caused by another itself.
     ///
-    /// Only set when that holds for every member with this violation, and those members are
-    /// exactly the members with the other violation, so the report can show the two together.
+    /// Only set when that holds for every workspace member with this violation, and those members
+    /// are exactly the members with the other violation, so the report can show the two together.
     pub fn caused_by(&self) -> Option<&PackageId> {
         self.caused_by.as_ref()
     }

@@ -302,7 +302,7 @@ const FIXTURES: [&str; 13] = [
     "versions",
 ];
 
-/// Compares against `cargo tree` for every member of every fixture in [`FIXTURES`].
+/// Compares against `cargo tree` for every workspace member of every fixture in [`FIXTURES`].
 #[test]
 fn resolution_matches_cargo_tree() {
     for fixture_name in FIXTURES {

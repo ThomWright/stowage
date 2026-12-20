@@ -1247,7 +1247,7 @@ fn package_names_with_several_versions_are_shown_with_their_version() {
     ");
 }
 
-/// Every member but `orders-ids` depends on `sqlx-core`, through `db-pool`.
+/// Every workspace member but `orders-ids` depends on `sqlx-core`, through `db-pool`.
 const NO_SQL: &str = r#"
     [[forbid]]
     name = "no-sql"
@@ -1259,8 +1259,9 @@ const NO_SQL: &str = r#"
 
 #[test]
 fn a_finding_lists_the_members_whose_own_dependencies_bring_the_target_in() {
-    // The other three members reach `sqlx-core` only through `orders-db` or `orders-domain`.
-    // `orders-db` and `orders-domain` have equally short paths, so the first by name is shown.
+    // The other three workspace members reach `sqlx-core` only through `orders-db` or
+    // `orders-domain`. `orders-db` and `orders-domain` have equally short paths, so the first by
+    // name is shown.
     insta::assert_snapshot!(report(NO_SQL, &ORDERS_BROKEN), @"
     error[no-sql]: 5 workspace members depend on sqlx-core
       e.g. orders-db → db-pool → sqlx-core
@@ -1443,7 +1444,8 @@ fn the_report_shows_unused_entries_after_the_violations() {
 
 #[test]
 fn a_violation_reached_only_through_another_is_folded_under_it() {
-    // Both members reach `sqlx-core` only through `orders-db`, so removing `orders-db` removes it.
+    // Both workspace members reach `sqlx-core` only through `orders-db`, so removing `orders-db`
+    // removes it.
     let toml = r#"
         [[forbid]]
         name = "r"
@@ -1489,7 +1491,7 @@ fn a_violation_reached_only_through_another_is_folded_under_it() {
 #[test]
 fn a_violation_is_folded_only_if_it_is_for_every_member_of_the_finding() {
     // `orders-db` reaches `sqlx-core` itself, not through `orders-db`, so removing `orders-db`
-    // wouldn't remove `sqlx-core` for every member.
+    // wouldn't remove `sqlx-core` for every workspace member.
     let toml = r#"
         [[forbid]]
         name = "r"
@@ -1656,8 +1658,9 @@ fn outside_layers(extra: &str) -> String {
     )
 }
 
-/// `cargo build` builds every member, so a member matching a package rule is a violation even if
-/// nothing depends on it. Removing a dependency on it wouldn't fix it, so it has no example path.
+/// `cargo build` builds every workspace member, so a member matching a package rule is a violation
+/// even if nothing depends on it. Removing a dependency on it wouldn't fix it, so it has no example
+/// path.
 #[test]
 fn a_member_matching_a_package_rule_is_a_violation_with_no_path() {
     assert_eq!(
@@ -1669,7 +1672,7 @@ fn a_member_matching_a_package_rule_is_a_violation_with_no_path() {
     );
 }
 
-/// A member is in the normal build, but not in a build or dev build of its own.
+/// A workspace member is in the normal build, but not in a build or dev build of its own.
 #[test]
 fn a_member_is_only_forbidden_by_a_package_rule_forbidding_normal_paths() {
     assert_eq!(
@@ -1682,8 +1685,9 @@ fn a_member_is_only_forbidden_by_a_package_rule_forbidding_normal_paths() {
     );
 }
 
-/// Its example is the shortest path from any member, as for a finding of dependency violations.
-/// `orders-api`, `orders-worker` and `orders-tests` reach `sqlx-core` only through `orders-db`.
+/// Its example is the shortest path from any workspace member, as for a finding of dependency
+/// violations. `orders-api`, `orders-worker` and `orders-tests` reach `sqlx-core` only through
+/// `orders-db`.
 #[test]
 fn a_package_reached_by_several_members_is_one_violation() {
     assert_eq!(
@@ -1753,7 +1757,7 @@ fn a_forbidden_package_is_labelled_with_the_named_groups_in_packages() {
     );
 }
 
-/// Every route to `sqlx-core` goes through `db-pool`, from the same members.
+/// Every route to `sqlx-core` goes through `db-pool`, from the same workspace members.
 #[test]
 fn a_forbidden_package_reached_only_through_another_is_folded_under_it() {
     let config =
@@ -1783,7 +1787,8 @@ fn a_forbidden_package_reached_only_through_another_is_folded_under_it() {
     ");
 }
 
-/// `orders-db` is a forbidden member, but `sqlx-core` is still reached only through `db-pool`.
+/// `orders-db` is a forbidden workspace member, but `sqlx-core` is still reached only through
+/// `db-pool`.
 #[test]
 fn a_forbidden_member_doesnt_stop_packages_below_it_being_folded() {
     let config = Config::parse(

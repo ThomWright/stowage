@@ -44,7 +44,7 @@ pub(crate) enum Shape {
         reach: Reach,
     },
     /// No package in the group may be in a kind of build the rule checks: none may be a workspace
-    /// member, or a dependency of one.
+    /// workspace member, or a dependency of one.
     Packages(Group),
 }
 
@@ -144,8 +144,8 @@ impl Rule {
     ///
     /// `groups` holds the named groups. `from` is checked against the workspace's `members`, and
     /// `allow` entries against its `packages`. A rule's `packages` isn't checked against the
-    /// members, since matching nothing is the passing state of a package rule. `seen` holds the
-    /// names of the rules before this one, and this rule's name is added to it.
+    /// workspace members, since matching nothing is the passing state of a package rule. `seen`
+    /// holds the names of the rules before this one, and this rule's name is added to it.
     ///
     /// `allow` entries are checked only if the rule's sources and targets are known: if `from`
     /// and `to` are valid, and refer only to valid named groups.

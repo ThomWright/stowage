@@ -104,7 +104,7 @@ pub enum ConfigError {
     },
 
     /// A named group referred to by a group with `workspace = true`, or by a rule's `from`,
-    /// holds none of the members meeting the referring group's `workspace` and `bin`
+    /// holds none of the workspace members meeting the referring group's `workspace` and `bin`
     /// conditions, so it has no effect. Reported only when the referring group as a whole
     /// matches at least one member.
     #[error(
@@ -118,9 +118,9 @@ pub enum ConfigError {
     },
 
     /// A name pattern in a group with `workspace = true`, or in a rule's `from`, doesn't match any
-    /// of the members meeting the group's `workspace` and `bin` conditions, so it has no effect.
-    /// It's most likely misspelt. Reported only when the group as a whole matches at least one
-    /// member.
+    /// of the workspace members meeting the group's `workspace` and `bin` conditions, so it has no
+    /// effect. It's most likely misspelt. Reported only when the group as a whole matches at least
+    /// one member.
     #[error(
         "{group}: name pattern `{pattern}` doesn't match any workspace member in the group; is it misspelt?"
     )]
@@ -132,8 +132,9 @@ pub enum ConfigError {
     },
 
     /// An `except` pattern in a group with `workspace = true`, or in a rule's `from`, doesn't match
-    /// any of the members meeting the group's other conditions, so it leaves nothing out. It's most
-    /// likely misspelt. Reported only when the group as a whole matches at least one member.
+    /// any of the workspace members meeting the group's other conditions, so it leaves nothing out.
+    /// It's most likely misspelt. Reported only when the group as a whole matches at least one
+    /// member.
     #[error(
         "{group}: `except` pattern `{pattern}` doesn't leave out any workspace member in the group; is it misspelt?"
     )]

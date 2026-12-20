@@ -370,7 +370,7 @@ mod ways_in {
     const T: usize = 5;
     const U: usize = 6;
 
-    /// The members besides the source, which is always one.
+    /// The workspace members besides the source, which is always one.
     const MEMBERS: [usize; 2] = [M, N];
 
     /// A way in to `target`: `member`'s dependency on `dependency`, by an edge of `kind`.
@@ -421,7 +421,7 @@ mod ways_in {
 
     #[test]
     fn a_members_dependency_on_the_target_is_a_way_in() {
-        // `M` is the target here, so it's a member depending on a member.
+        // `M` is the target here, so it's a workspace member depending on a member.
         let edges = [
             normal(on_target(S), on_target(N)),
             normal(on_target(N), on_target(M)),
@@ -945,9 +945,9 @@ mod properties {
             }
         }
 
-        /// Property 7: each edge of a reported path from a member, to a package outside the
-        /// workspace or to the target, is one of the target's ways in. So a reported path leaves
-        /// the workspace by a listed way in.
+        /// Property 7: each edge of a reported path from a workspace member, to a package outside
+        /// the workspace or to the target, is one of the target's ways in. So a reported path
+        /// leaves the workspace by a listed way in.
         #[test]
         fn a_reported_path_leaves_the_workspace_by_a_way_in(scenario in scenarios()) {
             let ways_in = scenario.ways_in();

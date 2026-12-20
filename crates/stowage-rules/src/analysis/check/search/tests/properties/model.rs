@@ -252,7 +252,7 @@ proptest! {
     }
 
     /// The search finds exactly the ways in to each target given by the model, so a report
-    /// never lists a member which doesn't bring the target in, or leaves one out.
+    /// never lists a workspace member which doesn't bring the target in, or leaves one out.
     #[test]
     fn the_ways_in_match_the_model(rule in rule_scenarios()) {
         prop_assert_eq!(rule.search().ways_in, rule.model(&rule.covered).ways_in);

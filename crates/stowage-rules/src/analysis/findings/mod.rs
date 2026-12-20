@@ -27,20 +27,20 @@ impl Finding {
         self.rule
     }
 
-    /// The violations' target, or the forbidden member.
+    /// The violations' target, or the forbidden workspace member.
     pub(crate) fn target(&self) -> PackageIndex {
         self.target
     }
 
     /// Indexes into [`Analysis::violations`](super::Analysis::violations), ordered by source. Empty
-    /// for a forbidden member.
+    /// for a forbidden workspace member.
     pub(crate) fn violations(&self) -> &[usize] {
         &self.violations
     }
 
     /// The index of the violation whose path is shown: the first of those whose path has the kind
     /// closest to shipped code, then is shortest. The first is from the first source by name.
-    /// `None` for a forbidden member.
+    /// `None` for a forbidden workspace member.
     pub(crate) fn example(&self) -> Option<usize> {
         self.example
     }
@@ -81,7 +81,7 @@ type FindingKey = (usize, PackageIndex);
 
 /// Finds each finding whose violations may stay folded: they're all caused by the same violation,
 /// and its finding has exactly the same sources. Otherwise removing that dependency wouldn't remove
-/// the finding for every member listed in it.
+/// the finding for every workspace member listed in it.
 fn whole_findings_folded(violations: &[Violation]) -> BTreeSet<FindingKey> {
     let mut sources: BTreeMap<FindingKey, BTreeSet<PackageIndex>> = BTreeMap::new();
     let mut causes: BTreeMap<FindingKey, BTreeSet<Option<PackageIndex>>> = BTreeMap::new();
@@ -139,7 +139,7 @@ pub(crate) fn of(violations: &[Violation], members: &[(usize, PackageIndex)]) ->
         example: None,
         caused_by: None,
     }));
-    // A stable sort, so each rule's members come after its other findings.
+    // A stable sort, so each rule's workspace members come after its other findings.
     findings.sort_by_key(|finding| finding.rule);
     findings
 }

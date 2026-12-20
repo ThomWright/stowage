@@ -46,8 +46,8 @@ impl<'a> Analysis<'a> {
     }
 
     /// The violations grouped into findings, ordered by rule, then by their first source, then by
-    /// target, with folded findings too. Each rule's forbidden members come after its other
-    /// findings, ordered by member: `cargo build` builds every member, so each is forbidden
+    /// target, with folded findings too. Each rule's forbidden workspace members come after its
+    /// other findings, ordered by member: `cargo build` builds every member, so each is forbidden
     /// whatever depends on it, and [`violations`](Self::violations) leaves out dependencies on it.
     pub(crate) fn findings(&self) -> &[Finding] {
         &self.findings

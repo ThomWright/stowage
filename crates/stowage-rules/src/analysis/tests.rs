@@ -4,7 +4,8 @@
 //! `check/search/tests/properties/model.rs`, and which packages a group matches in
 //! `group/tests.rs`. These tests trust both, and check what analysing adds to them: choosing each
 //! rule's sources and targets, combining what's found from each source, and folding only whole
-//! findings. A package rule is tested against the dependency rule it matches but for members.
+//! findings. A package rule is tested against the dependency rule it matches but for workspace
+//! members.
 //!
 //! Grouping violations into findings is tested in `findings/tests.rs`.
 
@@ -254,9 +255,9 @@ impl ConfigSpec {
     }
 
     /// Returns a config with only the rule at `index`, as a transitive dependency rule from every
-    /// member to the packages its package rule forbids by a path, with its `kinds`. Those are its
-    /// `to`, but for the members a package rule forbidding normal paths forbids anyway. `None` if
-    /// there aren't any, since its `to` matches only members.
+    /// workspace member to the packages its package rule forbids by a path, with its `kinds`. Those
+    /// are its `to`, but for the members a package rule forbidding normal paths forbids anyway.
+    /// `None` if there aren't any, since its `to` matches only members.
     fn dependency_rule_toml(&self, index: usize) -> Option<String> {
         let rule = &self.rules[index];
         let to = match rule.to.as_str() {
@@ -312,7 +313,7 @@ impl Case {
 }
 
 /// Generates workspaces: up to [`MAX_PACKAGES`] packages, at least one of them a workspace
-/// member, with any dependencies Cargo allows between them.
+/// workspace member, with any dependencies Cargo allows between them.
 fn workspaces() -> impl Strategy<Value = WorkspaceSpec> {
     vec(
         (
@@ -689,11 +690,11 @@ proptest! {
         }
     }
 
-    /// A package rule finds what a transitive dependency rule from every member to the same
-    /// packages does, but for the members it forbids. `cargo build` builds every member, so a
-    /// package rule forbidding normal paths forbids each member it matches, whatever depends on
-    /// it. Those members aren't targets of the package rule, so dependencies on them aren't
-    /// violations, and nothing is folded under them.
+    /// A package rule finds what a transitive dependency rule from every workspace member to the
+    /// same packages does, but for the members it forbids. `cargo build` builds every member, so a
+    /// package rule forbidding normal paths forbids each member it matches, whatever depends on it.
+    /// Those members aren't targets of the package rule, so dependencies on them aren't violations,
+    /// and nothing is folded under them.
     #[test]
     fn a_package_rule_finds_what_a_rule_from_every_member_does_but_for_members(case in cases()) {
         let graph = case.workspace.graph();

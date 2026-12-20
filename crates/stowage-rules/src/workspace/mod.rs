@@ -59,7 +59,7 @@ pub struct Workspace {
 /// [`Graph`] leaves out.
 #[derive(Debug)]
 pub(crate) struct Features {
-    /// guppy's graph, for resolving a member's features again when they're needed.
+    /// guppy's graph, for resolving a workspace member's features again when they're needed.
     guppy: PackageGraph,
     /// The guppy ID of each package, in the order of the [`Graph`]'s packages.
     guppy_ids: Vec<guppy::PackageId>,
@@ -67,17 +67,17 @@ pub(crate) struct Features {
     indexes: HashMap<guppy::PackageId, PackageIndex>,
 }
 
-/// The features turning on an optional dependency in a member's resolution: a chain of features,
-/// each turned on by the one before it, from the member to the optional dependency.
+/// The features turning on an optional dependency in a workspace member's resolution: a chain of
+/// features, each turned on by the one before it, from the member to the optional dependency.
 ///
 /// The chain starts at one of the member's own features, all of which are on, or at the member
 /// itself, where one of its dependency declarations turns on features of the dependency, including
 /// its default features.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FeatureChain {
-    /// Each package on the chain in order, starting with the member and ending with the package
-    /// depending on the optional dependency, with its named features on the chain, in order. A
-    /// package on the chain only because it depends on the next has none.
+    /// Each package on the chain in order, starting with the workspace member and ending with the
+    /// package depending on the optional dependency, with its named features on the chain, in
+    /// order. A package on the chain only because it depends on the next has none.
     ///
     /// Features turning on an optional dependency, such as `dep:serde`, are left out: each is
     /// followed by the dependency it turns on, as the next package or as the optional dependency.
@@ -87,12 +87,12 @@ pub(crate) struct FeatureChain {
 /// A feature of a package built for a platform.
 type FeatureNode<'g> = (FeatureId<'g>, Platform);
 
-/// The features in one member's resolution, to find the chains of features turning on its optional
-/// dependencies.
+/// The features in one workspace member's resolution, to find the chains of features turning on its
+/// optional dependencies.
 pub(crate) struct MemberFeatures<'g> {
     features: &'g Features,
     member: &'g guppy::PackageId,
-    /// The platform the member is built for.
+    /// The platform the workspace member is built for.
     platform: Platform,
     /// Each feature with the features which turn it on, as described on [`turned_on_by`].
     turned_on_by: HashMap<FeatureNode<'g>, Vec<FeatureNode<'g>>>,
@@ -248,9 +248,10 @@ impl Features {
 
 impl MemberFeatures<'_> {
     /// Finds the shortest chain of features turning on the dependency of `edge`, if it's
-    /// [optional](Features::is_optional). `edge` must be in the member's resolution. `None` if it
-    /// isn't optional, or no chain turns it on, which doesn't happen for an edge in the member's
-    /// resolution. Debug builds panic instead of returning `None` for an optional edge.
+    /// [optional](Features::is_optional). `edge` must be in the workspace member's resolution.
+    /// `None` if it isn't optional, or no chain turns it on, which doesn't happen for an edge in
+    /// the member's resolution. Debug builds panic instead of returning `None` for an optional
+    /// edge.
     pub(crate) fn chain(&self, edge: Edge) -> Option<FeatureChain> {
         let link = self.features.optional_link(edge)?;
         let start = (
@@ -261,7 +262,8 @@ impl MemberFeatures<'_> {
             edge.from.platform,
         );
 
-        // A breadth-first search back from the feature turning the dependency on, to the member.
+        // A breadth-first search back from the feature turning the dependency on, to the workspace
+        // member.
         let mut next: HashMap<FeatureNode<'_>, FeatureNode<'_>> = HashMap::new();
         let mut queue = VecDeque::from([start]);
         while let Some(node) = queue.pop_front() {
@@ -282,9 +284,9 @@ impl MemberFeatures<'_> {
         None
     }
 
-    /// Returns whether a chain can start at `node`: the member itself, or one of its own named
-    /// features. Not one of its `dep:` features, as a named feature turns each of those on, and
-    /// says more.
+    /// Returns whether a chain can start at `node`: the workspace member itself, or one of its own
+    /// named features. Not one of its `dep:` features, as a named feature turns each of those on,
+    /// and says more.
     fn is_member_root(&self, (feature, platform): FeatureNode<'_>) -> bool {
         feature.package_id() == self.member
             && platform == self.platform
@@ -353,7 +355,7 @@ impl From<BuildPlatform> for Platform {
     }
 }
 
-/// Returns the options for resolving a member as described on [`Workspace`].
+/// Returns the options for resolving a workspace member as described on [`Workspace`].
 fn cargo_options() -> CargoOptions<'static> {
     let mut options = CargoOptions::new();
     options
@@ -374,11 +376,11 @@ fn resolve_all(
     indexes: &HashMap<guppy::PackageId, PackageIndex>,
     options: &CargoOptions<'_>,
 ) -> Result<Vec<Resolution>, guppy::Error> {
-    // Each member's resolution is independent of the others, so they're shared out between
-    // threads, one for each available core.
+    // Each workspace member's resolution is independent of the others, so they're shared out
+    // between threads, one for each available core.
     let threads = thread::available_parallelism().map_or(1, NonZeroUsize::get);
-    // Members' dependency trees vary a lot in size, so rather than a fixed share each, every
-    // thread takes the next member as it finishes one.
+    // Workspace members' dependency trees vary a lot in size, so rather than a fixed share each,
+    // every thread takes the next member as it finishes one.
     let next = AtomicUsize::new(0);
     let worker = || {
         let mut resolved = Vec::new();
@@ -461,10 +463,10 @@ fn resolve(
     })
 }
 
-/// Maps each feature in a member's resolution with the features which turn it on, from the features
-/// on the target and on the host. Each list is sorted, so a search picks the same chain of equally
-/// short ones every time. A link from a package to its own base feature is left out, as it turns
-/// nothing on.
+/// Maps each feature in a workspace member's resolution with the features which turn it on, from
+/// the features on the target and on the host. Each list is sorted, so a search picks the same
+/// chain of equally short ones every time. A link from a package to its own base feature is left
+/// out, as it turns nothing on.
 ///
 /// A feature on the target turns on one on the host only through a build-dependency, or a
 /// dependency on a proc macro.
@@ -565,8 +567,8 @@ const DECLARED_KINDS: [DependencyKind; 3] = [
 /// platform to the dependency, with their kinds. A proc macro is always on the host, and only runs
 /// while the package depending on it is built.
 ///
-/// These are the edges a declaration can give. Which of them are in a member's resolution depends
-/// on what's built: for example, a dependency's dev-dependencies are never built.
+/// These are the edges a declaration can give. Which of them are in a workspace member's resolution
+/// depends on what's built: for example, a dependency's dev-dependencies are never built.
 fn declared_edges(
     declared: DependencyKind,
     proc_macro: bool,
@@ -611,7 +613,7 @@ fn member_platform(member: &PackageMetadata<'_>) -> Platform {
 }
 
 /// Returns the kind of a link followed by `CargoSet` from a package on the host platform, as it's
-/// declared. It is dev only when it comes from the source member, because a dependency's
+/// declared. It is dev only when it comes from the source, because a dependency's
 /// dev-dependencies are never built.
 fn declared_kind(link: &PackageLink<'_>) -> EdgeKind {
     if link.normal().is_present() {
@@ -624,7 +626,7 @@ fn declared_kind(link: &PackageLink<'_>) -> EdgeKind {
 }
 
 /// Returns the kind of a link followed by `CargoSet` from a package on the target platform. It is
-/// dev only when it comes from the source member, because a dependency's dev-dependencies are never
+/// dev only when it comes from the source, because a dependency's dev-dependencies are never
 /// built.
 fn normal_or_dev(link: &PackageLink<'_>) -> EdgeKind {
     if link.normal().is_present() {

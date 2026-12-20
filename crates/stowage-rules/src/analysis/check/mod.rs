@@ -53,7 +53,7 @@ pub(crate) struct Violation {
     pub(crate) caused_by: Option<PackageIndex>,
 }
 
-/// Checks every rule against `graph`, from each of its source members in turn.
+/// Checks every rule against `graph`, from each of its sources in turn.
 pub(crate) fn check(rules: &[Rule], graph: &Graph) -> Outcome {
     let mut violations = Vec::new();
     let mut unused_entries = Vec::new();
@@ -94,7 +94,7 @@ fn forbidden_members(rule: &Rule, graph: &Graph) -> Vec<PackageIndex> {
         .collect()
 }
 
-/// Checks the rule at `index`, `rule`, from each of its source members. Returns its violations,
+/// Checks the rule at `index`, `rule`, from each of its sources. Returns its violations,
 /// ordered by source, then target, and the indexes of its entries for a dependency which would
 /// otherwise be a violation. A violation's `caused_by` is set wherever the search folds it, even
 /// if its whole finding doesn't fold.

@@ -770,9 +770,9 @@ fn groups_of_members_must_match_a_member() {
     );
 }
 
-/// Each group referred to by a group of members, or by a rule's `from`, must hold a member, as
-/// each name pattern must. A group used in `from` isn't itself checked against the members:
-/// without `workspace = true`, it doesn't claim to hold any.
+/// Each group referred to by a group of workspace members, or by a rule's `from`, must hold a
+/// member, as each name pattern must. A group used in `from` isn't itself checked against the
+/// members: without `workspace = true`, it doesn't claim to hold any.
 #[test]
 fn each_group_referred_to_by_a_group_of_members_must_hold_a_member() {
     assert_eq!(
@@ -810,7 +810,7 @@ fn each_group_referred_to_by_a_group_of_members_must_hold_a_member() {
                 group: named("sources"),
                 name: s("serialisation")
             },
-            // Only the whole group is reported when it doesn't match any member.
+            // Only the whole group is reported when it doesn't match any workspace member.
             ConfigError::GroupMatchesNoMembers {
                 group: named("sql-members")
             },
@@ -1025,9 +1025,9 @@ fn every_except_pattern_in_a_group_of_members_must_leave_out_a_member() {
     );
 }
 
-/// Each part of an `except` table must leave out a member, like each `except` pattern: its name
-/// patterns, its references, or the table as a whole if it has neither. An `except` inside it is
-/// checked as a whole.
+/// Each part of an `except` table must leave out a workspace member, like each `except` pattern:
+/// its name patterns, its references, or the table as a whole if it has neither. An `except` inside
+/// it is checked as a whole.
 #[test]
 fn each_part_of_an_except_table_in_a_group_of_members_must_leave_out_a_member() {
     assert_eq!(
@@ -1370,7 +1370,7 @@ fn package_rules_may_choose_packages_as_from_and_to_do() {
 }
 
 /// Matching nothing is the passing state of a package rule, so its packages aren't checked
-/// against the members, as a rule's `from` is.
+/// against the workspace members, as a rule's `from` is.
 #[test]
 fn package_rules_may_match_nothing() {
     let toml = r#"
