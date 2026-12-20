@@ -18,7 +18,7 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
 - **Source** – where a package comes from: a registry, a git repository or a path
 
-  Stowage calls this a package's [origin](#stowage-terms), because a rule's source is a workspace member it checks.
+  Stowage calls this a package's [origin](#stowage-terms), because a rule's source is a workspace member checked by it.
 
 - **Workspace** – packages sharing one `Cargo.lock`, output directory and settings
 
@@ -50,7 +50,7 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
 - **Package rule** – a rule with `packages`
 
-  It forbids packages in the build: a workspace member it chooses, or a package it chooses which a member reaches by a path of one of the rule's path kinds. A member is forbidden only if the rule checks normal paths, since `cargo build` builds every member.
+  It forbids the packages chosen by it from being in the build: as a workspace member, or on a path of one of the rule's path kinds from a member. A member is forbidden only if the rule checks normal paths, since `cargo build` builds every member.
 
 - **Source** (of a rule) – a workspace member chosen by a rule's `from`
 
@@ -95,3 +95,7 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 - **Known violation** – an entry in `stowage-violations.toml`
 
   Its violation isn't reported. It's debt, to be fixed.
+
+- **Entry** – an exception or a known violation
+
+  The API's name for either, as in `UnusedEntry`.
