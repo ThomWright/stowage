@@ -65,12 +65,8 @@ fn violation_of(
     }
 }
 
-/// Renders the report of `violations`, in one finding, with the first of the shortest paths as its
-/// example.
-fn report(violations: Vec<DependencyViolation>) -> String {
-    let example = (0..violations.len())
-        .min_by_key(|&index| violations[index].route.path.len())
-        .expect("a finding has a violation");
+/// Renders the report of `violations`, in one finding, with the violation at `example` shown.
+fn report(violations: Vec<DependencyViolation>, example: usize) -> String {
     Report {
         findings: vec![Finding::Dependencies {
             violations: (0..violations.len()).collect(),
@@ -97,9 +93,9 @@ fn a_dependency_on_the_target_is_labelled_with_its_kind() {
             &[("b", "t", EdgeKind::Build), ("b", "x", EdgeKind::Normal)],
         ),
     ];
-    insta::assert_snapshot!(report(violations), @"
+    insta::assert_snapshot!(report(violations, 1), @"
     error[r]: 2 members depend on t
-      e.g. a → t (dev)
+      e.g. b → x → t
       brought in by:
       - a (directly, dev)
       - b (directly, build), and via x
@@ -127,9 +123,9 @@ fn a_way_in_found_by_several_violations_has_its_kind_closest_to_shipped_code() {
             &[("m", "x", EdgeKind::Normal)],
         ),
     ];
-    insta::assert_snapshot!(report(violations), @r"
+    insta::assert_snapshot!(report(violations, 1), @"
     error[r]: 2 members depend on t
-      e.g. m → x (dev) → t
+      e.g. s → m → x → t
       brought in by:
       - m via x
       reason: Because.
@@ -148,7 +144,7 @@ fn a_paths_kind_is_labelled_on_its_first_hop_of_that_kind() {
         &[("a", "x", EdgeKind::Build)],
     );
     violation.route.kind_hop = Some(0);
-    insta::assert_snapshot!(report(vec![violation]), @r"
+    insta::assert_snapshot!(report(vec![violation], 0), @r"
     error[r]: a depends on t
       a → x (build) → y → t
       reason: Because.
