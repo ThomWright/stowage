@@ -48,13 +48,13 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
   It forbids its sources from depending on its targets.
 
-- **Package rule** – a rule with `packages`
+- **Package rule** – a rule with `packages` in place of `from`, `to` and `transitive`
 
-  It forbids the chosen packages from being in the build. A package is in the build if it's a workspace member, or if a workspace member depends on it by a path of one of the rule's path kinds. A member is forbidden only if the rule checks normal paths, since `cargo build` builds every member.
+  It forbids the chosen packages from being in the build. A package is in the build if it's a workspace member, or if a workspace member depends on it by a path of one of the rule's path kinds. A workspace member is forbidden only if the rule checks normal paths, since `cargo build` builds every workspace member.
 
 - **Source** (of a rule) – a workspace member chosen by a rule's `from`
 
-  The rule checks this member's dependencies. Not Cargo's source: Stowage calls that a package's origin.
+  The rule checks this workspace member's dependencies. Not Cargo's source: Stowage calls that a package's origin.
 
 - **Target** (of a rule) – a package chosen by a rule's `to`
 
@@ -80,7 +80,7 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
 - **Violation** – a dependency of a source on a target, forbidden by a dependency rule, or a package forbidden by a package rule
 
-  The report shows one example path for each rule and target, and for each package forbidden by a package rule, unless it's a member. It's the shortest path of the kind closest to shipped code: normal, then build, then dev.
+  The report shows one example path for each finding, except a forbidden workspace member's. The example is the shortest path of the kind closest to shipped code: normal, then build, then dev.
 
 - **Finding** – the violations of one rule with the same target, or one package forbidden by a package rule
 

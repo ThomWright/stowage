@@ -1440,7 +1440,7 @@ fn package_rule_schema_errors_point_at_the_problem() {
       |         ^^^^^^^^^^
     a rule with `packages` can't have `from`, `to` or `transitive`: it forbids packages, not dependencies
     ");
-    // Entries name a source and a target, which a package rule doesn't have.
+    // Package rules can't have entries yet.
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
