@@ -50,7 +50,7 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
 - **Package rule** – a rule with `packages`
 
-  It forbids the packages chosen by it from being in the build: as a workspace member, or on a path of one of the rule's path kinds from a member. A member is forbidden only if the rule checks normal paths, since `cargo build` builds every member.
+  It forbids the chosen packages from being in the build. A package is in the build if it's a workspace member, or if a workspace member depends on it by a path of one of the rule's path kinds. A member is forbidden only if the rule checks normal paths, since `cargo build` builds every member.
 
 - **Source** (of a rule) – a workspace member chosen by a rule's `from`
 
