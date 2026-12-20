@@ -1,0 +1,27 @@
+# Agent notes
+
+Conventions for working in this repository. The [glossary](GLOSSARY.md) defines Stowage's terms.
+
+## Code
+
+- **Keep a type's impls in the module which defines it** – its own methods and its trait impls
+
+  A reader looking for what a type can do should find it in one place. When splitting a module, give the new module its own type or free functions, such as a `Text` struct holding a `&Report`, and keep the type's impls as thin delegates.
+
+- **Use `foo/mod.rs` for a module with submodules** – not `foo.rs` next to `foo/`
+
+  So a module's files sit together in the file tree.
+
+## Tests
+
+- **A test should rely only on its fixture's scenario** – see [the fixtures README](crates/stowage-rules/tests/fixtures/README.md)
+
+## Docs
+
+- **The README covers what a reader needs to start using Stowage**
+
+  What it does, how to write and adopt rules, what's checked, and speed on large workspaces. Leave out how reports are laid out, grouped or folded: a report explains itself.
+
+- **Say "workspace member", not "member" alone** – in docs and user-facing text
+
+  "Member" alone is easy to misread. Identifiers such as `workspace_member` or a local `members` are fine.
