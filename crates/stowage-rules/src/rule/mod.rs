@@ -43,8 +43,8 @@ pub(crate) enum Shape {
         to: Group,
         reach: Reach,
     },
-    /// No package in the group may be built: none may be a workspace member, or be depended on
-    /// by one.
+    /// No package in the group may be in a kind of build the rule checks: none may be a workspace
+    /// member, or a dependency of one.
     Packages(Group),
 }
 

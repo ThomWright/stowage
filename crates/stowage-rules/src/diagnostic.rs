@@ -273,8 +273,7 @@ pub enum ConfigError {
         to: String,
     },
 
-    /// A known violation is for a rule with `packages`, which has no sources or targets for the
-    /// entry to name.
+    /// A known violation names a package rule, and package rules can't have known violations yet.
     #[error(
         "rule `{rule}`: known violation `{from}` → `{to}`: rules with `packages` can't have known violations"
     )]

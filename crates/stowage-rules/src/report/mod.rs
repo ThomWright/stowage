@@ -142,8 +142,8 @@ pub struct DependencyViolation {
     caused_by: Option<PackageId>,
 }
 
-/// A package forbidden by a rule, which is in the build of the rule's [`kinds`](Self::kind): a
-/// workspace member, which `cargo build` builds, or a package reached from one.
+/// A package forbidden by a rule, in a kind of build the rule checks: a workspace member, which
+/// `cargo build` builds, or a package a member depends on.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackageViolation {
     rule: String,
@@ -502,8 +502,8 @@ impl PackageViolation {
         &self.groups
     }
 
-    /// The kind of build the package is in, closest to shipped code first: normal for a member,
-    /// and otherwise the kind of its [`example`](Self::example) path.
+    /// The kind of build the package is in that's closest to shipped code: normal for a member,
+    /// otherwise the kind of its [`example`](Self::example) path.
     pub fn kind(&self) -> PathKind {
         self.kind
     }
