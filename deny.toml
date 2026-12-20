@@ -10,3 +10,6 @@ multiple-versions = "warn"
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# guppy is pinned to a commit for guppy-rs/guppy#768 (see the root Cargo.toml). Remove this once
+# guppy is back on a release.
+allow-git = ["https://github.com/guppy-rs/guppy"]
