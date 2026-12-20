@@ -13,12 +13,12 @@ use crate::rule::Target;
 #[derive(Debug)]
 struct RuleScenario {
     scenario: Scenario,
-    excepted: Vec<PackageIndex>,
+    covered: Vec<PackageIndex>,
 }
 
 impl RuleScenario {
     fn target(&self, package: PackageIndex) -> Target {
-        if let Some(index) = self.excepted.iter().position(|&p| p == package) {
+        if let Some(index) = self.covered.iter().position(|&p| p == package) {
             Target::Covered(index)
         } else if self.scenario.targets.contains(&package) {
             Target::Forbidden
@@ -37,10 +37,10 @@ impl RuleScenario {
         )
     }
 
-    /// Works out the model's answer for the rule, with the entries in `excepted`.
-    fn model(&self, excepted: &[PackageIndex]) -> Model {
+    /// Works out the model's answer for the rule, with the entries in `covered`.
+    fn model(&self, covered: &[PackageIndex]) -> Model {
         let forbidden = |package: PackageIndex| {
-            self.scenario.targets.contains(&package) && !excepted.contains(&package)
+            self.scenario.targets.contains(&package) && !covered.contains(&package)
         };
         // A path violates the rule if it ends at a forbidden package, its kind is checked by the
         // rule, and it's a single edge if the rule is direct.
@@ -82,7 +82,7 @@ impl RuleScenario {
     /// through `U` along a violating path to `U`. Of several such `U`, it's the one which isn't
     /// folded itself.
     fn folded(&self) -> BTreeMap<PackageIndex, PackageIndex> {
-        let violations = self.model(&self.excepted).violations;
+        let violations = self.model(&self.covered).violations;
         // The other violations on every violating path to each target.
         let on_every_path: BTreeMap<PackageIndex, BTreeSet<PackageIndex>> = violations
             .iter()
@@ -116,9 +116,9 @@ impl RuleScenario {
     /// Finds the indexes of the entries used: those for a target which is a violation without
     /// the entry.
     fn used(&self) -> BTreeSet<usize> {
-        (0..self.excepted.len())
+        (0..self.covered.len())
             .filter(|&index| {
-                let mut others = self.excepted.clone();
+                let mut others = self.covered.clone();
                 let target = others.remove(index);
                 self.model(&others).violations.contains_key(&target)
             })
@@ -200,7 +200,7 @@ fn all_paths(edges: &BTreeSet<Edge>, source: Node) -> Vec<Vec<Edge>> {
 impl RuleScenario {
     /// Finds the targets which are violations, according to the model.
     fn violations(&self) -> BTreeSet<PackageIndex> {
-        self.model(&self.excepted).violations.into_keys().collect()
+        self.model(&self.covered).violations.into_keys().collect()
     }
 
     fn with_scenario(&self, change: impl FnOnce(&mut Scenario)) -> Self {
@@ -208,7 +208,7 @@ impl RuleScenario {
         change(&mut scenario);
         RuleScenario {
             scenario,
-            excepted: self.excepted.clone(),
+            covered: self.covered.clone(),
         }
     }
 }
@@ -221,7 +221,7 @@ fn rule_scenarios() -> impl Strategy<Value = RuleScenario> {
             let len = targets.len();
             (Just(scenario), subsequence(targets, 0..=len))
         })
-        .prop_map(|(scenario, excepted)| RuleScenario { scenario, excepted })
+        .prop_map(|(scenario, covered)| RuleScenario { scenario, covered })
 }
 
 proptest! {
@@ -229,7 +229,7 @@ proptest! {
     #[test]
     fn the_violations_match_the_model(rule in rule_scenarios()) {
         let found = rule.search();
-        let model = rule.model(&rule.excepted);
+        let model = rule.model(&rule.covered);
         prop_assert_eq!(
             found.violations.keys().collect::<Vec<_>>(),
             model.violations.keys().collect::<Vec<_>>()
@@ -241,7 +241,7 @@ proptest! {
     #[test]
     fn each_reported_path_is_a_best_violating_path(rule in rule_scenarios()) {
         let found = rule.search();
-        let model = rule.model(&rule.excepted);
+        let model = rule.model(&rule.covered);
         for (target, path) in &found.violations {
             let Some(paths) = model.violations.get(target) else { continue };
             prop_assert!(paths.contains(&path.edges), "{:?} doesn't violate the rule", path.edges);
@@ -255,7 +255,7 @@ proptest! {
     /// never lists a member which doesn't bring the target in, or leaves one out.
     #[test]
     fn the_ways_in_match_the_model(rule in rule_scenarios()) {
-        prop_assert_eq!(rule.search().ways_in, rule.model(&rule.excepted).ways_in);
+        prop_assert_eq!(rule.search().ways_in, rule.model(&rule.covered).ways_in);
     }
 
     /// The search folds exactly the violations folded by the model, under the same violation.
@@ -284,7 +284,7 @@ proptest! {
             .scenario
             .targets
             .iter()
-            .filter(|target| !rule.excepted.contains(target))
+            .filter(|target| !rule.covered.contains(target))
             .copied()
             .collect();
         // Rejecting these cases instead would reject too many for proptest.
@@ -292,9 +292,9 @@ proptest! {
             return Ok(());
         }
         let target = *pick.get(&unexcepted);
-        let mut excepted = rule.excepted.clone();
-        excepted.push(target);
-        let more = RuleScenario { scenario: rule.scenario.clone(), excepted };
+        let mut covered = rule.covered.clone();
+        covered.push(target);
+        let more = RuleScenario { scenario: rule.scenario.clone(), covered };
         let mut expected = rule.violations();
         expected.remove(&target);
         prop_assert_eq!(more.violations(), expected);

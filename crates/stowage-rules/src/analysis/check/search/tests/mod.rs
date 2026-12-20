@@ -575,15 +575,15 @@ mod folding {
     const V: usize = 4;
 
     /// Finds each violation folded under another, as (target, violation it's folded under), for a
-    /// transitive rule forbidding `forbidden` and with entries for `excepted`.
+    /// transitive rule forbidding `forbidden` and with entries for `covered`.
     fn folded_of_kinds(
         edges: &[Edge],
         forbidden: &[usize],
-        excepted: &[usize],
+        covered: &[usize],
         kinds: &[PathKind],
     ) -> Vec<(PackageIndex, PackageIndex)> {
         let target = |package: PackageIndex| {
-            if let Some(index) = excepted.iter().position(|&e| at(e) == package) {
+            if let Some(index) = covered.iter().position(|&e| at(e) == package) {
                 Target::Covered(index)
             } else if forbidden.iter().any(|&f| at(f) == package) {
                 Target::Forbidden
@@ -606,9 +606,9 @@ mod folding {
     fn folded(
         edges: &[Edge],
         forbidden: &[usize],
-        excepted: &[usize],
+        covered: &[usize],
     ) -> Vec<(PackageIndex, PackageIndex)> {
-        folded_of_kinds(edges, forbidden, excepted, &ALL_KINDS)
+        folded_of_kinds(edges, forbidden, covered, &ALL_KINDS)
     }
 
     #[test]
