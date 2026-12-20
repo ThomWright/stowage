@@ -1236,7 +1236,7 @@ fn package_names_with_several_versions_are_shown_with_their_version() {
       app → codec@1.0.0
       reason: Encoding belongs at the edges.
 
-    error[no-codec]: 2 members depend on codec@2.0.0
+    error[no-codec]: 2 workspace members depend on codec@2.0.0
       e.g. lib → codec@2.0.0
       brought in by:
       - app via codec-compat
@@ -1261,8 +1261,8 @@ const NO_SQL: &str = r#"
 fn a_finding_lists_the_members_whose_own_dependencies_bring_the_target_in() {
     // The other three members reach `sqlx-core` only through `orders-db` or `orders-domain`.
     // `orders-db` and `orders-domain` have equally short paths, so the first by name is shown.
-    insta::assert_snapshot!(report(NO_SQL, &ORDERS_BROKEN), @r#"
-    error[no-sql]: 5 members depend on sqlx-core
+    insta::assert_snapshot!(report(NO_SQL, &ORDERS_BROKEN), @"
+    error[no-sql]: 5 workspace members depend on sqlx-core
       e.g. orders-db → db-pool → sqlx-core
       brought in by:
       - orders-db via db-pool
@@ -1270,7 +1270,7 @@ fn a_finding_lists_the_members_whose_own_dependencies_bring_the_target_in() {
       reason: Storage belongs in one package.
 
     5 violations of 1 rule
-    "#);
+    ");
 }
 
 #[test]
@@ -1283,7 +1283,7 @@ fn a_direct_rule_shares_a_finding_between_members_depending_on_one_target() {
         reason = "Storage belongs in one package."
     "#;
     insta::assert_snapshot!(report(toml, &ORDERS_BROKEN), @"
-    error[no-db-pool]: 2 members depend on db-pool
+    error[no-db-pool]: 2 workspace members depend on db-pool
       e.g. orders-db → db-pool
       brought in by:
       - orders-db (directly)
@@ -1325,7 +1325,7 @@ fn a_finding_labels_build_dependencies() {
         reason = "Storage belongs in one package."
     "#;
     insta::assert_snapshot!(report(toml, &FEATURES), @"
-    error[no-sql]: 3 members depend on sqlx-core (sql)
+    error[no-sql]: 3 workspace members depend on sqlx-core (sql)
       e.g. shared → sqlx-core
       shared's optional dependency on sqlx-core is turned on by:
         shared[sqlx] → sqlx-core (shared is checked with all of its features on)
@@ -1351,7 +1351,7 @@ fn a_target_in_the_workspace_is_brought_in_by_members_depending_on_it() {
         reason = "Entrypoints aren't libraries."
     "#;
     insta::assert_snapshot!(report(toml, &ORDERS_BROKEN), @"
-    error[no-api]: 2 members depend on orders-api
+    error[no-api]: 2 workspace members depend on orders-api
       e.g. orders-tests → orders-api
       brought in by:
       - orders-tests (directly)
@@ -1474,7 +1474,7 @@ fn a_violation_reached_only_through_another_is_folded_under_it() {
         ]
     );
     insta::assert_snapshot!(report.to_string(), @"
-    error[r]: 2 members depend on orders-db
+    error[r]: 2 workspace members depend on orders-db
       e.g. orders-api → orders-db
       brought in by:
       - orders-api (directly)
@@ -1502,14 +1502,14 @@ fn a_violation_is_folded_only_if_it_is_for_every_member_of_the_finding() {
     let report = config.check(&ORDERS);
     assert!(report.violations().iter().all(|v| v.caused_by().is_none()));
     insta::assert_snapshot!(report.to_string(), @"
-    error[r]: 3 members depend on orders-db
+    error[r]: 3 workspace members depend on orders-db
       e.g. orders-api → orders-db
       brought in by:
       - orders-api (directly)
       - orders-worker (directly)
       reason: r
 
-    error[r]: 4 members depend on sqlx-core
+    error[r]: 4 workspace members depend on sqlx-core
       e.g. orders-db → db-pool → sqlx-core
       brought in by:
       - orders-db via db-pool
@@ -1536,7 +1536,7 @@ fn several_violations_can_be_folded_under_one() {
         reason = "r"
     "#;
     insta::assert_snapshot!(report(toml, &ORDERS), @"
-    error[r]: 2 members depend on orders-db (db)
+    error[r]: 2 workspace members depend on orders-db (db)
       e.g. orders-api → orders-db
       brought in by:
       - orders-api (directly)

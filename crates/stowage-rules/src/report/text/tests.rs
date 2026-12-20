@@ -94,7 +94,7 @@ fn a_dependency_on_the_target_is_labelled_with_its_kind() {
         ),
     ];
     insta::assert_snapshot!(report(violations, 1), @"
-    error[r]: 2 members depend on t
+    error[r]: 2 workspace members depend on t
       e.g. b → x → t
       brought in by:
       - a (directly, dev)
@@ -124,7 +124,7 @@ fn a_way_in_found_by_several_violations_has_its_kind_closest_to_shipped_code() {
         ),
     ];
     insta::assert_snapshot!(report(violations, 1), @"
-    error[r]: 2 members depend on t
+    error[r]: 2 workspace members depend on t
       e.g. s → m → x → t
       brought in by:
       - m via x

@@ -133,7 +133,11 @@ impl Text<'_> {
             let source = self.package_name(&violation.route.source);
             write!(f, "{source} depends on {target}")?;
         } else {
-            write!(f, "{} depend on {target}", count(finding.len(), "member"))?;
+            write!(
+                f,
+                "{} depend on {target}",
+                count(finding.len(), "workspace member")
+            )?;
         }
         fmt_groups(&example.target_groups, f)?;
         let ways_in = ways_in_by_member(finding.iter().flat_map(|violation| &violation.ways_in));

@@ -25,7 +25,7 @@ use crate::rule::{EntryLocation, PathKind, Rule, Shape};
 /// listed.
 ///
 /// ```text
-/// error[no-sql]: 5 members depend on sqlx-core
+/// error[no-sql]: 5 workspace members depend on sqlx-core
 ///   e.g. orders-db → db-pool → sqlx-core
 ///   brought in by:
 ///   - orders-db via db-pool
