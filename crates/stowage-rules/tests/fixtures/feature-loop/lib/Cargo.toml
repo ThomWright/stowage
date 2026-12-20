@@ -1,0 +1,14 @@
+[package]
+name = "lib"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+extra = ["dep:extra-impl"]
+
+[dependencies]
+extra-impl = { path = "../extra-impl", optional = true }
+
+[dev-dependencies]
+lib-testing = { path = "../lib-testing" }

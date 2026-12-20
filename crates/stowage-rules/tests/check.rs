@@ -20,6 +20,7 @@ static FEATURES: LazyLock<Workspace> = LazyLock::new(|| common::fixture("feature
 static GROUPS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("groups"));
 static VERSIONS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("versions"));
 static FEATURE_CHAINS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("feature-chains"));
+static FEATURE_LOOP: LazyLock<Workspace> = LazyLock::new(|| common::fixture("feature-loop"));
 static KINDS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("kinds"));
 static DEV_CYCLE: LazyLock<Workspace> = LazyLock::new(|| common::fixture("dev-cycle"));
 static SOURCES: LazyLock<Workspace> = LazyLock::new(|| common::fixture("sources"));
@@ -616,6 +617,27 @@ fn chains_of_features_follow_the_kind_of_the_path() {
       reason: Because.
 
     4 violations of 3 rules
+    ");
+}
+
+#[test]
+fn a_chain_of_features_in_a_loop_through_a_dev_dependency_is_shown() {
+    let toml = r#"
+        [[forbid]]
+        name = "r"
+        from = "app"
+        to = "extra-impl"
+        transitive = true
+        reason = "Because."
+    "#;
+    insta::assert_snapshot!(report(toml, &FEATURE_LOOP), @"
+    error[r]: app depends on extra-impl
+      app → lib → extra-impl
+      lib's optional dependency on extra-impl is turned on by:
+        app[extra] → lib[extra] → extra-impl (app is checked with all of its features on)
+      reason: Because.
+
+    1 violation of 1 rule
     ");
 }
 

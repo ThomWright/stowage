@@ -117,8 +117,7 @@ dependencies = [
 [[package]]
 name = "guppy"
 version = "0.19.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b313d0d6ffeb1b7583ad667b5f69790ad4f8372ce6e804ef14936aaa0774ece4"
+source = "git+https://github.com/guppy-rs/guppy?rev=778f20029ba1a9343e405b4c14b61aa9eb6e0e29#778f20029ba1a9343e405b4c14b61aa9eb6e0e29"
 dependencies = [
  "ahash",
  "camino",
@@ -129,7 +128,6 @@ dependencies = [
  "guppy-workspace-hack",
  "indexmap",
  "itertools",
- "nested",
  "once_cell",
  "pathdiff",
  "petgraph",
@@ -208,12 +206,6 @@ name = "memchr"
 version = "2.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
-
-[[package]]
-name = "nested"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ca2b420f638f07fe83056b55ea190bb815f609ec5a35e7017884a10f78839c9e"
 
 [[package]]
 name = "once_cell"
@@ -420,9 +412,8 @@ checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
 
 [[package]]
 name = "target-spec"
-version = "3.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2167f2917356e351ec72d5ac30a86303da9c5340313fb70ef1c1b654c03d9962"
+version = "3.7.0"
+source = "git+https://github.com/guppy-rs/guppy?rev=778f20029ba1a9343e405b4c14b61aa9eb6e0e29#778f20029ba1a9343e405b4c14b61aa9eb6e0e29"
 dependencies = [
  "cfg-expr",
  "guppy-workspace-hack",
