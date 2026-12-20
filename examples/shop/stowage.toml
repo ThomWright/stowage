@@ -25,3 +25,8 @@ from = "shop-domain"
 to = { group = "serialisation" }
 transitive = true
 reason = "A serialised form is a contract, owned by the package that stores or sends it."
+
+[[forbid]]
+name = "no-openssl"
+packages = ["openssl", "openssl-sys", "native-tls"]
+reason = "Use rustls, which builds without a system OpenSSL."

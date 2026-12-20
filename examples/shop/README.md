@@ -20,6 +20,8 @@ shop-tests ──┬──► shop-cli (dev)
 - `shop-cli` is the entrypoint. Its library runs the CLI on any input and output, so tests can run it without a subprocess.
 - `shop-tests` tests the workspace as a whole: the CLI, through its library, and the Stowage check. It's the only package allowed to depend on the entrypoint, and nothing depends on it. Every other package tests its own behaviour.
 
+The rules also keep OpenSSL out of the build, directly or through other packages, in favour of rustls.
+
 Run the check along with the workspace's other tests:
 
 ```sh
