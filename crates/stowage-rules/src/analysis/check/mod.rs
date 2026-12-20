@@ -5,7 +5,7 @@ pub(super) mod search;
 use std::collections::BTreeSet;
 
 use crate::graph::{Graph, PackageIndex};
-use crate::rule::{PathKind, Rule, Shape};
+use crate::rule::{PathKind, Rule, Shape, Target};
 use search::search_rule;
 pub(crate) use search::{Path, WaysIn};
 
@@ -60,8 +60,7 @@ pub(crate) fn check(rules: &[Rule], graph: &Graph) -> Outcome {
     let mut members = Vec::new();
     for (index, rule) in rules.iter().enumerate() {
         let rule_members = forbidden_members(rule, graph);
-        let (mut rule_violations, used) = check_rule(index, rule, graph);
-        rule_violations.retain(|violation| !rule_members.contains(&violation.target));
+        let (mut rule_violations, used) = check_rule(index, rule, &rule_members, graph);
         violations.append(&mut rule_violations);
         members.extend(rule_members.into_iter().map(|member| (index, member)));
         unused_entries.extend(
@@ -99,7 +98,16 @@ fn forbidden_members(rule: &Rule, graph: &Graph) -> Vec<PackageIndex> {
 /// ordered by source, then target, and the indexes of its entries for a dependency which would
 /// otherwise be a violation. A violation's `caused_by` is set wherever the search folds it, even
 /// if its whole finding doesn't fold.
-fn check_rule(index: usize, rule: &Rule, graph: &Graph) -> (Vec<Violation>, BTreeSet<usize>) {
+///
+/// The rule's forbidden members, `members`, ordered by index, aren't targets. `cargo build` builds
+/// each of them whatever depends on it, so a dependency on one isn't a violation, and removing it
+/// wouldn't remove what's below the member either.
+fn check_rule(
+    index: usize,
+    rule: &Rule,
+    members: &[PackageIndex],
+    graph: &Graph,
+) -> (Vec<Violation>, BTreeSet<usize>) {
     let mut resolutions: Vec<_> = graph
         .resolutions()
         .iter()
@@ -113,7 +121,14 @@ fn check_rule(index: usize, rule: &Rule, graph: &Graph) -> (Vec<Violation>, BTre
         let source = graph.package(resolution.source);
         let mut found = search_rule(
             resolution,
-            |package| rule.target(source, graph.package(package)),
+            |package| {
+                let target = rule.target(source, graph.package(package));
+                if target == Target::Forbidden && members.binary_search(&package).is_ok() {
+                    Target::Unselected
+                } else {
+                    target
+                }
+            },
             |package| graph.package(package).workspace_member,
             rule.reach(),
             &rule.kinds,

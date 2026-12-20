@@ -183,6 +183,17 @@ struct RuleSpec {
     allow: Vec<(&'static str, &'static str)>,
 }
 
+impl RuleSpec {
+    /// Returns the TOML of `to`, with its `except`, and with `conditions`, more TOML conditions
+    /// starting with a comma, added.
+    fn to_selector(&self, conditions: &str) -> String {
+        match self.except {
+            Some(except) => format!("{{ {}{conditions}, except = {except:?} }}", self.to),
+            None => format!("{{ {}{conditions} }}", self.to),
+        }
+    }
+}
+
 /// A change to a config, to compare checking it with checking the original.
 #[derive(Debug, Clone, Copy, Default)]
 struct Change {
@@ -235,22 +246,38 @@ impl ConfigSpec {
 }
 
 impl ConfigSpec {
-    /// Returns a config with only the rule at `index`, written with its `to` and `kinds`: as a
-    /// package rule forbidding `to`, or as a transitive dependency rule from every member to `to`.
-    fn package_rule_toml(&self, index: usize, as_package_rule: bool) -> String {
+    /// Returns a config with only the rule at `index`, as a package rule forbidding its `to`, with
+    /// its `kinds`.
+    fn package_rule_toml(&self, index: usize) -> String {
+        let rule = &self.rules[index];
+        self.single_rule_toml(index, &format!("packages = {}", rule.to_selector("")))
+    }
+
+    /// Returns a config with only the rule at `index`, as a transitive dependency rule from every
+    /// member to the packages its package rule forbids by a path, with its `kinds`. Those are its
+    /// `to`, but for the members a package rule forbidding normal paths forbids anyway. `None` if
+    /// there aren't any, since its `to` matches only members.
+    fn dependency_rule_toml(&self, index: usize) -> Option<String> {
+        let rule = &self.rules[index];
+        let to = match rule.to.as_str() {
+            _ if !rule.kinds.contains(&"normal") => rule.to_selector(""),
+            "workspace = true" => return None,
+            "workspace = false" => rule.to_selector(""),
+            _ => rule.to_selector(", workspace = false"),
+        };
+        Some(self.single_rule_toml(
+            index,
+            &format!("from = {{ workspace = true }}\nto = {to}\nreach = \"transitive\""),
+        ))
+    }
+
+    /// Returns a config with only the rule at `index`, choosing packages with `selection`, with
+    /// its `kinds`.
+    fn single_rule_toml(&self, index: usize, selection: &str) -> String {
         let rule = &self.rules[index];
         let list = |names: &[&str]| {
             let names: Vec<String> = names.iter().map(|name| format!("{name:?}")).collect();
             format!("[{}]", names.join(", "))
-        };
-        let to = match rule.except {
-            Some(except) => format!("{{ {}, except = {except:?} }}", rule.to),
-            None => format!("{{ {} }}", rule.to),
-        };
-        let selection = if as_package_rule {
-            format!("packages = {to}")
-        } else {
-            format!("from = {{ workspace = true }}\nto = {to}\nreach = \"transitive\"")
         };
         format!(
             "[groups]\ncore = {{ name = {} }}\nothers = {{ name = {} }}\n\n\
@@ -665,14 +692,13 @@ proptest! {
     /// A package rule finds what a transitive dependency rule from every member to the same
     /// packages does, but for the members it forbids. `cargo build` builds every member, so a
     /// package rule forbidding normal paths forbids each member it matches, whatever depends on
-    /// it. Dependencies on those members aren't violations of their own, and nothing is folded
-    /// under them.
+    /// it. Those members aren't targets of the package rule, so dependencies on them aren't
+    /// violations, and nothing is folded under them.
     #[test]
     fn a_package_rule_finds_what_a_rule_from_every_member_does_but_for_members(case in cases()) {
         let graph = case.workspace.graph();
         for index in 0..case.config.rules.len() {
-            let packages = case.parse(&case.config.package_rule_toml(index, true));
-            let dependencies = case.parse(&case.config.package_rule_toml(index, false));
+            let packages = case.parse(&case.config.package_rule_toml(index));
             let [rule] = packages.rules() else { unreachable!("the config has one rule") };
             let members: Vec<PackageIndex> = if rule.kinds.contains(&PathKind::Normal) {
                 (0..graph.packages().len())
@@ -692,16 +718,19 @@ proptest! {
                 .filter(|finding| finding.violations().is_empty())
                 .map(Finding::target)
                 .collect();
-            prop_assert_eq!(found_members, members.clone());
-            let expected: Vec<Found> = analyse_graph(dependencies.rules(), &graph)
-                .violations
-                .iter()
-                .filter(|violation| !members.contains(&violation.target))
-                .map(|violation| Found {
-                    caused_by: violation.caused_by.filter(|cause| !members.contains(cause)),
-                    ..Found::from(violation)
+            prop_assert_eq!(found_members, members);
+            let expected: Vec<Found> = case
+                .config
+                .dependency_rule_toml(index)
+                .map(|toml| {
+                    let dependencies = case.parse(&toml);
+                    analyse_graph(dependencies.rules(), &graph)
+                        .violations
+                        .iter()
+                        .map(Found::from)
+                        .collect()
                 })
-                .collect();
+                .unwrap_or_default();
             let found: Vec<Found> = analysis.violations.iter().map(Found::from).collect();
             prop_assert_eq!(found, expected);
         }

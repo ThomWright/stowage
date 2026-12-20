@@ -1783,6 +1783,35 @@ fn a_forbidden_package_reached_only_through_another_is_folded_under_it() {
     ");
 }
 
+/// `orders-db` is a forbidden member, but `sqlx-core` is still reached only through `db-pool`.
+#[test]
+fn a_forbidden_member_doesnt_stop_packages_below_it_being_folded() {
+    let config = Config::parse(
+        &package_rule(r#"["orders-db", "db-pool", "sqlx-core"]"#, ""),
+        &ORDERS,
+    )
+    .expect("valid");
+    let report = config.check(&ORDERS);
+    let caused_by: Vec<_> = report
+        .violations()
+        .iter()
+        .filter_map(|v| {
+            let Violation::Package(v) = v else {
+                return None;
+            };
+            Some((v.package().name(), v.caused_by().map(PackageId::name)))
+        })
+        .collect();
+    assert_eq!(
+        caused_by,
+        [
+            ("db-pool", None),
+            ("orders-db", None),
+            ("sqlx-core", Some("db-pool"))
+        ]
+    );
+}
+
 #[test]
 fn a_package_violation_fails_the_check() {
     assert!(!passed(&outside_layers(""), &ORDERS));

@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 05073abb49dd9106f00844c13eb1cb19386e62ca421e304e9b634de121b0ad00 # shrinks to case = Case { workspace: WorkspaceSpec { packages: [("a", "2.0.0", false, true, External("git+https://example.com/a?rev=1#1")), ("c", "2.0.0", false, true, Path("../c")), ("c", "2.0.0", true, false, Path("c")), ("d", "1.0.0", true, false, Path("d")), ("d", "1.0.0", false, true, External("git+https://example.com/d?rev=1#1"))], deps: {(0, 1, Build), (2, 0, Normal), (4, 1, Build), (4, 2, Build)}, dev_deps: {(3, 2)} }, config: ConfigSpec { core: ["d"], others: ["a", "c"], rules: [RuleSpec { from: "{ name = [\"d\"] }", to: "group = \"others\"", except: None, reach: "direct", kinds: ["normal", "build", "dev"], picks: [], allow: [] }] } }
+cc 74bc0cb252216d8303eb07d7af05ceaa0f85ed333de7eb91422651b5262d015f # shrinks to case = Case { workspace: WorkspaceSpec { packages: [("a", "1.0.0", true, false, Path("a")), ("a", "1.0.0", false, false, External("registry+https://github.com/rust-lang/crates.io-index"))], deps: {}, dev_deps: {} }, config: ConfigSpec { core: ["a"], others: ["c"], rules: [RuleSpec { from: "{ name = [\"a\"] }", to: "workspace = false", except: None, reach: "direct", kinds: ["normal"], picks: [], allow: [] }] } }
