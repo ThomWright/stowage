@@ -59,12 +59,29 @@ impl Place {
 /// folding and several sources, and failures shrink to something readable.
 const MAX_PACKAGES: usize = 6;
 
+/// A generated package.
+#[derive(Debug, Clone)]
+struct PackageSpec {
+    name: &'static str,
+    version: &'static str,
+    workspace_member: bool,
+    /// Has at least one bin target.
+    has_bin: bool,
+    origin: Origin,
+}
+
+impl PackageSpec {
+    /// What Cargo identifies the package by.
+    fn id(&self) -> (&'static str, &'static str, &Origin) {
+        (self.name, self.version, &self.origin)
+    }
+}
+
 /// A generated workspace.
 #[derive(Debug, Clone)]
 struct WorkspaceSpec {
-    /// Each package's (name, version, whether it's a workspace member, whether it has a bin
-    /// target, origin), sorted by name, version, then origin. No two share all three.
-    packages: Vec<(&'static str, &'static str, bool, bool, Origin)>,
+    /// Sorted by name, version, then origin. No two share all three.
+    packages: Vec<PackageSpec>,
     /// Normal and build dependencies, as (package, dependency, kind). They follow a random order of
     /// the packages, so there are no cycles.
     deps: BTreeSet<(usize, usize, EdgeKind)>,
@@ -77,17 +94,15 @@ impl WorkspaceSpec {
     fn packages(&self) -> Vec<Package> {
         self.packages
             .iter()
-            .map(
-                |(name, version, workspace_member, has_bin, origin)| Package {
-                    id: PackageId {
-                        name: (*name).to_owned(),
-                        version: (*version).to_owned(),
-                        origin: origin.clone(),
-                    },
-                    workspace_member: *workspace_member,
-                    has_bin: *has_bin,
+            .map(|package| Package {
+                id: PackageId {
+                    name: package.name.to_owned(),
+                    version: package.version.to_owned(),
+                    origin: package.origin.clone(),
                 },
-            )
+                workspace_member: package.workspace_member,
+                has_bin: package.has_bin,
+            })
             .collect()
     }
 
@@ -95,8 +110,8 @@ impl WorkspaceSpec {
     fn member_names(&self) -> Vec<&'static str> {
         self.packages
             .iter()
-            .filter(|package| package.2)
-            .map(|package| package.0)
+            .filter(|package| package.workspace_member)
+            .map(|package| package.name)
             .collect()
     }
 
@@ -151,7 +166,7 @@ impl WorkspaceSpec {
     fn graph(&self) -> Graph {
         let resolutions = (0..self.packages.len())
             .rev()
-            .filter(|&index| self.packages[index].2)
+            .filter(|&index| self.packages[index].workspace_member)
             .map(|index| self.resolution(index))
             .collect();
         Graph::new(self.packages(), resolutions)
@@ -325,27 +340,30 @@ fn workspaces() -> impl Strategy<Value = WorkspaceSpec> {
         ),
         2..=MAX_PACKAGES,
     )
-    .prop_map(|mut packages| {
-        packages.sort_unstable_by_key(|&(name, version, ..)| (name, version));
+    .prop_map(|mut generated| {
+        generated.sort_unstable_by_key(|&(name, version, ..)| (name, version));
+        // A workspace has at least one workspace member, so make the first package one if none is.
+        let any_member = generated.iter().any(|&(_, _, member, ..)| member);
         // Cargo allows only one workspace member with each name.
         let mut members = BTreeSet::new();
-        for package in &mut packages {
-            if package.2 && !members.insert(package.0) {
-                package.2 = false;
-            }
-        }
-        if members.is_empty() {
-            packages[0].2 = true;
-        }
-        let mut packages: Vec<_> = packages
+        let mut packages: Vec<_> = generated
             .into_iter()
-            .map(|(name, version, member, bin, place)| {
-                (name, version, member, bin, place.origin(name, member))
+            .enumerate()
+            .map(|(index, (name, version, member, has_bin, place))| {
+                let workspace_member =
+                    (member || (index == 0 && !any_member)) && members.insert(name);
+                PackageSpec {
+                    name,
+                    version,
+                    workspace_member,
+                    has_bin,
+                    origin: place.origin(name, workspace_member),
+                }
             })
             .collect();
         // Cargo identifies a package by its name, version and origin, so no two share all three.
-        packages.sort_by(|a, b| (a.0, a.1, &a.4).cmp(&(b.0, b.1, &b.4)));
-        packages.dedup_by(|a, b| (a.0, a.1, &a.4) == (b.0, b.1, &b.4));
+        packages.sort_by(|a, b| a.id().cmp(&b.id()));
+        packages.dedup_by(|a, b| a.id() == b.id());
         packages
     })
     .prop_flat_map(|packages| {
@@ -371,7 +389,7 @@ fn workspaces() -> impl Strategy<Value = WorkspaceSpec> {
             .collect(),
         dev_deps: dev_deps
             .into_iter()
-            .filter(|&(from, to)| packages[from].2 && from != to)
+            .filter(|&(from, to)| packages[from].workspace_member && from != to)
             .collect(),
         packages,
     })
@@ -444,7 +462,7 @@ fn cases() -> impl Strategy<Value = Case> {
                 let names = |selected: &dyn Fn(&Package) -> bool| -> Vec<&'static str> {
                     let names: BTreeSet<_> = (0..packages.len())
                         .filter(|&index| selected(&packages[index]))
-                        .map(|index| workspace.packages[index].0)
+                        .map(|index| workspace.packages[index].name)
                         .collect();
                     names.into_iter().collect()
                 };
