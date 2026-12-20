@@ -28,7 +28,7 @@ reason = "Test harnesses bring in mocks and fixtures, which must never end up in
 name = "domain-is-independent-of-infrastructure"
 from = "orders-domain"
 to = { group = ["graphql", "sql", "grpc", "http", "amqp"] }
-reach = "transitive"
+transitive = true
 reason = "Keeping transport and storage out of the domain means its logic can be tested without infrastructure."
 
 [[forbid]]

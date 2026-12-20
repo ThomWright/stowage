@@ -174,7 +174,7 @@ struct RuleSpec {
     to: String,
     /// The name of the package left out of `to`, if any.
     except: Option<&'static str>,
-    reach: &'static str,
+    transitive: bool,
     kinds: Vec<&'static str>,
     /// Picks of the `allow` entries' sources and targets, among the rule's.
     picks: Vec<(Index, Index)>,
@@ -232,10 +232,10 @@ impl ConfigSpec {
                 .collect();
             write!(
                 toml,
-                "\n[[forbid]]\nname = \"r{index}\"\nfrom = {}\nto = {to}\nreach = {:?}\n\
+                "\n[[forbid]]\nname = \"r{index}\"\nfrom = {}\nto = {to}\ntransitive = {}\n\
                  kinds = {}\nreason = \"r\"\nallow = [{}]\n",
                 rule.from,
-                rule.reach,
+                rule.transitive,
                 list(&rule.kinds),
                 allow.join(", "),
             )
@@ -267,7 +267,7 @@ impl ConfigSpec {
         };
         Some(self.single_rule_toml(
             index,
-            &format!("from = {{ workspace = true }}\nto = {to}\nreach = \"transitive\""),
+            &format!("from = {{ workspace = true }}\nto = {to}\ntransitive = true"),
         ))
     }
 
@@ -403,15 +403,15 @@ fn configs(members: Vec<&'static str>) -> impl Strategy<Value = ConfigSpec> {
         from,
         to,
         proptest::option::of(select(NAMES.to_vec())),
-        select(vec!["direct", "transitive"]),
+        any::<bool>(),
         subsequence(vec!["normal", "build", "dev"], 1..=3),
         vec(any::<(Index, Index)>(), 0..=2),
     )
-        .prop_map(|(from, to, except, reach, kinds, picks)| RuleSpec {
+        .prop_map(|(from, to, except, transitive, kinds, picks)| RuleSpec {
             from,
             to,
             except,
-            reach,
+            transitive,
             kinds,
             picks,
             allow: Vec::new(),

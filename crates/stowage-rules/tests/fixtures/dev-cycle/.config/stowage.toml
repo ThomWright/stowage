@@ -5,5 +5,5 @@
 name = "nothing-depends-on-lib"
 from = { workspace = true }
 to = "lib"
-reach = "transitive"
+transitive = true
 reason = "lib is being split up, so nothing new should depend on it."

@@ -264,7 +264,7 @@ fn schema_errors_point_at_the_problem() {
       |
     7 |         level = "warn"
       |         ^^^^^
-    unknown field `level`, expected one of `name`, `packages`, `from`, `to`, `reach`, `kinds`, `reason`, `allow`
+    unknown field `level`, expected one of `name`, `packages`, `from`, `to`, `transitive`, `kinds`, `reason`, `allow`
     "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
@@ -283,14 +283,14 @@ fn schema_errors_point_at_the_problem() {
         name = "r"
         from = "domain"
         to = "serde"
-        reach = "indirect"
+        transitive = "yes"
         reason = "r"
     "#), @r#"
-    TOML parse error at line 6, column 17
+    TOML parse error at line 6, column 22
       |
-    6 |         reach = "indirect"
-      |                 ^^^^^^^^^^
-    unknown variant `indirect`, expected `direct` or `transitive`
+    6 |         transitive = "yes"
+      |                      ^^^^^
+    invalid type: string "yes", expected a boolean
     "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
@@ -1425,20 +1425,20 @@ fn package_rule_schema_errors_point_at_the_problem() {
       |
     2 |         [[forbid]]
       |         ^^^^^^^^^^
-    a rule with `packages` can't have `from`, `to` or `reach`: it forbids packages, not dependencies
+    a rule with `packages` can't have `from`, `to` or `transitive`: it forbids packages, not dependencies
     ");
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
         packages = "serde"
-        reach = "transitive"
+        transitive = true
         reason = "r"
     "#), @"
     TOML parse error at line 2, column 9
       |
     2 |         [[forbid]]
       |         ^^^^^^^^^^
-    a rule with `packages` can't have `from`, `to` or `reach`: it forbids packages, not dependencies
+    a rule with `packages` can't have `from`, `to` or `transitive`: it forbids packages, not dependencies
     ");
     // Entries name a source and a target, which a package rule doesn't have.
     insta::assert_snapshot!(schema_error(r#"
@@ -1488,7 +1488,7 @@ fn package_rule_schema_errors_point_at_the_problem() {
       |
     6 |         packagez = "tokio"
       |         ^^^^^^^^
-    unknown field `packagez`, expected one of `name`, `packages`, `from`, `to`, `reach`, `kinds`, `reason`, `allow`
+    unknown field `packagez`, expected one of `name`, `packages`, `from`, `to`, `transitive`, `kinds`, `reason`, `allow`
     "#);
 }
 

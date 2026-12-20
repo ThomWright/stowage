@@ -61,11 +61,9 @@ pub(crate) enum Target {
 }
 
 /// How far a rule looks from each source package.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Reach {
     /// Only the source package's own dependencies.
-    #[default]
     Direct,
     /// The source package's dependencies, and theirs, through any number of packages.
     Transitive,

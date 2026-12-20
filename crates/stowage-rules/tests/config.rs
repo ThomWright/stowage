@@ -53,7 +53,7 @@ fn valid_config_has_no_warnings() {
         name = "domain-avoids-infrastructure"
         from = "domain"
         to = { group = "infrastructure" }
-        reach = "transitive"
+        transitive = true
         kinds = ["normal", "build"]
         reason = "The domain is tested without infrastructure."
 

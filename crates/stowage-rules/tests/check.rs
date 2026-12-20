@@ -426,7 +426,7 @@ fn a_transitive_rule_searches_through_packages_left_out_of_its_targets() {
         name = "r"
         from = "api"
         to = { name = "*", except = "storage" }
-        reach = "transitive"
+        transitive = true
         reason = "r"
     "#;
     assert_eq!(
@@ -529,7 +529,7 @@ fn a_transitive_rule_only_checks_paths_from_its_sources() {
         name = "r"
         from = "orders-domain"
         to = "sqlx-core"
-        reach = "transitive"
+        transitive = true
         reason = "r"
     "#;
     assert_eq!(violations(toml, &ORDERS), []);
@@ -546,7 +546,7 @@ fn a_transitive_path_through_a_build_dependency_is_a_build_path() {
             name = "r"
             from = "domain"
             to = "sqlx-core"
-            reach = "transitive"
+            transitive = true
             kinds = {kinds}
             reason = "r"
             "#
@@ -569,7 +569,7 @@ fn chains_of_features_follow_the_kind_of_the_path() {
         name = "normal"
         from = "app"
         to = ["two-ways-impl", "common-extra"]
-        reach = "transitive"
+        transitive = true
         kinds = ["normal"]
         reason = "Because."
 
@@ -577,7 +577,7 @@ fn chains_of_features_follow_the_kind_of_the_path() {
         name = "build"
         from = "app"
         to = "two-ways-impl"
-        reach = "transitive"
+        transitive = true
         kinds = ["build"]
         reason = "Because."
 
@@ -585,7 +585,7 @@ fn chains_of_features_follow_the_kind_of_the_path() {
         name = "dev"
         from = "app"
         to = "mock-impl"
-        reach = "transitive"
+        transitive = true
         reason = "Because."
     "#;
     insta::assert_snapshot!(report(toml, &FEATURE_CHAINS), @"
@@ -627,7 +627,7 @@ fn a_dependency_required_by_any_declaration_isnt_optional() {
         name = "r"
         from = "app"
         to = "mixed-impl"
-        reach = "transitive"
+        transitive = true
         reason = "Because."
     "#;
     insta::assert_snapshot!(report(toml, &FEATURE_CHAINS), @"
@@ -671,7 +671,7 @@ fn a_proc_macro_dev_dependency_is_reached_by_a_dev_edge() {
             name = "r"
             from = "app"
             to = ["devpm", "pmdep"]
-            reach = "transitive"
+            transitive = true
             kinds = {kinds}
             reason = "r"
             "#
@@ -700,7 +700,7 @@ fn a_proc_macro_members_dependencies_have_their_declared_kinds() {
         name = "r"
         from = "macros"
         to = ["bdep", "devdep", "helper", "pmdep"]
-        reach = "transitive"
+        transitive = true
         reason = "r"
     "#;
     assert_eq!(
@@ -721,7 +721,7 @@ fn a_proc_macro_members_optional_hops_show_the_features_turning_them_on() {
         name = "r"
         from = "macros"
         to = "tls-impl"
-        reach = "transitive"
+        transitive = true
         reason = "Because."
     "#;
     insta::assert_snapshot!(report(toml, &KINDS), @"
@@ -769,7 +769,7 @@ const CODEC: &str = r#"
     name = "no-codec"
     from = { workspace = true }
     to = "codec"
-    reach = "transitive"
+    transitive = true
     reason = "Encoding belongs at the edges."
 "#;
 
@@ -804,7 +804,7 @@ fn domain_rules_allowing(entries: &str) -> String {
         name = "domain-is-independent-of-infrastructure"
         from = "orders-domain"
         to = ["sqlx-core", "serde"]
-        reach = "transitive"
+        transitive = true
         reason = "The domain is tested without infrastructure."
         allow = {entries}
         "#
@@ -887,7 +887,7 @@ const POOL_AND_SQLX: &str = r#"
     name = "domain-is-independent-of-infrastructure"
     from = "orders-domain"
     to = ["db-pool", "sqlx-core"]
-    reach = "transitive"
+    transitive = true
     reason = "The domain is tested without infrastructure."
 "#;
 
@@ -950,7 +950,7 @@ const NOTHING_DEPENDS_ON_LIB: &str = r#"
     name = "nothing-depends-on-lib"
     from = { workspace = true }
     to = "lib"
-    reach = "transitive"
+    transitive = true
     reason = "r"
 "#;
 
@@ -1063,7 +1063,7 @@ fn an_allow_entry_covers_every_version_of_its_target() {
         name = "no-codec"
         from = { workspace = true }
         to = "codec"
-        reach = "transitive"
+        transitive = true
         reason = "Encoding belongs at the edges."
         allow = [{ from = "app", to = "codec", reason = "r" }]
     "#;
@@ -1143,7 +1143,7 @@ fn build_paths_are_labelled() {
         name = "domain-avoids-sql"
         from = "domain"
         to = { group = "sql" }
-        reach = "transitive"
+        transitive = true
         reason = "The domain is tested without a database."
     "#;
     insta::assert_snapshot!(report(toml, &FEATURES), @"
@@ -1185,7 +1185,7 @@ fn optional_hops_show_the_features_turning_them_on() {
         name = "r"
         from = "app"
         to = ["simd-impl", "tls-impl", "common-extra", "json-fast", "zstd-asm"]
-        reach = "transitive"
+        transitive = true
         reason = "Because."
     "#;
     insta::assert_snapshot!(report(toml, &FEATURE_CHAINS), @"
@@ -1253,7 +1253,7 @@ const NO_SQL: &str = r#"
     name = "no-sql"
     from = { workspace = true }
     to = "sqlx-core"
-    reach = "transitive"
+    transitive = true
     reason = "Storage belongs in one package."
 "#;
 
@@ -1321,7 +1321,7 @@ fn a_finding_labels_build_dependencies() {
         name = "no-sql"
         from = { workspace = true }
         to = { group = "sql" }
-        reach = "transitive"
+        transitive = true
         reason = "Storage belongs in one package."
     "#;
     insta::assert_snapshot!(report(toml, &FEATURES), @"
@@ -1347,7 +1347,7 @@ fn a_target_in_the_workspace_is_brought_in_by_members_depending_on_it() {
         name = "no-api"
         from = { workspace = true }
         to = "orders-api"
-        reach = "transitive"
+        transitive = true
         reason = "Entrypoints aren't libraries."
     "#;
     insta::assert_snapshot!(report(toml, &ORDERS_BROKEN), @"
@@ -1449,7 +1449,7 @@ fn a_violation_reached_only_through_another_is_folded_under_it() {
         name = "r"
         from = ["orders-api", "orders-worker"]
         to = ["orders-db", "sqlx-core"]
-        reach = "transitive"
+        transitive = true
         reason = "r"
     "#;
     let config = Config::parse(toml, &ORDERS).expect("config is valid");
@@ -1495,7 +1495,7 @@ fn a_violation_is_folded_only_if_it_is_for_every_member_of_the_finding() {
         name = "r"
         from = { workspace = true }
         to = ["orders-db", "sqlx-core"]
-        reach = "transitive"
+        transitive = true
         reason = "r"
     "#;
     let config = Config::parse(toml, &ORDERS).expect("config is valid");
@@ -1532,7 +1532,7 @@ fn several_violations_can_be_folded_under_one() {
         name = "r"
         from = ["orders-api", "orders-worker"]
         to = { group = ["db", "sql", "serialisation"] }
-        reach = "transitive"
+        transitive = true
         reason = "r"
     "#;
     insta::assert_snapshot!(report(toml, &ORDERS), @"

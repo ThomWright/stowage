@@ -23,5 +23,5 @@ reason = "Test harnesses bring in test-only dependencies, which must never end u
 name = "domain-does-not-serialise"
 from = "shop-domain"
 to = { group = "serialisation" }
-reach = "transitive"
+transitive = true
 reason = "A serialised form is a contract, owned by the package that stores or sends it."

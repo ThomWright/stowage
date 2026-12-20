@@ -48,7 +48,7 @@ struct RuleFields {
     from: Option<GroupDef>,
     #[serde(default, deserialize_with = "optional_selector")]
     to: Option<GroupDef>,
-    reach: Option<Reach>,
+    transitive: Option<bool>,
     #[serde(default = "all_kinds")]
     kinds: BTreeSet<PathKind>,
     reason: String,
@@ -64,15 +64,15 @@ impl TryFrom<RuleFields> for RuleDef {
             packages,
             from,
             to,
-            reach,
+            transitive,
             kinds,
             reason,
             allow,
         } = fields;
         let shape = if let Some(packages) = packages {
-            if from.is_some() || to.is_some() || reach.is_some() {
+            if from.is_some() || to.is_some() || transitive.is_some() {
                 return Err(
-                    "a rule with `packages` can't have `from`, `to` or `reach`: it forbids \
+                    "a rule with `packages` can't have `from`, `to` or `transitive`: it forbids \
                      packages, not dependencies",
                 );
             }
@@ -85,7 +85,11 @@ impl TryFrom<RuleFields> for RuleDef {
                 (Some(from), Some(to)) => ShapeDef::Dependencies {
                     from,
                     to,
-                    reach: reach.unwrap_or_default(),
+                    reach: if transitive.unwrap_or(false) {
+                        Reach::Transitive
+                    } else {
+                        Reach::Direct
+                    },
                 },
                 (Some(_), None) => return Err("missing field `to`"),
                 (None, Some(_)) => return Err("missing field `from`"),

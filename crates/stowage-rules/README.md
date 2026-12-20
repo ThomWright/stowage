@@ -30,7 +30,7 @@ reason = "Every other package builds on the domain."
 name = "domain-is-independent-of-sql"
 from = "orders-domain"
 to = ["sqlx-core", "tokio-postgres"]
-reach = "transitive"
+transitive = true
 reason = "Keeping storage out of the domain means its logic can be tested without a database."
 ```
 
@@ -72,7 +72,7 @@ A dependency rule forbids packages in `from` from depending on packages in `to`:
 | `name` | A unique name for reports: letters, digits, `-` and `_`. | Required |
 | `from` | The rule's sources: the members to check, [chosen](#choosing-packages) from the workspace members. | Required |
 | `to` | The rule's targets: the forbidden packages, [chosen](#choosing-packages) from every package. | Required |
-| `reach` | `"direct"` for each source's own dependencies, or `"transitive"` for dependencies of dependencies too. | `"direct"` |
+| `transitive` | `false` for each source's own dependencies, or `true` for dependencies of dependencies too. | `false` |
 | `kinds` | The [path kinds](#path-kinds) to check: `"normal"`, `"build"` and `"dev"`. | All three |
 | `reason` | Why, shown in the report. | Required |
 | `allow` | [Exceptions](#exceptions): permitted dependencies, each with a reason. | None |
@@ -81,7 +81,7 @@ The report groups violations by rule and forbidden package. Each group shows an 
 
 ### Package rules
 
-A package rule forbids packages anywhere in the build. It has `packages` in place of `from`, `to` and `reach`:
+A package rule forbids packages anywhere in the build. It has `packages` in place of `from`, `to` and `transitive`:
 
 | Key | Meaning | Default |
 | --- | --- | --- |
@@ -190,7 +190,7 @@ infrastructure = { group = ["sql", "messaging"] }
 name = "domain-is-independent-of-infrastructure"
 from = "orders-domain"
 to = { group = "infrastructure" }
-reach = "transitive"
+transitive = true
 reason = "The domain's logic is tested without infrastructure."
 ```
 
@@ -249,7 +249,7 @@ A package rule can't have known violations yet. To adopt a ban on a package the 
 name = "no-async-runtime"
 from = { workspace = true }
 to = ["tokio", "async-std"]
-reach = "transitive"
+transitive = true
 kinds = ["normal", "build"]
 reason = "Checking a dependency graph needs no async runtime."
 ```
@@ -271,7 +271,7 @@ For example, this rule keeps test-only packages to dev-dependencies:
 name = "test-only-packages-stay-in-tests"
 from = { workspace = true }
 to = ["insta", "proptest"]
-reach = "transitive"
+transitive = true
 kinds = ["normal", "build"]
 reason = "Test-only packages don't belong in what users build."
 ```

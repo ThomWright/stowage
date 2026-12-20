@@ -76,9 +76,7 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
   A path starting with a dev dependency is dev. Any other path with a build dependency is build. The rest are normal.
 
-- **Reach** – how far a rule looks, direct or transitive
-
-  Direct checks a source's own dependencies. Transitive checks their dependencies too.
+- **Transitive** – whether a rule checks dependencies of dependencies too, or only a source's own
 
 - **Violation** – a dependency of a source on a target, forbidden by a dependency rule, or a package forbidden by a package rule
 

@@ -108,7 +108,7 @@ fn reach_and_kinds_can_be_set() {
         name = "r"
         from = "a"
         to = "b"
-        reach = "transitive"
+        transitive = true
         kinds = ["dev", "normal", "dev"]
         reason = "r"
         "#,
