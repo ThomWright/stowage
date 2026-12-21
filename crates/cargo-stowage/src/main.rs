@@ -1,20 +1,22 @@
-//! `cargo stowage check`: checks a Cargo workspace's dependency rules from the command line.
+//! `cargo stowage`: checks a Cargo workspace's dependency rules from the command line.
 //!
-//! Everything is written to standard error, as Clippy does, so standard output is free for
+//! Reports and errors are written to standard error, as Clippy's are. Standard output is only for
 //! machine-readable output.
 
+use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use anyhow::Context as _;
 use clap::{Args, Parser, Subcommand};
 use stowage_rules::{Config, Workspace};
 
 /// A rule is broken, or an exception or known violation doesn't match any violation.
 const FAILED: u8 = 1;
 
-/// The workspace or its config couldn't be loaded, so the rules weren't checked. Clap exits with
-/// the same code for invalid arguments.
-const NOT_CHECKED: u8 = 2;
+/// The command couldn't do its work, such as because the workspace or its config couldn't be loaded.
+/// Clap exits with the same code for invalid arguments.
+const ERROR: u8 = 2;
 
 /// The arguments as Cargo passes them: `cargo stowage` runs `cargo-stowage stowage`.
 #[derive(Debug, Parser)]
@@ -28,6 +30,14 @@ enum Cargo {
 enum Stowage {
     /// Check a workspace's dependency rules.
     Check(Inputs),
+    /// Print an entry for each violation which isn't known yet
+    ///
+    /// Add the entries to the stowage-violations.toml next to the config, to adopt a rule which is
+    /// already broken:
+    ///
+    ///     cargo stowage known-violations >> stowage-violations.toml
+    #[command(verbatim_doc_comment)]
+    KnownViolations(Inputs),
 }
 
 /// What to check.
@@ -61,12 +71,16 @@ impl Inputs {
 
 #[expect(clippy::print_stderr, reason = "the command reports to standard error")]
 fn main() -> ExitCode {
-    let Cargo::Stowage(Stowage::Check(inputs)) = Cargo::parse();
-    check(&inputs).unwrap_or_else(|error| {
+    let Cargo::Stowage(command) = Cargo::parse();
+    let result = match &command {
+        Stowage::Check(inputs) => check(inputs),
+        Stowage::KnownViolations(inputs) => known_violations(inputs),
+    };
+    result.unwrap_or_else(|error| {
         // The alternate form includes the error's causes, such as Cargo's own error, which ends with
         // a newline.
         eprintln!("error: {}", format!("{error:#}").trim_end());
-        ExitCode::from(NOT_CHECKED)
+        ExitCode::from(ERROR)
     })
 }
 
@@ -85,5 +99,18 @@ fn check(inputs: &Inputs) -> anyhow::Result<ExitCode> {
     let rules = config.rule_count();
     let noun = if rules == 1 { "rule" } else { "rules" };
     eprintln!("{rules} {noun} passed");
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Writes an entry for each violation which isn't known yet to standard output. Succeeds whether or
+/// not there are any, since it lists violations rather than checking for them.
+fn known_violations(inputs: &Inputs) -> anyhow::Result<ExitCode> {
+    let (workspace, config) = inputs.load()?;
+    let entries = config.check(&workspace).to_known_violations();
+    if !entries.is_empty() {
+        // The blank line separates the entries from those of a file they're appended to, even one
+        // which doesn't end with a newline.
+        write!(io::stdout(), "\n{entries}").context("couldn't write the entries")?;
+    }
     Ok(ExitCode::SUCCESS)
 }

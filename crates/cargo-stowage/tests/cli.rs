@@ -1,6 +1,6 @@
-//! Running `cargo stowage check` on `stowage-rules`' fixture workspaces. How rules are checked and
-//! reported is tested in `stowage-rules`, so these cover only what the command adds: its arguments,
-//! exit codes and output streams.
+//! Running `cargo stowage` on `stowage-rules`' fixture workspaces. How rules are checked and reported
+//! is tested in `stowage-rules`, so these cover only what the command adds: its arguments, exit
+//! codes and output streams.
 
 #![expect(
     clippy::expect_used,
@@ -10,9 +10,10 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// How a run of `cargo stowage check` ended.
+/// How a run of `cargo stowage` ended.
 struct Outcome {
     code: Option<i32>,
+    stdout: String,
     stderr: String,
 }
 
@@ -23,25 +24,31 @@ fn fixture_dir(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// Runs `cargo stowage check` in `dir` with `args`, passing `stowage` first, as Cargo does when it
-/// runs a subcommand.
+/// Runs `cargo stowage` in `dir` with `args`, passing `stowage` first, as Cargo does when it runs a
+/// subcommand.
+fn stowage(dir: &Path, args: &[&str]) -> Outcome {
+    let output = Command::new(env!("CARGO_BIN_EXE_cargo-stowage"))
+        .arg("stowage")
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .expect("cargo-stowage runs");
+    Outcome {
+        code: output.status.code(),
+        stdout: String::from_utf8(output.stdout).expect("standard output is UTF-8"),
+        stderr: String::from_utf8(output.stderr).expect("standard error is UTF-8"),
+    }
+}
+
+/// Runs `cargo stowage check` in `dir` with `args`.
 ///
 /// # Panics
 ///
 /// If anything is written to standard output, which is kept free for machine-readable output.
 fn check(dir: &Path, args: &[&str]) -> Outcome {
-    let output = Command::new(env!("CARGO_BIN_EXE_cargo-stowage"))
-        .args(["stowage", "check"])
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .expect("cargo-stowage runs");
-    let stdout = String::from_utf8(output.stdout).expect("standard output is UTF-8");
-    assert_eq!(stdout, "", "nothing is written to standard output");
-    Outcome {
-        code: output.status.code(),
-        stderr: String::from_utf8(output.stderr).expect("standard error is UTF-8"),
-    }
+    let outcome = stowage(dir, &[&["check"], args].concat());
+    assert_eq!(outcome.stdout, "", "nothing is written to standard output");
+    outcome
 }
 
 #[test]
@@ -113,4 +120,29 @@ fn a_workspace_which_cant_be_loaded_is_a_load_failure_with_cargos_error() {
         outcome.stderr
     );
     assert_eq!(outcome.code, Some(2));
+}
+
+/// The entries start with a blank line, which separates them from the entries of a file they're
+/// appended to.
+#[test]
+fn known_violations_are_written_to_standard_output() {
+    let outcome = stowage(&fixture_dir("orders-broken"), &["known-violations"]);
+
+    let first = "\n[[violation]]\nrule = \"";
+    assert!(outcome.stdout.starts_with(first), "{}", outcome.stdout);
+    assert_eq!(outcome.stdout.matches("[[violation]]").count(), 5);
+    assert_eq!(outcome.stderr, "");
+    assert_eq!(outcome.code, Some(0));
+}
+
+#[test]
+fn nothing_is_written_when_every_violation_is_known() {
+    let outcome = stowage(
+        &fixture_dir("config-elsewhere"),
+        &["known-violations", "--config", "rules/layers.toml"],
+    );
+
+    assert_eq!(outcome.stdout, "");
+    assert_eq!(outcome.stderr, "");
+    assert_eq!(outcome.code, Some(0));
 }

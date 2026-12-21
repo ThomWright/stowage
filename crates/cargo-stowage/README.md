@@ -23,10 +23,18 @@ cargo stowage check
 - `--manifest-path <PATH>` checks the workspace containing this `Cargo.toml` instead.
 - `--config <PATH>` uses this config, rather than the workspace's own `stowage.toml`. Known violations are read from `stowage-violations.toml` next to it.
 
-Everything is written to standard error. The exit code says how the check went:
+The report is written to standard error. The exit code says how the check went:
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Every rule passed, though there may be warnings. |
 | 1 | A rule is broken, or an exception or known violation doesn't match any violation. |
 | 2 | The rules weren't checked: the arguments are wrong, or the workspace or its config couldn't be loaded. |
+
+To [adopt a rule](https://github.com/ThomWright/stowage/blob/main/crates/stowage-rules/docs/guide.md#adopting-a-rule) which is already broken, add its violations to the known ones:
+
+```sh
+cargo stowage known-violations >> stowage-violations.toml
+```
+
+It prints an entry for each violation which isn't known yet, so the file's existing entries keep their reasons and comments. It takes the same options as `check`.
