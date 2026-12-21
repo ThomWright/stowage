@@ -11,6 +11,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+anstream.workspace = true
+anstyle.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 stowage-rules.workspace = true

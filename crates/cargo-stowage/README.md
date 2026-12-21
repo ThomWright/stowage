@@ -22,6 +22,7 @@ cargo stowage check
 
 - `--manifest-path <PATH>` checks the workspace containing this `Cargo.toml` instead.
 - `--config <PATH>` uses this config, rather than the workspace's own `stowage.toml`. Known violations are read from `stowage-violations.toml` next to it.
+- `--color <WHEN>` says when to use colour: `always`, `never`, or `auto`, the default, which uses it if standard error is a terminal supporting it. `auto` also follows environment variables such as `NO_COLOR`.
 
 The report and progress messages are written to standard error. The exit code says how the check went:
 

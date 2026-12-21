@@ -31,6 +31,8 @@ fn stowage(dir: &Path, args: &[&str]) -> Outcome {
         .arg("stowage")
         .args(args)
         .current_dir(dir)
+        // Colours would be forced on for tests which don't expect them.
+        .env_remove("CLICOLOR_FORCE")
         .output()
         .expect("cargo-stowage runs");
     Outcome {
@@ -160,4 +162,51 @@ fn nothing_is_written_when_every_violation_is_known() {
 
     assert_eq!(outcome.stdout, "");
     assert_eq!(outcome.code, Some(0));
+}
+
+#[test]
+fn colours_are_left_out_when_standard_error_is_not_a_terminal() {
+    for (fixture, args) in [
+        ("unused-entry", &[][..]),
+        ("no-config", &["--color", "auto"]),
+    ] {
+        let outcome = check(&fixture_dir(fixture), args);
+
+        assert!(outcome.stderr.contains("error"), "{}", outcome.stderr);
+        assert!(!outcome.stderr.contains('\x1b'), "{:?}", outcome.stderr);
+    }
+}
+
+#[test]
+fn the_result_is_coloured_when_colour_is_always_on() {
+    let red = "\x1b[1m\x1b[31m";
+    let green = "\x1b[32m";
+    for (fixture, expected) in [
+        ("orders", format!("{green}5 rules passed")),
+        (
+            "unused-entry",
+            format!("{red}error[nothing-depends-on-lib]"),
+        ),
+        ("no-config", format!("{red}error")),
+    ] {
+        let outcome = check(&fixture_dir(fixture), &["--color", "always"]);
+
+        assert!(outcome.stderr.contains(&expected), "{:?}", outcome.stderr);
+    }
+}
+
+/// The entries are for a file, so they never have colours.
+#[test]
+fn known_violations_are_never_coloured() {
+    let outcome = stowage(
+        &fixture_dir("orders-broken"),
+        &["known-violations", "--color", "always"],
+    );
+
+    assert!(
+        outcome.stdout.contains("[[violation]]"),
+        "{}",
+        outcome.stdout
+    );
+    assert!(!outcome.stdout.contains('\x1b'), "{:?}", outcome.stdout);
 }

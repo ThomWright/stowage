@@ -7,8 +7,9 @@ use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use anstyle::{AnsiColor, Style};
 use anyhow::Context as _;
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, ColorChoice, Parser, Subcommand};
 use stowage_rules::{Config, Report, Workspace};
 
 /// A rule is broken, or an exception or known violation doesn't match any violation.
@@ -18,16 +19,31 @@ const FAILED: u8 = 1;
 /// Clap exits with the same code for invalid arguments.
 const ERROR: u8 = 2;
 
+/// The style of the `error` before an error, the same as in a report.
+const ERROR_STYLE: Style = AnsiColor::Red.on_default().bold();
+
+const PASSED_STYLE: Style = AnsiColor::Green.on_default();
+
 /// The arguments as Cargo passes them: `cargo stowage` runs `cargo-stowage stowage`.
 #[derive(Debug, Parser)]
 #[command(name = "cargo", bin_name = "cargo")]
 enum Cargo {
-    #[command(subcommand, version, about = "Dependency rules for Cargo workspaces")]
+    #[command(version, about = "Dependency rules for Cargo workspaces")]
     Stowage(Stowage),
 }
 
+#[derive(Debug, Args)]
+struct Stowage {
+    #[command(subcommand)]
+    command: Command,
+
+    /// When to colour reports and errors
+    #[arg(long, value_name = "WHEN", global = true, default_value_t = ColorChoice::Auto)]
+    color: ColorChoice,
+}
+
 #[derive(Debug, Subcommand)]
-enum Stowage {
+enum Command {
     /// Check a workspace's dependency rules.
     Check(Inputs),
     /// Print an entry for each violation which isn't known yet
@@ -57,9 +73,8 @@ struct Inputs {
 impl Inputs {
     /// Loads the workspace and its config, and checks its rules. Says so on standard error before
     /// each step, since either can take seconds on a large workspace.
-    #[expect(clippy::print_stderr, reason = "the command reports to standard error")]
     fn check(&self) -> anyhow::Result<(Config, Report)> {
-        eprintln!("Loading the workspace...");
+        anstream::eprintln!("Loading the workspace...");
         let workspace = match &self.manifest_path {
             Some(path) => Workspace::load_from(path)?,
             None => Workspace::load_current_dir()?,
@@ -68,7 +83,7 @@ impl Inputs {
             Some(path) => Config::load_from(path, &workspace)?,
             None => Config::load(&workspace)?,
         };
-        eprintln!(
+        anstream::eprintln!(
             "Checking {} against {}...",
             quantity(config.rule_count(), "rule"),
             quantity(workspace.member_count(), "workspace member"),
@@ -78,35 +93,46 @@ impl Inputs {
     }
 }
 
-#[expect(clippy::print_stderr, reason = "the command reports to standard error")]
 fn main() -> ExitCode {
-    let Cargo::Stowage(command) = Cargo::parse();
+    let Cargo::Stowage(Stowage { command, color }) = Cargo::parse();
+    // Applies to everything printed through anstream, which removes colours when they're off.
+    match color {
+        ColorChoice::Auto => anstream::ColorChoice::Auto,
+        ColorChoice::Always => anstream::ColorChoice::Always,
+        ColorChoice::Never => anstream::ColorChoice::Never,
+    }
+    .write_global();
     let result = match &command {
-        Stowage::Check(inputs) => check(inputs),
-        Stowage::KnownViolations(inputs) => known_violations(inputs),
+        Command::Check(inputs) => check(inputs),
+        Command::KnownViolations(inputs) => known_violations(inputs),
     };
     result.unwrap_or_else(|error| {
         // The alternate form includes the error's causes, such as Cargo's own error, which ends with
         // a newline.
-        eprintln!("error: {}", format!("{error:#}").trim_end());
+        anstream::eprintln!(
+            "{ERROR_STYLE}error{ERROR_STYLE:#}: {}",
+            format!("{error:#}").trim_end()
+        );
         ExitCode::from(ERROR)
     })
 }
 
 /// Checks a workspace's rules, and writes the report to standard error.
-#[expect(clippy::print_stderr, reason = "the command reports to standard error")]
 fn check(inputs: &Inputs) -> anyhow::Result<ExitCode> {
     let (config, report) = inputs.check()?;
     // Separates the result from the progress messages.
-    eprintln!();
+    anstream::eprintln!();
     if !report.passed() {
-        eprintln!("{report}");
+        anstream::eprintln!("{}", report.coloured());
         return Ok(ExitCode::from(FAILED));
     }
     if !report.warnings().is_empty() {
-        eprintln!("{report}\n");
+        anstream::eprintln!("{}\n", report.coloured());
     }
-    eprintln!("{} passed", quantity(config.rule_count(), "rule"));
+    anstream::eprintln!(
+        "{PASSED_STYLE}{} passed{PASSED_STYLE:#}",
+        quantity(config.rule_count(), "rule")
+    );
     Ok(ExitCode::SUCCESS)
 }
 
