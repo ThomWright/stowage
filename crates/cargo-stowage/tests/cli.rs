@@ -181,7 +181,7 @@ fn a_baseline_is_written_next_to_the_config_and_makes_the_check_pass() {
     let file = dir.join(".config").join("stowage-violations.toml");
     assert_eq!(outcome.stdout, "");
     assert!(
-        outcome.stderr.contains("\n\nAdded 1 violation to ")
+        outcome.stderr.contains("\n\nAdded 1 known violation to ")
             && outcome.stderr.ends_with("stowage-violations.toml\n"),
         "{}",
         outcome.stderr
@@ -271,8 +271,8 @@ fn the_result_is_coloured_when_colour_is_always_on() {
 
 /// Otherwise it would look as if the check should pass.
 #[test]
-fn a_baseline_says_when_a_forbidden_package_is_left_out() {
-    let dir = workspace_with_a_violation("package-baseline");
+fn a_baseline_says_when_a_forbidden_workspace_member_is_left_out() {
+    let dir = workspace_with_a_violation("member-baseline");
     let config = "[[forbid]]\nname = \"no-lib\"\npackages = \"lib\"\nreason = \"r\"\n";
     fs::write(dir.join(".config").join("stowage.toml"), config).expect("the config is written");
 
@@ -280,7 +280,7 @@ fn a_baseline_says_when_a_forbidden_package_is_left_out() {
 
     assert!(
         outcome.stderr.ends_with(
-            "\n\n1 forbidden package can't be added, so the check will still fail\n\
+            "\n\n1 forbidden workspace member can't be added, so the check will still fail\n\
              No violations to add\n"
         ),
         "{}",

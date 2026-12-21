@@ -166,15 +166,18 @@ fn baseline(inputs: &Inputs, print: bool) -> anyhow::Result<ExitCode> {
     let entries = report.to_known_violations();
     // Separates the result from the progress messages.
     anstream::eprintln!();
-    let packages = report
+    // Nothing brings a workspace member in, so there's no entry for one.
+    let members = report
         .violations()
         .iter()
-        .filter(|violation| matches!(violation, Violation::Package(_)))
+        .filter(|violation| {
+            matches!(violation, Violation::Package(violation) if violation.example().is_none())
+        })
         .count();
-    if packages > 0 {
+    if members > 0 {
         anstream::eprintln!(
             "{} can't be added, so the check will still fail",
-            quantity(packages, "forbidden package")
+            quantity(members, "forbidden workspace member")
         );
     }
     if entries.is_empty() {
@@ -190,7 +193,7 @@ fn baseline(inputs: &Inputs, print: bool) -> anyhow::Result<ExitCode> {
     append(&path, &text).with_context(|| format!("couldn't write to {}", path.display()))?;
     anstream::eprintln!(
         "Added {} to {}",
-        quantity(entries.len(), "violation"),
+        quantity(entries.len(), "known violation"),
         relative(&path).display()
     );
     Ok(ExitCode::SUCCESS)
