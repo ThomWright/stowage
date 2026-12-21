@@ -35,6 +35,17 @@ transitive = true
 reason = "Keeping storage out of the domain means its logic can be tested without a database."
 ```
 
+A rule checks dev-dependencies too, unless `kinds` leaves them out. For example, this rule lets the domain's tests use `serde_json`, but not the domain itself:
+
+```toml
+[[forbid]]
+name = "domain-does-not-write-json"
+from = "orders-domain"
+to = "serde_json"
+kinds = ["normal", "build"]
+reason = "The JSON form of an order is a contract owned by another package."
+```
+
 ### Package rules
 
 A package rule forbids packages anywhere in the build. It has `packages` in place of `from`, `to` and `transitive`:
