@@ -62,6 +62,14 @@ pub(in crate::analysis) fn search_rule(
     reach: Reach,
     kinds: &BTreeSet<PathKind>,
 ) -> RuleSearch {
+    // Most rules pass, and looking for a target is much faster than following every path.
+    let has_target = resolution
+        .edges
+        .iter()
+        .any(|edge| target(edge.to.package) != Target::Unselected);
+    if !has_target {
+        return RuleSearch::default();
+    }
     let forbidden = |package| target(package) == Target::Forbidden;
     let steps = steps(resolution, reach);
     // Covered targets are reported too, to find the entries which are used.
