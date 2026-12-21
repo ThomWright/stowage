@@ -6,15 +6,43 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use anstyle::{AnsiColor, Style};
+
 use super::{DependencyViolation, Finding, OptionalHop, Report, Route, Violation, WayIn};
 use crate::config::KNOWN_VIOLATIONS_FILE;
 use crate::graph::{EdgeKind, Origin, PackageId};
 use crate::rule::{EntryLocation, PathKind};
 
-/// Writes `report` as text, as described on [`Report`].
-pub(super) fn write(report: &Report, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+/// The styles of a report's parts. The default styles are all plain.
+///
+/// Only basic colours and bold are used, since terminal themes make those readable on their own
+/// background.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Styles {
+    /// The `error[rule]` of a finding or an unused entry.
+    error: Style,
+    /// The `warning` of a config warning.
+    warning: Style,
+    /// The rest of the first line of a finding or an unused entry.
+    headline: Style,
+    /// The forbidden package at the end of a finding's path.
+    target: Style,
+}
+
+impl Styles {
+    pub(super) const COLOURED: Self = Self {
+        error: AnsiColor::Red.on_default().bold(),
+        warning: AnsiColor::Yellow.on_default().bold(),
+        headline: Style::new().bold(),
+        target: AnsiColor::Red.on_default(),
+    };
+}
+
+/// Writes `report` as text in `styles`, as described on [`Report`].
+pub(super) fn write(report: &Report, styles: Styles, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     Text {
         report,
+        styles,
         caused: caused(report),
     }
     .write(f)
@@ -23,17 +51,27 @@ pub(super) fn write(report: &Report, f: &mut fmt::Formatter<'_>) -> fmt::Result 
 /// A report being written as text, with the targets of the violations caused by each violation.
 struct Text<'a> {
     report: &'a Report,
+    styles: Styles,
     caused: Caused<'a>,
 }
 
 impl Text<'_> {
     /// Writes the report: its warnings, findings, unused entries and counts.
     fn write(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Styles {
+            error,
+            warning: warning_style,
+            headline,
+            ..
+        } = self.styles;
         // Blocks are separated by a blank line, with no newline after the last.
         let mut separator = "";
         if !self.report.warnings.is_empty() {
             for warning in &self.report.warnings {
-                write!(f, "{separator}warning: {warning}")?;
+                write!(
+                    f,
+                    "{separator}{warning_style}warning{warning_style:#}: {warning}"
+                )?;
                 separator = "\n";
             }
             separator = "\n\n";
@@ -59,7 +97,7 @@ impl Text<'_> {
             };
             write!(
                 f,
-                "{separator}error[{}]: unused {kind} for {} → {}\n  \
+                "{separator}{error}error[{}]{error:#}{headline}: unused {kind} for {} → {}{headline:#}\n  \
                  {entry} doesn't match any violation; remove it",
                 unused.rule, unused.source, unused.target,
             )?;
@@ -128,7 +166,10 @@ impl Text<'_> {
             .collect();
         let finding = finding.as_slice();
         let target = self.package_name(&example.target);
-        write!(f, "error[{}]: ", example.rule)?;
+        let Styles {
+            error, headline, ..
+        } = self.styles;
+        write!(f, "{error}error[{}]{error:#}{headline}: ", example.rule)?;
         if let [violation] = finding {
             let source = self.package_name(&violation.route.source);
             write!(f, "{source} depends on {target}")?;
@@ -140,6 +181,7 @@ impl Text<'_> {
             )?;
         }
         fmt_groups(&example.target_groups, f)?;
+        write!(f, "{headline:#}")?;
         let ways_in = ways_in_by_member(finding.iter().flat_map(|violation| &violation.ways_in));
         let several_ways = ways_in.values().map(BTreeMap::len).sum::<usize>() > 1;
         let show_ways = finding.len() > 1 || several_ways;
@@ -161,12 +203,16 @@ impl Text<'_> {
             unreachable!("a package finding holds a package violation");
         };
         let package = self.package_name(&violation.package);
+        let Styles {
+            error, headline, ..
+        } = self.styles;
         write!(
             f,
-            "error[{}]: {package} is a forbidden package",
+            "{error}error[{}]{error:#}{headline}: {package} is a forbidden package",
             violation.rule
         )?;
         fmt_groups(&violation.groups, f)?;
+        write!(f, "{headline:#}")?;
         match &violation.example {
             None => write!(
                 f,
@@ -193,7 +239,12 @@ impl Text<'_> {
     fn fmt_route(&self, route: &Route, kind: PathKind, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.package_name(&route.source))?;
         for (index, package) in route.path.iter().enumerate() {
-            write!(f, " → {}", self.package_name(package))?;
+            let style = if index + 1 == route.path.len() {
+                self.styles.target
+            } else {
+                Style::new()
+            };
+            write!(f, " → {style}{}{style:#}", self.package_name(package))?;
             if route.kind_hop == Some(index) {
                 f.write_str(kind_label(kind))?;
             }

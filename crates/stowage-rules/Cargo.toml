@@ -11,6 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+anstyle.workspace = true
 guppy.workspace = true
 semver.workspace = true
 serde.workspace = true
@@ -19,5 +20,6 @@ toml.workspace = true
 wildmatch.workspace = true
 
 [dev-dependencies]
+anstream.workspace = true
 insta.workspace = true
 proptest.workspace = true

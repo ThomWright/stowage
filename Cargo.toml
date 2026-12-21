@@ -42,6 +42,8 @@ let_underscore_must_use = "warn"
 unused_result_ok = "warn"
 
 [workspace.dependencies]
+anstream = "1.0.1"
+anstyle = "1.0.15"
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 # Pinned because Stowage uses `FeatureSet::links`, which is hidden from guppy's docs and may

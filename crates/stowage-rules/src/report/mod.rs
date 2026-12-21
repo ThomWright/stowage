@@ -9,6 +9,7 @@ use crate::analysis::{self, Analysis};
 use crate::diagnostic::ConfigWarning;
 use crate::graph::{EdgeKind, Graph, Package, PackageId, PackageIndex};
 use crate::rule::{EntryLocation, PathKind, Rule, Shape};
+use text::Styles;
 
 /// The result of checking a config against a workspace.
 ///
@@ -300,6 +301,14 @@ impl Report {
         &self.warnings
     }
 
+    /// Returns the report's [`Display`](std::fmt::Display) form with ANSI colours. The colours only
+    /// make it easier to skim: the text is the same.
+    ///
+    /// They're always included, whether or not the output supports them.
+    pub fn coloured(&self) -> impl fmt::Display {
+        fmt::from_fn(|f| text::write(self, Styles::COLOURED, f))
+    }
+
     /// Returns the report's dependency violations as the text of a `stowage-violations.toml`, with
     /// an entry for each, separated by blank lines. Empty if there are none.
     ///
@@ -338,7 +347,7 @@ impl Report {
 
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        text::write(self, f)
+        text::write(self, Styles::default(), f)
     }
 }
 

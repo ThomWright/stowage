@@ -10,6 +10,7 @@ mod common;
 
 use std::sync::LazyLock;
 
+use anstream::adapter::strip_str;
 use stowage_rules::{
     Config, ConfigError, DependencyViolation, PackageId, PathKind, Report, Violation, Workspace,
 };
@@ -63,11 +64,29 @@ fn violations(toml: &str, workspace: &Workspace) -> Vec<Found> {
         .collect()
 }
 
+/// Returns the text of the report of checking `toml` against `workspace`.
+///
+/// # Panics
+///
+/// If the coloured report's text is different, or a colour isn't turned off by the end of its line.
 fn report(toml: &str, workspace: &Workspace) -> String {
-    Config::parse(toml, workspace)
-        .expect("config is valid")
-        .check(workspace)
-        .to_string()
+    let config = Config::parse(toml, workspace).expect("config is valid");
+    let report = config.check(workspace);
+    let plain = report.to_string();
+    let coloured = report.coloured().to_string();
+    assert_eq!(
+        strip_str(&coloured).to_string(),
+        plain,
+        "colours don't change the text"
+    );
+    for line in coloured.lines() {
+        let after_last_reset = line.rsplit("\x1b[0m").next().unwrap_or(line);
+        assert!(
+            !after_last_reset.contains('\x1b'),
+            "a colour is left on: {line:?}"
+        );
+    }
+    plain
 }
 
 /// Each violation's (source, path), with each package on the path as `name@version`.
@@ -1903,5 +1922,59 @@ fn a_package_violations_example_shows_the_features_turning_on_its_optional_hops(
       reason: r
 
     1 violation of 1 rule
+    ");
+}
+
+#[test]
+fn the_coloured_report_highlights_headlines_and_targets() {
+    let toml = r#"
+        [groups]
+        unused = { name = "orders-api" }
+
+        [[forbid]]
+        name = "tests-stay-out"
+        from = "orders-worker"
+        to = "orders-tests"
+        reason = "Mocks don't ship."
+
+        [[forbid]]
+        name = "no-sqlx"
+        packages = "sqlx-core"
+        reason = "Storage is elsewhere."
+
+        [[forbid]]
+        name = "api-has-no-mocks"
+        from = "orders-api"
+        to = "orders-tests"
+        reason = "Mocks don't ship."
+        allow = [{ from = "orders-api", to = "orders-tests", reason = "Old." }]
+    "#;
+    let config = Config::parse(toml, &ORDERS_BROKEN).expect("config is valid");
+    let coloured = config.check(&ORDERS_BROKEN).coloured().to_string();
+
+    let readable = coloured
+        .replace("\x1b[1m\x1b[31m", "<bold red>")
+        .replace("\x1b[1m\x1b[33m", "<bold yellow>")
+        .replace("\x1b[1m", "<bold>")
+        .replace("\x1b[31m", "<red>")
+        .replace("\x1b[0m", "</>");
+    insta::assert_snapshot!(readable, @"
+    <bold yellow>warning</>: group `unused` isn't used by any rule
+
+    <bold red>error[tests-stay-out]</><bold>: orders-worker depends on orders-tests</>
+      orders-worker → <red>orders-tests</> (dev)
+      reason: Mocks don't ship.
+
+    <bold red>error[no-sqlx]</><bold>: sqlx-core is a forbidden package</>
+      e.g. orders-db → db-pool → <red>sqlx-core</>
+      brought in by:
+      - orders-db via db-pool
+      - orders-domain via db-pool
+      reason: Storage is elsewhere.
+
+    <bold red>error[api-has-no-mocks]</><bold>: unused allow entry for orders-api → orders-tests</>
+      the `allow` entry doesn't match any violation; remove it
+
+    2 violations of 2 rules, 1 unused allow entry
     ");
 }
