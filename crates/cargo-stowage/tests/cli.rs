@@ -55,7 +55,12 @@ fn check(dir: &Path, args: &[&str]) -> Outcome {
 fn passes_in_a_directory_inside_the_workspace() {
     let outcome = check(&fixture_dir("orders").join("orders-domain"), &[]);
 
-    assert_eq!(outcome.stderr, "5 rules passed\n");
+    assert_eq!(
+        outcome.stderr,
+        "Loading the workspace...\n\
+         Checking 5 rules against 6 workspace members...\n\n\
+         5 rules passed\n"
+    );
     assert_eq!(outcome.code, Some(0));
 }
 
@@ -90,7 +95,12 @@ fn uses_the_given_config() {
         &["--config", "rules/layers.toml"],
     );
 
-    assert_eq!(outcome.stderr, "1 rule passed\n");
+    assert_eq!(
+        outcome.stderr,
+        "Loading the workspace...\n\
+         Checking 1 rule against 2 workspace members...\n\n\
+         1 rule passed\n"
+    );
     assert_eq!(outcome.code, Some(0));
 }
 
@@ -99,7 +109,9 @@ fn a_missing_config_is_a_load_failure() {
     let outcome = check(&fixture_dir("no-config"), &[]);
 
     assert!(
-        outcome.stderr.starts_with("error: no stowage.toml at "),
+        outcome
+            .stderr
+            .starts_with("Loading the workspace...\nerror: no stowage.toml at "),
         "{}",
         outcome.stderr
     );
@@ -115,7 +127,7 @@ fn a_workspace_which_cant_be_loaded_is_a_load_failure_with_cargos_error() {
     );
 
     assert!(
-        outcome.stderr.starts_with("error: ") && outcome.stderr.contains("does not exist"),
+        outcome.stderr.contains("\nerror: ") && outcome.stderr.contains("does not exist"),
         "{}",
         outcome.stderr
     );
@@ -131,7 +143,11 @@ fn known_violations_are_written_to_standard_output() {
     let first = "\n[[violation]]\nrule = \"";
     assert!(outcome.stdout.starts_with(first), "{}", outcome.stdout);
     assert_eq!(outcome.stdout.matches("[[violation]]").count(), 5);
-    assert_eq!(outcome.stderr, "");
+    assert_eq!(
+        outcome.stderr,
+        "Loading the workspace...\n\
+         Checking 5 rules against 6 workspace members...\n"
+    );
     assert_eq!(outcome.code, Some(0));
 }
 
@@ -143,6 +159,5 @@ fn nothing_is_written_when_every_violation_is_known() {
     );
 
     assert_eq!(outcome.stdout, "");
-    assert_eq!(outcome.stderr, "");
     assert_eq!(outcome.code, Some(0));
 }

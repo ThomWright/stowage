@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 use anyhow::Context as _;
 use clap::{Args, Parser, Subcommand};
-use stowage_rules::{Config, Workspace};
+use stowage_rules::{Config, Report, Workspace};
 
 /// A rule is broken, or an exception or known violation doesn't match any violation.
 const FAILED: u8 = 1;
@@ -55,8 +55,11 @@ struct Inputs {
 }
 
 impl Inputs {
-    /// Loads the workspace, and the config to check it against.
-    fn load(&self) -> anyhow::Result<(Workspace, Config)> {
+    /// Loads the workspace and its config, and checks its rules. Says so on standard error before
+    /// each step, since either can take seconds on a large workspace.
+    #[expect(clippy::print_stderr, reason = "the command reports to standard error")]
+    fn check(&self) -> anyhow::Result<(Config, Report)> {
+        eprintln!("Loading the workspace...");
         let workspace = match &self.manifest_path {
             Some(path) => Workspace::load_from(path)?,
             None => Workspace::load_current_dir()?,
@@ -65,7 +68,13 @@ impl Inputs {
             Some(path) => Config::load_from(path, &workspace)?,
             None => Config::load(&workspace)?,
         };
-        Ok((workspace, config))
+        eprintln!(
+            "Checking {} against {}...",
+            quantity(config.rule_count(), "rule"),
+            quantity(workspace.member_count(), "workspace member"),
+        );
+        let report = config.check(&workspace);
+        Ok((config, report))
     }
 }
 
@@ -87,8 +96,9 @@ fn main() -> ExitCode {
 /// Checks a workspace's rules, and writes the report to standard error.
 #[expect(clippy::print_stderr, reason = "the command reports to standard error")]
 fn check(inputs: &Inputs) -> anyhow::Result<ExitCode> {
-    let (workspace, config) = inputs.load()?;
-    let report = config.check(&workspace);
+    let (config, report) = inputs.check()?;
+    // Separates the result from the progress messages.
+    eprintln!();
     if !report.passed() {
         eprintln!("{report}");
         return Ok(ExitCode::from(FAILED));
@@ -96,21 +106,25 @@ fn check(inputs: &Inputs) -> anyhow::Result<ExitCode> {
     if !report.warnings().is_empty() {
         eprintln!("{report}\n");
     }
-    let rules = config.rule_count();
-    let noun = if rules == 1 { "rule" } else { "rules" };
-    eprintln!("{rules} {noun} passed");
+    eprintln!("{} passed", quantity(config.rule_count(), "rule"));
     Ok(ExitCode::SUCCESS)
 }
 
 /// Writes an entry for each violation which isn't known yet to standard output. Succeeds whether or
 /// not there are any, since it lists violations rather than checking for them.
 fn known_violations(inputs: &Inputs) -> anyhow::Result<ExitCode> {
-    let (workspace, config) = inputs.load()?;
-    let entries = config.check(&workspace).to_known_violations();
+    let (_, report) = inputs.check()?;
+    let entries = report.to_known_violations();
     if !entries.is_empty() {
         // The blank line separates the entries from those of a file they're appended to, even one
         // which doesn't end with a newline.
         write!(io::stdout(), "\n{entries}").context("couldn't write the entries")?;
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Returns `number` of `noun`, such as `1 rule` or `2 rules`.
+fn quantity(number: usize, noun: &str) -> String {
+    let plural = if number == 1 { "" } else { "s" };
+    format!("{number} {noun}{plural}")
 }
