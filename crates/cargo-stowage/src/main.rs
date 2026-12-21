@@ -27,11 +27,12 @@ enum Cargo {
 #[derive(Debug, Subcommand)]
 enum Stowage {
     /// Check a workspace's dependency rules.
-    Check(CheckArgs),
+    Check(Inputs),
 }
 
+/// What to check.
 #[derive(Debug, Args)]
-struct CheckArgs {
+struct Inputs {
     /// The Cargo.toml of the workspace to check, or of a package in it [default: the workspace
     /// containing the current directory]
     #[arg(long, value_name = "PATH")]
@@ -43,10 +44,25 @@ struct CheckArgs {
     config: Option<PathBuf>,
 }
 
+impl Inputs {
+    /// Loads the workspace, and the config to check it against.
+    fn load(&self) -> anyhow::Result<(Workspace, Config)> {
+        let workspace = match &self.manifest_path {
+            Some(path) => Workspace::load_from(path)?,
+            None => Workspace::load_current_dir()?,
+        };
+        let config = match &self.config {
+            Some(path) => Config::load_from(path, &workspace)?,
+            None => Config::load(&workspace)?,
+        };
+        Ok((workspace, config))
+    }
+}
+
 #[expect(clippy::print_stderr, reason = "the command reports to standard error")]
 fn main() -> ExitCode {
-    let Cargo::Stowage(Stowage::Check(args)) = Cargo::parse();
-    check(&args).unwrap_or_else(|error| {
+    let Cargo::Stowage(Stowage::Check(inputs)) = Cargo::parse();
+    check(&inputs).unwrap_or_else(|error| {
         // The alternate form includes the error's causes, such as Cargo's own error, which ends with
         // a newline.
         eprintln!("error: {}", format!("{error:#}").trim_end());
@@ -56,15 +72,8 @@ fn main() -> ExitCode {
 
 /// Checks a workspace's rules, and writes the report to standard error.
 #[expect(clippy::print_stderr, reason = "the command reports to standard error")]
-fn check(args: &CheckArgs) -> anyhow::Result<ExitCode> {
-    let workspace = match &args.manifest_path {
-        Some(path) => Workspace::load_from(path)?,
-        None => Workspace::load_current_dir()?,
-    };
-    let config = match &args.config {
-        Some(path) => Config::load_from(path, &workspace)?,
-        None => Config::load(&workspace)?,
-    };
+fn check(inputs: &Inputs) -> anyhow::Result<ExitCode> {
+    let (workspace, config) = inputs.load()?;
     let report = config.check(&workspace);
     if !report.passed() {
         eprintln!("{report}");
