@@ -469,3 +469,89 @@ mod checking {
         assert_eq!(locations, [EntryLocation::Allow]);
     }
 }
+
+/// Writing a report's violations as the entries of a known violations file.
+mod writing_known_violations {
+    use super::*;
+
+    /// Checks `config` and returns its violations as known violations.
+    fn entries(config: &str, known_violations: Option<&str>, workspace: &Workspace) -> String {
+        load(config, known_violations, workspace)
+            .expect("the config loads")
+            .check(workspace)
+            .to_known_violations()
+    }
+
+    #[test]
+    fn the_check_passes_with_the_entries_written() {
+        let workspace = fixture("orders-broken");
+        let known = entries(ORDERS_RULES, None, workspace);
+
+        let report = load(ORDERS_RULES, Some(&known), workspace)
+            .expect("the entries are valid")
+            .check(workspace);
+
+        assert!(report.passed(), "{report}");
+    }
+
+    #[test]
+    fn known_violations_are_left_out() {
+        let config = r#"
+            [[forbid]]
+            name = "r"
+            from = "orders-domain"
+            to = ["orders-ids", "sqlx-core", "db-pool"]
+            transitive = true
+            reason = "r"
+        "#;
+        let known = r#"
+            [[violation]]
+            rule = "r"
+            from = "orders-domain"
+            to = "orders-ids"
+        "#;
+        insta::assert_snapshot!(entries(config, Some(known), fixture("orders-broken")), @r#"
+        [[violation]]
+        rule = "r"
+        from = "orders-domain"
+        to = "db-pool"
+
+        [[violation]]
+        rule = "r"
+        from = "orders-domain"
+        to = "sqlx-core"
+        "#);
+    }
+
+    /// An entry covers every version of its target, and a second one would be a duplicate.
+    #[test]
+    fn a_target_with_two_versions_has_one_entry() {
+        let config = r#"
+            [[forbid]]
+            name = "no-codec"
+            from = "app"
+            to = "codec"
+            transitive = true
+            reason = "r"
+        "#;
+        let workspace = fixture("versions");
+        assert_eq!(reported(config, None, workspace).len(), 2);
+        insta::assert_snapshot!(entries(config, None, workspace), @r#"
+        [[violation]]
+        rule = "no-codec"
+        from = "app"
+        to = "codec"
+        "#);
+    }
+
+    #[test]
+    fn a_package_violation_has_no_entry() {
+        let config = r#"
+            [[forbid]]
+            name = "no-codec"
+            packages = "codec"
+            reason = "r"
+        "#;
+        assert_eq!(entries(config, None, fixture("versions")), "");
+    }
+}

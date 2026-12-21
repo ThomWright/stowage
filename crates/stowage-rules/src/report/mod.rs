@@ -300,6 +300,35 @@ impl Report {
         &self.warnings
     }
 
+    /// Returns the report's dependency violations as the text of a `stowage-violations.toml`, with
+    /// an entry for each, separated by blank lines. Empty if there are none.
+    ///
+    /// Adding the entries to the config's known violations makes them known. Violations which are
+    /// already known aren't in the report, so they aren't repeated. A package violation has no
+    /// entry, since it can't be a known violation.
+    pub fn to_known_violations(&self) -> String {
+        // An entry covers every version and origin of its packages, which are separate violations.
+        let mut seen = BTreeSet::new();
+        let entries: Vec<String> = self
+            .violations
+            .iter()
+            .filter_map(|violation| match violation {
+                Violation::Dependency(violation) => Some((
+                    violation.rule(),
+                    violation.source().name.as_str(),
+                    violation.target().name.as_str(),
+                )),
+                Violation::Package(_) => None,
+            })
+            .filter(|entry| seen.insert(*entry))
+            // Rule and package names can't have characters which need escaping.
+            .map(|(rule, from, to)| {
+                format!("[[violation]]\nrule = \"{rule}\"\nfrom = \"{from}\"\nto = \"{to}\"\n")
+            })
+            .collect();
+        entries.join("\n")
+    }
+
     /// Returns whether the workspace passed the check: no rule is broken, and every entry
     /// matches a violation. Warnings don't fail the check.
     pub fn passed(&self) -> bool {
