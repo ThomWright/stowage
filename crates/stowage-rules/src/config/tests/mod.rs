@@ -5,12 +5,13 @@
 
 mod parsing;
 
+use std::io;
 use std::path::Path;
 
 use super::{Config, LoadConfigError, choose_config, config_candidates};
 use crate::diagnostic::ConfigError;
 use crate::workspace::Workspace;
-use crate::workspace::fixtures::fixture;
+use crate::workspace::fixtures::{fixture, fixture_dir};
 use crate::{EntryLocation, UnusedEntry, Violation};
 
 /// The `orders` rules, broken once each by `orders-broken`.
@@ -114,6 +115,49 @@ mod finding {
 
 mod loading {
     use super::*;
+
+    #[test]
+    fn a_config_is_loaded_from_a_path_with_the_known_violations_next_to_it() {
+        let workspace = fixture("config-elsewhere");
+        let path = fixture_dir("config-elsewhere").join("rules/layers.toml");
+
+        let config = Config::load_from(&path, workspace).expect("the config loads");
+
+        assert_eq!(config.rules().len(), 1, "the config's rule is loaded");
+        let report = config.check(workspace);
+        assert!(report.passed(), "the violation is known:\n{report}");
+    }
+
+    #[test]
+    fn no_file_at_the_given_path_is_an_error_naming_it() {
+        let path = fixture_dir("config-elsewhere").join("rules/misspelt.toml");
+
+        let error = Config::load_from(&path, fixture("config-elsewhere"))
+            .expect_err("a missing config is an error");
+
+        assert!(
+            matches!(
+                &error,
+                LoadConfigError::Read { path: named, error }
+                    if *named == path && error.kind() == io::ErrorKind::NotFound
+            ),
+            "unexpected error: {error:?}"
+        );
+    }
+
+    #[test]
+    fn an_invalid_config_is_named_by_its_own_path() {
+        let path = Path::new("/workspace/rules/layers.toml");
+        let packages = fixture("orders").graph().packages();
+
+        let error = Config::from_sources(path, "not toml", None, packages)
+            .expect_err("the config is invalid");
+
+        assert!(
+            matches!(&error, LoadConfigError::Invalid { path: named, .. } if named == path),
+            "unexpected error: {error:?}"
+        );
+    }
 
     #[test]
     fn no_known_violations_file_is_fine() {

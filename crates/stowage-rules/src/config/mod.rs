@@ -54,7 +54,8 @@ pub enum LoadConfigError {
         /// The workspace root.
         root: PathBuf,
     },
-    /// A config file exists, but couldn't be read.
+    /// A config file couldn't be read, including when there's no file at a path given to
+    /// [`Config::load_from`].
     #[error("couldn't read {}: {error}", path.display())]
     Read {
         /// The file.
@@ -108,14 +109,34 @@ impl Config {
                 found.push(candidate);
             }
         }
-        let path = choose_config(root, &found)?;
-        // The file can only be missing here if it was removed since it was found.
-        let config = read(&path)?.ok_or_else(|| LoadConfigError::Missing {
-            root: root.to_owned(),
-        })?;
-        let known_violations = read(&known_violations_path(&path))?;
+        Self::load_from(&choose_config(root, &found)?, workspace)
+    }
+
+    /// Reads the config at `path`, and validates it against `workspace`, as
+    /// [`parse`](Self::parse) does. The file can have any name, and be outside the workspace. Any
+    /// known violations of its rules are in `stowage-violations.toml` next to it, which may be
+    /// left out.
+    ///
+    /// To find the workspace's own config, use [`load`](Self::load).
+    ///
+    /// # Errors
+    ///
+    /// If there's no file at `path`, a file can't be read, or a file isn't valid. Problems with the
+    /// config are reported before its known violations are read.
+    pub fn load_from(
+        path: impl AsRef<Path>,
+        workspace: &Workspace,
+    ) -> Result<Self, LoadConfigError> {
+        let path = path.as_ref();
+        let config = read(path)?;
+        let known_violations_path = known_violations_path(path);
+        let known_violations = if exists(&known_violations_path)? {
+            Some(read(&known_violations_path)?)
+        } else {
+            None
+        };
         Self::from_sources(
-            &path,
+            path,
             &config,
             known_violations.as_deref(),
             workspace.graph().packages(),
@@ -123,8 +144,8 @@ impl Config {
     }
 
     /// Validates the text of a config's files against `packages`, a workspace's packages, as
-    /// described on [`load`](Self::load). `path` is the config file's, to say which file has a
-    /// problem.
+    /// described on [`load_from`](Self::load_from). `path` is the config file's, to say which file
+    /// has a problem.
     pub(crate) fn from_sources(
         path: &Path,
         config: &str,
@@ -289,16 +310,12 @@ fn exists(path: &Path) -> Result<bool, LoadConfigError> {
     })
 }
 
-/// Reads the text of the file at `path`, or `None` if there's no such file.
-fn read(path: &Path) -> Result<Option<String>, LoadConfigError> {
-    match fs::read_to_string(path) {
-        Ok(source) => Ok(Some(source)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(LoadConfigError::Read {
-            path: path.to_owned(),
-            error,
-        }),
-    }
+/// Reads the text of the file at `path`.
+fn read(path: &Path) -> Result<String, LoadConfigError> {
+    fs::read_to_string(path).map_err(|error| LoadConfigError::Read {
+        path: path.to_owned(),
+        error,
+    })
 }
 
 /// Finds the names of the groups referred to by a rule or by another group.

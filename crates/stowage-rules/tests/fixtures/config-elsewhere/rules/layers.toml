@@ -1,0 +1,7 @@
+# Not where a config is looked for, so it's only used when its path is given.
+
+[[forbid]]
+name = "nothing-depends-on-lib"
+from = { workspace = true }
+to = "lib"
+reason = "lib is being retired."

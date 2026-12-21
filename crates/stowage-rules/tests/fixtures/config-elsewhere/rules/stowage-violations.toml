@@ -1,0 +1,4 @@
+[[violation]]
+rule = "nothing-depends-on-lib"
+from = "app"
+to = "lib"
