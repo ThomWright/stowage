@@ -1,8 +1,8 @@
 //! A rule's entries: its `allow` entries and known violations. Each lets a source package depend
-//! on a target package, despite the rule.
+//! on a target package, or a workspace member bring in a forbidden package, despite the rule.
 
-use super::Rule;
 use super::def::{AllowDef, KnownViolationDef};
+use super::{Rule, Shape};
 use crate::diagnostic::ConfigError;
 use crate::graph::Package;
 use crate::group::normalise;
@@ -12,13 +12,18 @@ use crate::group::normalise;
 #[derive(Debug, Default)]
 pub(crate) struct Entries(Vec<Entry>);
 
-/// An `allow` entry or known violation of a rule: its source package `from` may depend on its
-/// target package `to`, through any path. Covers every version and origin of either package.
+/// An `allow` entry or known violation of a rule. Covers every version and origin of its packages.
+///
+/// - For a dependency rule, the source package `from` may depend on the target package `to`, through
+///   any path.
+/// - For a package rule, the workspace member `from` may bring in the package `to`, through its own
+///   dependencies outside the workspace, or by depending on it directly. Any workspace member may
+///   then depend on it through `from`.
 #[derive(Debug)]
 pub(crate) struct Entry {
-    /// The source package's name as written.
+    /// The name of the source package, or of the workspace member, as written.
     pub(crate) from: String,
-    /// The target package's name as written.
+    /// The name of the target or forbidden package, as written.
     pub(crate) to: String,
     pub(crate) location: EntryLocation,
     /// The source and target names, normalised as in groups.
@@ -123,10 +128,17 @@ impl Entries {
         let rule_name = || rule.name.clone();
         let (from_ok, to_ok) = names_make_sense(rule, packages, &from, &to);
         if !from_ok {
-            errors.push(ConfigError::KnownViolationFromNotSource {
-                rule: rule_name(),
-                from: from.clone(),
-                to: to.clone(),
+            errors.push(match rule.shape {
+                Shape::Dependencies { .. } => ConfigError::KnownViolationFromNotSource {
+                    rule: rule_name(),
+                    from: from.clone(),
+                    to: to.clone(),
+                },
+                Shape::Packages(_) => ConfigError::KnownViolationBroughtInByNotMember {
+                    rule: rule_name(),
+                    package: to.clone(),
+                    brought_in_by: from.clone(),
+                },
             });
         }
         if !to_ok {

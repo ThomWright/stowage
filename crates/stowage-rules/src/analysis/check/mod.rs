@@ -95,8 +95,8 @@ fn forbidden_members(rule: &Rule, graph: &Graph) -> Vec<PackageIndex> {
 }
 
 /// Checks the rule at `index`, `rule`, from each of its sources. Returns its violations,
-/// ordered by source, then target, and the indexes of its entries for a dependency which would
-/// otherwise be a violation. A violation's `caused_by` is set wherever the search folds it, even
+/// ordered by source, then target, and the indexes of its entries which match one that would
+/// otherwise be reported. A violation's `caused_by` is set wherever the search folds it, even
 /// if its whole finding doesn't fold.
 ///
 /// The rule's forbidden members, `members`, ordered by index, aren't targets. `cargo build` builds
@@ -130,6 +130,7 @@ fn check_rule(
                 }
             },
             |package| graph.package(package).workspace_member,
+            |member, package| rule.known_way_in(graph.package(member), graph.package(package)),
             rule.reach(),
             &rule.kinds,
         );

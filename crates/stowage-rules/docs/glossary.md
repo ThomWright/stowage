@@ -90,7 +90,11 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
   It's meant to stay.
 
-- **Known violation** – an entry in `stowage-violations.toml`
+- **Bring in** – to depend on a package directly, or through packages outside the workspace
+
+  Said of a workspace member. One which depends on a package only through other workspace members doesn't bring it in.
+
+- **Known violation** – an entry in `stowage-violations.toml`: a dependency of one source on one target, or one workspace member bringing in one forbidden package
 
   Its violation isn't reported. It's debt, to be fixed.
 

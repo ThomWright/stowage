@@ -309,30 +309,39 @@ impl Report {
         fmt::from_fn(|f| text::write(self, Styles::COLOURED, f))
     }
 
-    /// Returns the text of an entry in `stowage-violations.toml` for each of the report's dependency
-    /// violations. Each ends with a newline.
+    /// Returns the text of the entries in `stowage-violations.toml` for the report's violations: one
+    /// for each dependency violation, and one for each workspace member bringing in the package of a
+    /// package violation. Each ends with a newline.
     ///
     /// Adding the entries to the config's known violations makes them known. Violations which are
-    /// already known aren't in the report, so they aren't repeated. A package violation has no
-    /// entry, since it can't be a known violation.
+    /// already known aren't in the report, so they aren't repeated. A forbidden workspace member has
+    /// no entry, since nothing brings it in.
     pub fn to_known_violations(&self) -> Vec<String> {
-        // An entry covers every version and origin of its packages, which are separate violations.
+        // An entry covers every version and origin of its packages, which are separate violations, or
+        // separate ways in.
         let mut seen = BTreeSet::new();
         self.violations
             .iter()
-            .filter_map(|violation| match violation {
-                Violation::Dependency(violation) => Some((
-                    violation.rule(),
-                    violation.source().name.as_str(),
-                    violation.target().name.as_str(),
-                )),
-                Violation::Package(_) => None,
-            })
-            .filter(|entry| seen.insert(*entry))
             // Rule and package names can't have characters which need escaping.
-            .map(|(rule, from, to)| {
-                format!("[[violation]]\nrule = \"{rule}\"\nfrom = \"{from}\"\nto = \"{to}\"\n")
+            .flat_map(|violation| match violation {
+                Violation::Dependency(violation) => vec![format!(
+                    "[[violation]]\nrule = \"{}\"\nfrom = \"{}\"\nto = \"{}\"\n",
+                    violation.rule,
+                    violation.source().name,
+                    violation.target.name,
+                )],
+                Violation::Package(violation) => violation
+                    .ways_in
+                    .iter()
+                    .map(|way| {
+                        format!(
+                            "[[violation]]\nrule = \"{}\"\npackage = \"{}\"\nbrought-in-by = \"{}\"\n",
+                            violation.rule, violation.package.name, way.member.name,
+                        )
+                    })
+                    .collect(),
             })
+            .filter(|entry| seen.insert(entry.clone()))
             .collect()
     }
 
@@ -464,12 +473,12 @@ impl UnusedEntry {
         &self.rule
     }
 
-    /// The entry's source package, as written.
+    /// The entry's source package, or the workspace member in its `brought-in-by`, as written.
     pub fn source(&self) -> &str {
         &self.source
     }
 
-    /// The entry's target package, as written.
+    /// The entry's target package, or its `package`, as written.
     pub fn target(&self) -> &str {
         &self.target
     }

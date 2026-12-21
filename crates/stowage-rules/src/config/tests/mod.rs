@@ -195,29 +195,101 @@ mod loading {
         ));
     }
 
-    /// Entries name a source and a target, which a package rule doesn't have.
+    /// An entry's keys say what it covers, so an entry left behind when its rule changes shape
+    /// doesn't quietly cover something else.
     #[test]
-    fn a_known_violation_of_a_package_rule_is_an_error() {
+    fn a_known_violation_with_the_other_shape_of_rules_keys_is_an_error() {
         let config = r#"
             [[forbid]]
-            name = "no-tokio"
-            packages = "tokio"
+            name = "package-rule"
+            packages = "db-pool"
+            reason = "r"
+
+            [[forbid]]
+            name = "dependency-rule"
+            from = "orders-db"
+            to = "db-pool"
             reason = "r"
         "#;
         let known = r#"
             [[violation]]
-            rule = "no-tokio"
-            from = "orders-api"
-            to = "tokio"
+            rule = "package-rule"
+            from = "orders-db"
+            to = "db-pool"
+
+            [[violation]]
+            rule = "dependency-rule"
+            package = "db-pool"
+            brought-in-by = "orders-db"
         "#;
-        assert_eq!(
-            errors(config, known, fixture("orders")),
-            [ConfigError::KnownViolationOfPackageRule {
-                rule: "no-tokio".to_owned(),
-                from: "orders-api".to_owned(),
-                to: "tokio".to_owned(),
-            }]
+        let messages: Vec<String> = errors(config, known, fixture("orders"))
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        insta::assert_snapshot!(messages.join("\n"), @"
+        rule `package-rule`: known violation `orders-db` → `db-pool`: a rule with `packages` needs `package` and `brought-in-by`, not `from` and `to`
+        rule `dependency-rule`: known violation of `db-pool` brought in by `orders-db`: a rule with `from` and `to` needs `from` and `to`, not `package` and `brought-in-by`
+        ");
+    }
+
+    #[test]
+    fn a_known_violation_with_missing_or_mixed_keys_says_what_is_wrong() {
+        let message = |keys: &str| {
+            let known = format!("[[violation]]\nrule = \"r\"\n{keys}");
+            let errors = errors("", &known, fixture("orders"));
+            let [ConfigError::Schema(error)] = &errors[..] else {
+                panic!("expected a schema error, got {errors:?}");
+            };
+            error.0.message().to_owned()
+        };
+        insta::assert_snapshot!(
+            [
+                message("package = \"p\""),
+                message("brought-in-by = \"m\""),
+                message("from = \"m\""),
+                message("to = \"p\""),
+                message(""),
+                message("package = \"p\"\nfrom = \"m\""),
+            ]
+            .join("\n"),
+            @"
+        missing field `brought-in-by`: the workspace member bringing the package in
+        missing field `package`
+        missing field `to`
+        missing field `from`
+        missing fields `from` and `to`, or `package` and `brought-in-by`
+        a known violation has `from` and `to`, or `package` and `brought-in-by`, not both
+        "
         );
+    }
+
+    #[test]
+    fn a_package_rules_known_violations_are_checked_against_the_workspace() {
+        let config = r#"
+            [[forbid]]
+            name = "r"
+            packages = "db-pool"
+            reason = "r"
+        "#;
+        let known = r#"
+            [[violation]]
+            rule = "r"
+            package = "db-pool"
+            brought-in-by = "serde"
+
+            [[violation]]
+            rule = "r"
+            package = "serde"
+            brought-in-by = "orders-db"
+        "#;
+        let messages: Vec<String> = errors(config, known, fixture("orders"))
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        insta::assert_snapshot!(messages.join("\n"), @"
+        rule `r`: known violation of `db-pool` brought in by `serde`: `serde` isn't a workspace member
+        rule `r`: known violation `orders-db` → `serde`: `serde` isn't forbidden by the rule
+        ");
     }
 
     #[test]
@@ -331,23 +403,32 @@ mod checking {
             .collect()
     }
 
-    /// The guide's known violation, for its first rule, hides the rule's violation, and matches it,
-    /// so it isn't unused.
+    /// Each of the guide's known violations hides a violation of the guide's rule with that name, and
+    /// matches it, so it isn't unused. No fixture has `tokio`, so a package which `orders-api` does
+    /// bring in takes its place.
     #[test]
-    fn the_guides_known_violation_hides_a_real_violation() {
-        let config = guide_blocks("[[forbid]]")[0];
-        let [known] = guide_blocks("[[violation]]")[..] else {
-            panic!("expected one known violations file in the guide");
-        };
+    fn the_guides_known_violations_hide_real_violations() {
         let workspace = fixture("orders-broken");
-        let all = reported(config, None, workspace);
-        let with_known = reported(config, Some(known), workspace);
-        assert_eq!(all, [pair("orders-domain", "sqlx-core")]);
-        assert_eq!(with_known, []);
-        let report = load(config, Some(known), workspace)
-            .expect("the config loads")
-            .check(workspace);
-        assert_eq!(report.unused_entries(), []);
+        let known_violations = guide_blocks("[[violation]]");
+        assert_eq!(known_violations.len(), 2, "one for each shape of rule");
+        for known in known_violations {
+            let known = &known.replace("tokio", "async-graphql");
+            let rule = known.lines().nth(1).expect("the entry has a rule");
+            let name = rule.replacen("rule", "name", 1);
+            let config = guide_blocks("[[forbid]]")
+                .into_iter()
+                .find(|config| config.contains(&name))
+                .expect("the guide has the entry's rule")
+                .replace("tokio", "async-graphql");
+            let report = |known| {
+                load(&config, known, workspace)
+                    .expect("the config loads")
+                    .check(workspace)
+            };
+            assert_eq!(report(None).violations().len(), 1, "{known}");
+            let with_known = report(Some(known));
+            assert!(with_known.passed(), "{known}\n{with_known}");
+        }
     }
 
     #[test]
@@ -545,14 +626,97 @@ mod writing_known_violations {
         "#);
     }
 
+    /// `app` and `lib` each bring in `codec` through several dependencies.
     #[test]
-    fn a_package_violation_has_no_entry() {
+    fn a_package_violation_has_an_entry_for_each_workspace_member_bringing_it_in() {
         let config = r#"
             [[forbid]]
             name = "no-codec"
             packages = "codec"
             reason = "r"
         "#;
-        assert_eq!(entries(config, None, fixture("versions")), "");
+        insta::assert_snapshot!(entries(config, None, fixture("versions")), @r#"
+        [[violation]]
+        rule = "no-codec"
+        package = "codec"
+        brought-in-by = "app"
+
+        [[violation]]
+        rule = "no-codec"
+        package = "codec"
+        brought-in-by = "lib"
+        "#);
+    }
+
+    /// Nothing brings a workspace member into the build.
+    #[test]
+    fn a_forbidden_workspace_member_has_no_entry() {
+        let config = r#"
+            [[forbid]]
+            name = "no-ids"
+            packages = "orders-ids"
+            reason = "r"
+        "#;
+        assert_eq!(entries(config, None, fixture("orders-broken")), "");
+    }
+}
+
+mod known_violations_of_package_rules {
+    use super::*;
+
+    const NO_DB_POOL: &str = r#"
+        [[forbid]]
+        name = "no-db-pool"
+        packages = "db-pool"
+        reason = "r"
+    "#;
+
+    /// `orders-domain` brings `db-pool` in too, and every other workspace member but `orders-ids`
+    /// depends on it through one of the two.
+    #[test]
+    fn only_a_way_in_which_is_not_known_is_reported() {
+        let known = r#"
+            [[violation]]
+            rule = "no-db-pool"
+            package = "db-pool"
+            brought-in-by = "orders-domain"
+        "#;
+        let workspace = fixture("orders-broken");
+        let report = load(NO_DB_POOL, Some(known), workspace)
+            .expect("the config loads")
+            .check(workspace);
+        insta::assert_snapshot!(report.to_string(), @"
+        error[no-db-pool]: db-pool is a forbidden package
+          orders-db → db-pool
+          reason: r
+
+        1 violation of 1 rule
+        ");
+    }
+
+    #[test]
+    fn an_entry_for_a_workspace_member_not_bringing_the_package_in_is_unused() {
+        // `orders-api` only depends on `db-pool` through `orders-db`.
+        let known = r#"
+            [[violation]]
+            rule = "no-db-pool"
+            package = "db-pool"
+            brought-in-by = "orders-db"
+
+            [[violation]]
+            rule = "no-db-pool"
+            package = "db-pool"
+            brought-in-by = "orders-api"
+        "#;
+        let workspace = fixture("orders");
+        let report = load(NO_DB_POOL, Some(known), workspace)
+            .expect("the config loads")
+            .check(workspace);
+        insta::assert_snapshot!(report.to_string(), @"
+        error[no-db-pool]: unused known violation for orders-api → db-pool
+          the entry in stowage-violations.toml doesn't match any violation; remove it
+
+        1 unused known violation
+        ");
     }
 }

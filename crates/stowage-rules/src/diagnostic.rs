@@ -268,23 +268,50 @@ pub enum ConfigError {
     KnownViolationUnknownRule {
         /// The rule's name, as written.
         rule: String,
-        /// The entry's `from`, as written.
+        /// The entry's `from` or `brought-in-by`, as written.
         from: String,
-        /// The entry's `to`, as written.
+        /// The entry's `to` or `package`, as written.
         to: String,
     },
 
-    /// A known violation names a package rule, and package rules can't have known violations yet.
+    /// A known violation of a package rule has `from` and `to`, which are for dependency rules.
     #[error(
-        "rule `{rule}`: known violation `{from}` → `{to}`: rules with `packages` can't have known violations"
+        "rule `{rule}`: known violation `{from}` → `{to}`: a rule with `packages` needs `package` and `brought-in-by`, not `from` and `to`"
     )]
-    KnownViolationOfPackageRule {
+    KnownViolationNeedsPackage {
         /// The rule's name.
         rule: String,
         /// The entry's `from`, as written.
         from: String,
         /// The entry's `to`, as written.
         to: String,
+    },
+
+    /// A known violation of a dependency rule has `package` and `brought-in-by`, which are for
+    /// package rules.
+    #[error(
+        "rule `{rule}`: known violation of `{package}` brought in by `{brought_in_by}`: a rule with `from` and `to` needs `from` and `to`, not `package` and `brought-in-by`"
+    )]
+    KnownViolationNeedsFromAndTo {
+        /// The rule's name.
+        rule: String,
+        /// The entry's `package`, as written.
+        package: String,
+        /// The entry's `brought-in-by`, as written.
+        brought_in_by: String,
+    },
+
+    /// A known violation's `brought-in-by` isn't a workspace member.
+    #[error(
+        "rule `{rule}`: known violation of `{package}` brought in by `{brought_in_by}`: `{brought_in_by}` isn't a workspace member"
+    )]
+    KnownViolationBroughtInByNotMember {
+        /// The rule's name.
+        rule: String,
+        /// The entry's `package`, as written.
+        package: String,
+        /// The entry's `brought-in-by`, as written.
+        brought_in_by: String,
     },
 
     /// A known violation's `from` isn't a workspace member checked by its rule.
@@ -305,9 +332,9 @@ pub enum ConfigError {
     KnownViolationToNotTarget {
         /// The rule's name.
         rule: String,
-        /// The entry's `from`, as written.
+        /// The entry's `from` or `brought-in-by`, as written.
         from: String,
-        /// The entry's `to`, as written.
+        /// The entry's `to` or `package`, as written.
         to: String,
     },
 
@@ -331,9 +358,9 @@ pub enum ConfigError {
     DuplicateKnownViolation {
         /// The rule's name.
         rule: String,
-        /// The entry's `from`, as written.
+        /// The entry's `from` or `brought-in-by`, as written.
         from: String,
-        /// The entry's `to`, as written.
+        /// The entry's `to` or `package`, as written.
         to: String,
     },
 
@@ -344,9 +371,9 @@ pub enum ConfigError {
     EmptyKnownViolationReason {
         /// The rule's name.
         rule: String,
-        /// The entry's `from`, as written.
+        /// The entry's `from` or `brought-in-by`, as written.
         from: String,
-        /// The entry's `to`, as written.
+        /// The entry's `to` or `package`, as written.
         to: String,
     },
 
@@ -454,7 +481,9 @@ impl ConfigError {
             | Self::EmptyAllowReason { .. }
             | Self::DuplicateAllow { .. }
             | Self::KnownViolationUnknownRule { .. }
-            | Self::KnownViolationOfPackageRule { .. }
+            | Self::KnownViolationNeedsPackage { .. }
+            | Self::KnownViolationNeedsFromAndTo { .. }
+            | Self::KnownViolationBroughtInByNotMember { .. }
             | Self::KnownViolationFromNotSource { .. }
             | Self::KnownViolationToNotTarget { .. }
             | Self::KnownViolationAlsoAllowed { .. }

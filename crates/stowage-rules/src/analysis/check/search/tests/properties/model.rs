@@ -9,11 +9,13 @@ use super::*;
 use crate::analysis::check::search::{RuleSearch, search_rule};
 use crate::rule::Target;
 
-/// A scenario, plus the targets which have an entry, in the order of their indexes.
+/// A scenario, plus a rule's entries: the targets which have one, then the known ways in, as
+/// (member, target), in the order of their indexes. No target has both.
 #[derive(Debug)]
 struct RuleScenario {
     scenario: Scenario,
     covered: Vec<PackageIndex>,
+    known: Vec<(PackageIndex, PackageIndex)>,
 }
 
 impl RuleScenario {
@@ -32,22 +34,39 @@ impl RuleScenario {
             &resolution_on(self.scenario.platform, self.scenario.edges.iter().copied()),
             |package| self.target(package),
             |package| self.scenario.members.contains(&package),
+            |member, target| {
+                let index = self.known.iter().position(|&way| way == (member, target))?;
+                Some(self.covered.len() + index)
+            },
             self.scenario.reach,
             &self.scenario.kinds,
         )
     }
 
-    /// Works out the model's answer for the rule, with the entries in `covered`.
-    fn model(&self, covered: &[PackageIndex]) -> Model {
+    /// Returns whether `edge` is a way in to `target`: it's from a workspace member to the target
+    /// or to a package outside the workspace.
+    fn is_way_in(&self, edge: &Edge, target: PackageIndex) -> bool {
+        let is_member = |package| self.scenario.members.contains(&package);
+        let (from, to) = (edge.from.package, edge.to.package);
+        is_member(from) && (!is_member(to) || to == target)
+    }
+
+    /// Works out the model's answer for the rule, with entries for the targets in `covered` and the
+    /// ways in in `known`.
+    fn model(&self, covered: &[PackageIndex], known: &[(PackageIndex, PackageIndex)]) -> Model {
         let forbidden = |package: PackageIndex| {
             self.scenario.targets.contains(&package) && !covered.contains(&package)
         };
         // A path violates the rule if it ends at a forbidden package, its kind is checked by the
-        // rule, and it's a single edge if the rule is direct.
+        // rule, it's a single edge if the rule is direct, and it has no known way in.
         let violates = |path: &[Edge]| {
             forbidden(end(path))
                 && self.scenario.kinds.contains(&kind_of(path))
                 && (self.scenario.reach == Reach::Transitive || path.len() == 1)
+                && !path.iter().any(|edge| {
+                    self.is_way_in(edge, end(path))
+                        && known.contains(&(edge.from.package, end(path)))
+                })
         };
         let mut violations: BTreeMap<PackageIndex, Vec<Vec<Edge>>> = BTreeMap::new();
         for path in all_paths(&self.scenario.edges, self.scenario.source()) {
@@ -58,14 +77,12 @@ impl RuleScenario {
         // A way in is an edge on a violating path to the target, from a workspace member to the
         // target or to a package outside the workspace, with the kind of such edges closest to
         // shipped code.
-        let is_member = |package| self.scenario.members.contains(&package);
         let mut ways_in: BTreeMap<PackageIndex, WaysIn> = BTreeMap::new();
         for (&target, paths) in &violations {
             let ways = ways_in.entry(target).or_default();
             for edge in paths.iter().flatten() {
-                let (from, to) = (edge.from.package, edge.to.package);
-                if is_member(from) && (!is_member(to) || to == target) {
-                    ways.entry((from, to))
+                if self.is_way_in(edge, target) {
+                    ways.entry((edge.from.package, edge.to.package))
                         .and_modify(|kind| *kind = (*kind).min(edge.kind))
                         .or_insert(edge.kind);
                 }
@@ -79,10 +96,12 @@ impl RuleScenario {
 
     /// Finds each violation folded under another, by the definition on [`RuleSearch::folded`]: `T`
     /// is folded under `U` if `U` is another violation, and every violating path to `T` goes
-    /// through `U` along a violating path to `U`. Of several such `U`, it's the one which isn't
-    /// folded itself.
+    /// through `U` along a violating path to `U`, including paths with a known way in. Of several
+    /// such `U`, it's the one which isn't folded itself.
     fn folded(&self) -> BTreeMap<PackageIndex, PackageIndex> {
-        let violations = self.model(&self.covered).violations;
+        let reported = self.violations();
+        let mut violations = self.model(&self.covered, &[]).violations;
+        violations.retain(|target, _| reported.contains(target));
         // The other violations on every violating path to each target.
         let on_every_path: BTreeMap<PackageIndex, BTreeSet<PackageIndex>> = violations
             .iter()
@@ -114,15 +133,25 @@ impl RuleScenario {
     }
 
     /// Finds the indexes of the entries used: those for a target which is a violation without
-    /// the entry.
+    /// the entry, and those for a way in which is on a violating path if no way in is known.
     fn used(&self) -> BTreeSet<usize> {
-        (0..self.covered.len())
+        let covered = (0..self.covered.len()).filter(|&index| {
+            let mut others = self.covered.clone();
+            let target = others.remove(index);
+            self.model(&others, &self.known)
+                .violations
+                .contains_key(&target)
+        });
+        let all_ways_in = self.model(&self.covered, &[]).ways_in;
+        let known = (0..self.known.len())
             .filter(|&index| {
-                let mut others = self.covered.clone();
-                let target = others.remove(index);
-                self.model(&others).violations.contains_key(&target)
+                let (member, target) = self.known[index];
+                all_ways_in
+                    .get(&target)
+                    .is_some_and(|ways| ways.keys().any(|&(from, _)| from == member))
             })
-            .collect()
+            .map(|index| self.covered.len() + index);
+        covered.chain(known).collect()
     }
 }
 
@@ -200,7 +229,10 @@ fn all_paths(edges: &BTreeSet<Edge>, source: Node) -> Vec<Vec<Edge>> {
 impl RuleScenario {
     /// Finds the targets which are violations, according to the model.
     fn violations(&self) -> BTreeSet<PackageIndex> {
-        self.model(&self.covered).violations.into_keys().collect()
+        self.model(&self.covered, &self.known)
+            .violations
+            .into_keys()
+            .collect()
     }
 
     fn with_scenario(&self, change: impl FnOnce(&mut Scenario)) -> Self {
@@ -209,11 +241,13 @@ impl RuleScenario {
         RuleScenario {
             scenario,
             covered: self.covered.clone(),
+            known: self.known.clone(),
         }
     }
 }
 
-/// Generates scenarios with entries for any of their targets.
+/// Generates scenarios with entries for any of their targets, and known ways in to any of the
+/// others from any workspace member.
 fn rule_scenarios() -> impl Strategy<Value = RuleScenario> {
     scenarios()
         .prop_flat_map(|scenario| {
@@ -221,7 +255,21 @@ fn rule_scenarios() -> impl Strategy<Value = RuleScenario> {
             let len = targets.len();
             (Just(scenario), subsequence(targets, 0..=len))
         })
-        .prop_map(|(scenario, covered)| RuleScenario { scenario, covered })
+        .prop_flat_map(|(scenario, covered)| {
+            let ways: Vec<_> = scenario
+                .targets
+                .iter()
+                .filter(|target| !covered.contains(target))
+                .flat_map(|&target| scenario.members.iter().map(move |&member| (member, target)))
+                .collect();
+            let len = ways.len();
+            (Just(scenario), Just(covered), subsequence(ways, 0..=len))
+        })
+        .prop_map(|(scenario, covered, known)| RuleScenario {
+            scenario,
+            covered,
+            known,
+        })
 }
 
 proptest! {
@@ -229,7 +277,7 @@ proptest! {
     #[test]
     fn the_violations_match_the_model(rule in rule_scenarios()) {
         let found = rule.search();
-        let model = rule.model(&rule.covered);
+        let model = rule.model(&rule.covered, &rule.known);
         prop_assert_eq!(
             found.violations.keys().collect::<Vec<_>>(),
             model.violations.keys().collect::<Vec<_>>()
@@ -241,7 +289,7 @@ proptest! {
     #[test]
     fn each_reported_path_is_a_best_violating_path(rule in rule_scenarios()) {
         let found = rule.search();
-        let model = rule.model(&rule.covered);
+        let model = rule.model(&rule.covered, &rule.known);
         for (target, path) in &found.violations {
             let Some(paths) = model.violations.get(target) else { continue };
             prop_assert!(paths.contains(&path.edges), "{:?} doesn't violate the rule", path.edges);
@@ -255,7 +303,7 @@ proptest! {
     /// never lists a workspace member which doesn't bring the target in, or leaves one out.
     #[test]
     fn the_ways_in_match_the_model(rule in rule_scenarios()) {
-        prop_assert_eq!(rule.search().ways_in, rule.model(&rule.covered).ways_in);
+        prop_assert_eq!(rule.search().ways_in, rule.model(&rule.covered, &rule.known).ways_in);
     }
 
     /// The search folds exactly the violations folded by the model, under the same violation.
@@ -294,10 +342,36 @@ proptest! {
         let target = *pick.get(&unexcepted);
         let mut covered = rule.covered.clone();
         covered.push(target);
-        let more = RuleScenario { scenario: rule.scenario.clone(), covered };
+        let more = RuleScenario {
+            scenario: rule.scenario.clone(),
+            covered,
+            known: rule.known.clone(),
+        };
         let mut expected = rule.violations();
         expected.remove(&target);
         prop_assert_eq!(more.violations(), expected);
+    }
+
+    /// Making a way in known never adds a violation, and never affects another target.
+    #[test]
+    fn a_known_way_in_affects_only_its_own_target(
+        rule in rule_scenarios(),
+        pick in any::<prop::sample::Index>(),
+    ) {
+        if rule.known.is_empty() {
+            return Ok(());
+        }
+        let mut known = rule.known.clone();
+        let (_, target) = known.remove(pick.index(known.len()));
+        let without = RuleScenario {
+            scenario: rule.scenario.clone(),
+            covered: rule.covered.clone(),
+            known,
+        };
+        let mut added: BTreeSet<_> = without.violations();
+        prop_assert!(rule.violations().is_subset(&added));
+        added.retain(|other| !rule.violations().contains(other));
+        prop_assert!(added.iter().all(|&other| other == target));
     }
 
     /// Removing a dependency never adds a violation.

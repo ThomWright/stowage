@@ -86,7 +86,7 @@ reason = "The layering rules only check workspace members in a layer."
 
 The group is inline because it's empty when every workspace member is in a layer, and a named group with `workspace = true` can't be empty, as described in [Choosing packages](#choosing-packages).
 
-Package rules have no [exceptions](#exceptions) or [known violations](#adopting-a-rule) yet.
+Package rules have no [exceptions](#exceptions) yet.
 
 ## Choosing packages
 
@@ -209,17 +209,18 @@ reason = "Being moved into orders-db."
 
 Known violations are debt, to be fixed. For a dependency which is meant to stay, use `allow` instead.
 
-To adopt a ban on a package the workspace already has, write it for now as a dependency rule from every workspace member. `transitive = true` makes it check the whole build, as a package rule does. List its violations as known violations, and make it a package rule once the package is gone:
+A known violation of a [package rule](#package-rules) names the package, and a workspace member bringing it in:
 
 ```toml
-[[forbid]]
-name = "no-async-runtime"
-from = { workspace = true }
-to = ["tokio", "async-std"]
-transitive = true
-kinds = ["normal", "build"]
-reason = "Checking a dependency graph needs no async runtime."
+[[violation]]
+rule = "no-async-runtime"
+package = "tokio"
+brought-in-by = "orders-api"
 ```
+
+A workspace member brings a package in if it depends on it directly, or through packages outside the workspace. Other workspace members can depend on `orders-api` without an entry of their own, but the check fails if another starts bringing `tokio` in.
+
+A workspace member forbidden by a package rule can't be a known violation, because nothing brings it in. Leave it out of the rule with `except` instead.
 
 ## Checked dependencies
 

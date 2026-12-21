@@ -13,7 +13,7 @@ use crate::diagnostic::{ConfigError, GroupId};
 use crate::graph::{EdgeKind, Package};
 use crate::group::{Group, Groups, is_valid_name};
 
-use def::ShapeDef;
+use def::{EntryKeys, ShapeDef};
 pub(crate) use def::{KnownViolationDef, RuleDef};
 pub(crate) use entry::Entries;
 pub use entry::EntryLocation;
@@ -28,7 +28,8 @@ pub(crate) struct Rule {
     pub(crate) kinds: BTreeSet<PathKind>,
     /// Why the dependency or package is forbidden, shown with every violation.
     pub(crate) reason: String,
-    /// Sources allowed to depend on targets, despite the rule.
+    /// Sources allowed to depend on targets, or for a package rule, workspace members allowed to bring
+    /// packages in, despite the rule.
     pub(crate) entries: Entries,
 }
 
@@ -131,10 +132,22 @@ impl Rule {
     pub(crate) fn target(&self, source: &Package, package: &Package) -> Target {
         if !self.targets().matches(package) {
             Target::Unselected
-        } else if let Some(index) = self.entries.find(source, package) {
+        } else if let Shape::Dependencies { .. } = self.shape
+            && let Some(index) = self.entries.find(source, package)
+        {
             Target::Covered(index)
         } else {
             Target::Forbidden
+        }
+    }
+
+    /// Returns the index of a package rule's entry for `member` bringing in `package`, if it has
+    /// one. A dependency rule never does: its entries cover a source, however the target is brought
+    /// in.
+    pub(crate) fn known_way_in(&self, member: &Package, package: &Package) -> Option<usize> {
+        match self.shape {
+            Shape::Dependencies { .. } => None,
+            Shape::Packages(_) => self.entries.find(member, package),
         }
     }
 
@@ -219,7 +232,7 @@ impl Rule {
     }
 
     /// Adds a known violation of this rule, after checking it against the rule's sources,
-    /// targets and other entries among `packages`. A package rule has no known violations.
+    /// targets and other entries among `packages`.
     ///
     /// # Errors
     ///
@@ -229,13 +242,25 @@ impl Rule {
         def: KnownViolationDef,
         packages: &[Package],
     ) -> Result<(), Vec<ConfigError>> {
-        if let Shape::Packages(_) = self.shape {
-            let KnownViolationDef { rule, from, to, .. } = def;
-            return Err(vec![ConfigError::KnownViolationOfPackageRule {
-                rule,
-                from,
-                to,
-            }]);
+        match (&self.shape, def.keys) {
+            (Shape::Dependencies { .. }, EntryKeys::FromAndTo)
+            | (Shape::Packages(_), EntryKeys::PackageAndBroughtInBy) => {}
+            (Shape::Packages(_), EntryKeys::FromAndTo) => {
+                let KnownViolationDef { rule, from, to, .. } = def;
+                return Err(vec![ConfigError::KnownViolationNeedsPackage {
+                    rule,
+                    from,
+                    to,
+                }]);
+            }
+            (Shape::Dependencies { .. }, EntryKeys::PackageAndBroughtInBy) => {
+                let KnownViolationDef { rule, from, to, .. } = def;
+                return Err(vec![ConfigError::KnownViolationNeedsFromAndTo {
+                    rule,
+                    package: to,
+                    brought_in_by: from,
+                }]);
+            }
         }
         let mut entries = std::mem::take(&mut self.entries);
         let added = entries.add_known(def, self, packages);

@@ -25,6 +25,7 @@ use crate::config::Config;
 use crate::graph::{
     Edge, EdgeKind, Graph, Node, Origin, Package, PackageId, PackageIndex, Platform, Resolution,
 };
+use crate::report::Report;
 use crate::rule::{PathKind, Rule};
 
 /// The names of generated packages. Few enough that packages often share a name, with different
@@ -561,6 +562,7 @@ fn expected(rules: &[Rule], graph: &Graph) -> ComparableAnalysis {
                 resolution,
                 |package| rule.target(source, graph.package(package)),
                 |package| graph.package(package).workspace_member,
+                |member, package| rule.known_way_in(graph.package(member), graph.package(package)),
                 rule.reach(),
                 &rule.kinds,
             );
@@ -752,6 +754,37 @@ proptest! {
                 .unwrap_or_default();
             let found: Vec<Found> = analysis.violations.iter().map(Found::from).collect();
             prop_assert_eq!(found, expected);
+        }
+    }
+    /// Adding every violation of a rule by a dependency to its known violations leaves none, and
+    /// each entry is used. Only a package rule's forbidden workspace members are left.
+    #[test]
+    fn a_rule_with_all_its_violations_known_passes_but_for_members(case in cases()) {
+        let graph = case.workspace.graph();
+        let packages = case.workspace.packages();
+        for index in 0..case.config.rules.len() {
+            let mut tomls = vec![case.config.package_rule_toml(index)];
+            tomls.extend(case.config.dependency_rule_toml(index));
+            for toml in tomls {
+                let config = case.parse(&toml);
+                let analysis = analyse_graph(config.rules(), &graph);
+                let entries = Report::new(config.rules(), &analysis, Vec::new())
+                    .to_known_violations()
+                    .join("\n");
+                let known = Config::from_sources(
+                    "stowage.toml".as_ref(),
+                    &toml,
+                    Some(&entries),
+                    &packages,
+                );
+                let known = match known {
+                    Ok(known) => known,
+                    Err(error) => panic!("the entries are invalid:\n{toml}\n{entries}\n{error}"),
+                };
+                let after = analyse_graph(known.rules(), &graph);
+                prop_assert_eq!(pairs(&after), BTreeSet::new());
+                prop_assert_eq!(after.unused_entries, Vec::new());
+            }
         }
     }
 }

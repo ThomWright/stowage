@@ -87,7 +87,7 @@ fn reports_of_kinds(
 ) -> BTreeMap<PackageIndex, Path> {
     let targets: BTreeSet<PackageIndex> = targets.iter().copied().map(at).collect();
     let is_target = |package| targets.contains(&package);
-    let steps = steps(&resolution(edges.iter().copied()), reach);
+    let steps = steps(&resolution(edges.iter().copied()), reach, |_| true);
     search(&steps, is_target, &kinds.iter().copied().collect())
 }
 
@@ -391,7 +391,7 @@ mod ways_in {
         let members: BTreeSet<PackageIndex> =
             [SOURCE].iter().chain(&MEMBERS).copied().map(at).collect();
         let is_target = |package| targets.contains(&package);
-        let steps = steps(&resolution(edges.iter().copied()), reach);
+        let steps = steps(&resolution(edges.iter().copied()), reach, |_| true);
         ways_in(
             &steps,
             is_target,
@@ -595,6 +595,7 @@ mod folding {
             &resolution(edges.iter().copied()),
             target,
             |package| package == at(SOURCE),
+            |_, _| None,
             Reach::Transitive,
             &kinds.iter().copied().collect(),
         )
@@ -725,6 +726,7 @@ mod properties {
             steps(
                 &resolution_on(self.platform, self.edges.iter().copied()),
                 self.reach,
+                |_| true,
             )
         }
 
