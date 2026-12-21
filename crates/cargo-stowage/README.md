@@ -1,0 +1,32 @@
+# cargo-stowage
+
+Checks a Cargo workspace's dependency rules from the command line.
+
+The rules are in a `stowage.toml` at the workspace root. [The guide](https://github.com/ThomWright/stowage/blob/main/crates/stowage-rules/docs/guide.md) explains how to write them. To check them from a test instead, use [`stowage-rules`](https://github.com/ThomWright/stowage/tree/main/crates/stowage-rules).
+
+Stowage is in early development and not yet published.
+
+## Usage
+
+Install it from the repository:
+
+```sh
+cargo install --locked --git https://github.com/ThomWright/stowage cargo-stowage
+```
+
+Then check the workspace containing the current directory:
+
+```sh
+cargo stowage check
+```
+
+- `--manifest-path <PATH>` checks the workspace containing this `Cargo.toml` instead.
+- `--config <PATH>` uses this config, rather than the workspace's own `stowage.toml`. Known violations are read from `stowage-violations.toml` next to it.
+
+Everything is written to standard error. The exit code says how the check went:
+
+| Exit code | Meaning |
+| --- | --- |
+| 0 | Every rule passed, though there may be warnings. |
+| 1 | A rule is broken, or an exception or known violation doesn't match any violation. |
+| 2 | The rules weren't checked: the arguments are wrong, or the workspace or its config couldn't be loaded. |

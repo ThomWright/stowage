@@ -42,6 +42,8 @@ let_underscore_must_use = "warn"
 unused_result_ok = "warn"
 
 [workspace.dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
 # Pinned because Stowage uses `FeatureSet::links`, which is hidden from guppy's docs and may
 # change in any release. Pinned to a commit after 0.19.1 for guppy-rs/guppy#768, which stops
 # `links` leaving out links in a dependency cycle split by a set. Go back to a release once one
@@ -51,6 +53,7 @@ insta = "1.49.0"
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
+stowage-rules = { path = "crates/stowage-rules", version = "0.1.0" }
 thiserror = "2.0.17"
 toml = "1.2.2"
 wildmatch = "2.7.0"

@@ -12,7 +12,7 @@ Small Cargo workspaces, loaded by tests with real `cargo metadata`. Each directo
   Unit tests load fixtures with `--locked --offline`, so a stale lockfile fails them. Integration tests load them through `Workspace::load_from`, which rewrites a stale lockfile, so CI fails if the tests leave a lockfile changed. After changing a fixture's manifests, regenerate its lockfile with `cargo generate-lockfile --offline` in its directory.
 - The Stowage workspace excludes this directory, so Cargo never treats fixture packages as Stowage's own members.
 
-Most tests write their rules in the test, and check them against a fixture's packages. A workspace's own config, where it has one, is for tests which load it from disk. It's a `stowage.toml` at the workspace's root or in `.config/`, unless described otherwise:
+Most tests write their rules in the test, and check them against a fixture's packages. A workspace's own config, where it has one, is for tests which load it from disk, including `cargo-stowage`'s. It's a `stowage.toml` at the workspace's root or in `.config/`, unless described otherwise:
 
 - `orders`: five rules for a service with a domain, adapters, entrypoints and a test harness, and a workspace which follows them.
 - `orders-broken`: the same five rules, and a workspace which breaks each once.
