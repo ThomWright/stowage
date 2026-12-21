@@ -102,6 +102,16 @@ impl Config {
     /// If there's no `stowage.toml`, or one in both places, a file can't be read, or a file isn't
     /// valid. Problems with `stowage.toml` are reported before its known violations are read.
     pub fn load(workspace: &Workspace) -> Result<Self, LoadConfigError> {
+        Self::load_from(Self::find(workspace)?, workspace)
+    }
+
+    /// Finds the config file of `workspace`: `stowage.toml`, at the workspace root or in its
+    /// `.config` directory.
+    ///
+    /// # Errors
+    ///
+    /// If there's no `stowage.toml`, or one in both places.
+    pub fn find(workspace: &Workspace) -> Result<PathBuf, LoadConfigError> {
         let root = workspace.root();
         let mut found = Vec::new();
         for candidate in config_candidates(root) {
@@ -109,7 +119,13 @@ impl Config {
                 found.push(candidate);
             }
         }
-        Self::load_from(&choose_config(root, &found)?, workspace)
+        choose_config(root, &found)
+    }
+
+    /// Returns where the known violations are for the config file at `config`:
+    /// `stowage-violations.toml` next to it, whether or not there's a file there.
+    pub fn known_violations_path(config: impl AsRef<Path>) -> PathBuf {
+        config.as_ref().with_file_name(KNOWN_VIOLATIONS_FILE)
     }
 
     /// Reads the config at `path`, and validates it against `workspace`, as
@@ -129,7 +145,7 @@ impl Config {
     ) -> Result<Self, LoadConfigError> {
         let path = path.as_ref();
         let config = read(path)?;
-        let known_violations_path = known_violations_path(path);
+        let known_violations_path = Self::known_violations_path(path);
         let known_violations = if exists(&known_violations_path)? {
             Some(read(&known_violations_path)?)
         } else {
@@ -161,7 +177,7 @@ impl Config {
             parsed
                 .add_known_violations(known_violations, packages)
                 .map_err(|errors| LoadConfigError::Invalid {
-                    path: known_violations_path(path),
+                    path: Self::known_violations_path(path),
                     errors,
                 })?;
         }
@@ -300,11 +316,6 @@ pub(crate) fn choose_config(root: &Path, found: &[PathBuf]) -> Result<PathBuf, L
             root: root.to_owned(),
         }),
     }
-}
-
-/// Returns where the known violations are for the config file at `config`: next to it.
-fn known_violations_path(config: &Path) -> PathBuf {
-    config.with_file_name(KNOWN_VIOLATIONS_FILE)
 }
 
 /// Returns whether there's a file at `path`.
