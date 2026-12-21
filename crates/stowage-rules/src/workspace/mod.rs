@@ -181,6 +181,11 @@ impl Workspace {
         })
     }
 
+    /// Returns how many workspace members there are.
+    pub fn member_count(&self) -> usize {
+        self.graph.resolutions().len()
+    }
+
     pub(crate) fn root(&self) -> &Path {
         &self.root
     }

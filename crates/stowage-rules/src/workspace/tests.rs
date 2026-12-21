@@ -190,6 +190,13 @@ fn describe<'a>(graph: &'a Graph, name: &str) -> Description<'a> {
 }
 
 #[test]
+fn only_workspace_members_are_in_the_member_count() {
+    let workspace = fixture("kinds");
+
+    assert_eq!(workspace.member_count(), 2);
+}
+
+#[test]
 fn packages_describe_membership_and_targets() {
     let kinds = fixture("kinds");
     let bin_only = fixture("bin-only");
