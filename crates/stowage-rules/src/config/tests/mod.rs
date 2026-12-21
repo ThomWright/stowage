@@ -277,9 +277,9 @@ mod loading {
 mod checking {
     use super::*;
 
-    /// The crate README's TOML blocks starting with `start`.
-    fn readme_blocks(start: &str) -> Vec<&'static str> {
-        include_str!("../../../README.md")
+    /// The guide's TOML blocks starting with `start`.
+    fn guide_blocks(start: &str) -> Vec<&'static str> {
+        include_str!("../../../docs/guide.md")
             .split("```toml\n")
             .skip(1)
             .filter_map(|rest| rest.split("```").next())
@@ -287,25 +287,19 @@ mod checking {
             .collect()
     }
 
-    /// The README's known violation, for its getting started config, hides one of the violations
-    /// in its sample report, and matches it, so it isn't unused.
+    /// The guide's known violation, for its first rule, hides the rule's violation, and matches it,
+    /// so it isn't unused.
     #[test]
-    fn the_readmes_known_violation_hides_a_real_violation() {
-        let config = readme_blocks("[[forbid]]")[0];
-        let [known] = readme_blocks("[[violation]]")[..] else {
-            panic!("expected one known violations file in the README");
+    fn the_guides_known_violation_hides_a_real_violation() {
+        let config = guide_blocks("[[forbid]]")[0];
+        let [known] = guide_blocks("[[violation]]")[..] else {
+            panic!("expected one known violations file in the guide");
         };
         let workspace = fixture("orders-broken");
         let all = reported(config, None, workspace);
         let with_known = reported(config, Some(known), workspace);
-        assert_eq!(
-            all,
-            [
-                pair("orders-domain", "orders-ids"),
-                pair("orders-domain", "sqlx-core")
-            ]
-        );
-        assert_eq!(with_known, [pair("orders-domain", "orders-ids")]);
+        assert_eq!(all, [pair("orders-domain", "sqlx-core")]);
+        assert_eq!(with_known, []);
         let report = load(config, Some(known), workspace)
             .expect("the config loads")
             .check(workspace);

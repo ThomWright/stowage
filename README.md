@@ -9,11 +9,12 @@ Stowage is in early development and not yet published.
 
 ## Usage
 
-[`crates/stowage-rules`](crates/stowage-rules/README.md) explains how to write the rules and check them from a test. [`examples/shop`](examples/shop/README.md) is a small example workspace.
+- [`crates/stowage-rules`](crates/stowage-rules/README.md) shows how to get started, checking rules from a test.
+- [The guide](crates/stowage-rules/docs/guide.md) explains how to write rules.
+- [The glossary](crates/stowage-rules/docs/glossary.md) defines Stowage's terms, and marks those which share a name with a Cargo term but mean something else.
+- [`examples/shop`](examples/shop/README.md) is a small example workspace.
 
 Stowage checks its own dependencies too, with the rules in [`stowage.toml`](stowage.toml).
-
-[The glossary](crates/stowage-rules/docs/glossary.md) defines Stowage's terms, and marks those which share a name with a Cargo term but mean something else.
 
 ## Development
 

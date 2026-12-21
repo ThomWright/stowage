@@ -18,9 +18,13 @@ Conventions for working in this repository. The [glossary](crates/stowage-rules/
 
 ## Docs
 
-- **The README covers what a reader needs to start using Stowage**
+- **The `stowage-rules` README covers what a reader needs to start checking rules from a test**
 
-  What it does, how to write and adopt rules, what's checked, and speed on large workspaces. Leave out how reports are laid out, grouped or folded: a report explains itself.
+  What Stowage does, a first rule and its report, and speed on large workspaces.
+
+- **[The guide](crates/stowage-rules/docs/guide.md) covers writing rules, however they're checked**
+
+  How to write and adopt rules, and what's checked. Say that something "fails the check", not "fails the test". Leave out how reports are laid out, grouped or folded: a report explains itself.
 
 - **Say "workspace member", not "member" alone** – in docs and user-facing text
 

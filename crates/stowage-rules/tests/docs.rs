@@ -1,8 +1,9 @@
-//! The README's examples are valid, so they can't drift from the config format or the report.
+//! The examples in the README and the guide are valid, so they can't drift from the config format
+//! or the report.
 //!
-//! Configs are checked against the `orders` fixture workspace, whose package names appear in the
-//! README, and the getting started report against `orders-broken`. The known violation example
-//! is loaded with the getting started config in `src/config/tests/mod.rs`, since only the crate can
+//! Configs are checked against the `orders` fixture workspace, whose package names appear in
+//! the examples, and the README's report against `orders-broken`. The guide's known violation is
+//! loaded with the rule it's for in `src/config/tests/mod.rs`, since only the crate can
 //! load a config from text with its known violations.
 
 mod common;
@@ -10,6 +11,7 @@ mod common;
 use stowage_rules::Config;
 
 const README: &str = include_str!("../README.md");
+const GUIDE: &str = include_str!("../docs/guide.md");
 
 /// The contents of each fenced block in `markdown` whose language is `language`, ignoring case.
 ///
@@ -91,17 +93,19 @@ fn is_manifest(block: &str) -> bool {
 }
 
 #[test]
-fn every_config_in_the_readme_is_valid() {
+fn every_config_in_the_docs_is_valid() {
     let workspace = common::fixture("orders");
-    let configs: Vec<String> = toml_blocks(README)
-        .into_iter()
-        .filter(|block| !is_manifest(block) && !is_known_violations(block))
-        .collect();
-    assert!(!configs.is_empty(), "the README has no configs");
+    for (name, markdown) in [("README", README), ("guide", GUIDE)] {
+        let configs: Vec<String> = toml_blocks(markdown)
+            .into_iter()
+            .filter(|block| !is_manifest(block) && !is_known_violations(block))
+            .collect();
+        assert!(!configs.is_empty(), "the {name} has no configs");
 
-    for config in configs {
-        if let Err(errors) = Config::parse(&config, &workspace) {
-            panic!("invalid config in the README:\n{config}\n{errors}");
+        for config in configs {
+            if let Err(errors) = Config::parse(&config, &workspace) {
+                panic!("invalid config in the {name}:\n{config}\n{errors}");
+            }
         }
     }
 }
