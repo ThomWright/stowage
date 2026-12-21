@@ -203,7 +203,7 @@ to = "sqlx-core"
 reason = "Being moved into orders-db."
 ```
 
-[`cargo stowage known-violations`](https://github.com/ThomWright/stowage/tree/main/crates/cargo-stowage) prints an entry for each violation which isn't listed yet.
+[`cargo stowage baseline`](https://github.com/ThomWright/stowage/tree/main/crates/cargo-stowage) adds an entry for each violation which isn't listed yet.
 
 `reason` is optional here. Known violations aren't reported, but new ones are. Once one is fixed, its entry matches nothing and fails the check, so the list can only shrink.
 

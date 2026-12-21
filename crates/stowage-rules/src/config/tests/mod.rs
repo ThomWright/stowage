@@ -480,6 +480,7 @@ mod writing_known_violations {
             .expect("the config loads")
             .check(workspace)
             .to_known_violations()
+            .join("\n")
     }
 
     #[test]

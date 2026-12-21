@@ -7,6 +7,7 @@
     reason = "test helpers fail the test by panicking"
 )]
 
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -136,32 +137,105 @@ fn a_workspace_which_cant_be_loaded_is_a_load_failure_with_cargos_error() {
     assert_eq!(outcome.code, Some(2));
 }
 
-/// The entries start with a blank line, which separates them from the entries of a file they're
-/// appended to.
-#[test]
-fn known_violations_are_written_to_standard_output() {
-    let outcome = stowage(&fixture_dir("orders-broken"), &["known-violations"]);
+/// Copies the `config-elsewhere` fixture into a new directory called `name`, with its config moved to
+/// `.config`, and without its known violation. Returns the new directory.
+fn workspace_with_a_violation(name: &str) -> PathBuf {
+    let from = fixture_dir("config-elsewhere");
+    let to = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    if to.exists() {
+        fs::remove_dir_all(&to).expect("the last run's directory is removed");
+    }
+    for package in ["app", "lib"] {
+        fs::create_dir_all(to.join(package).join("src")).expect("the directory is created");
+        for file in ["Cargo.toml", "src/lib.rs"] {
+            let file = Path::new(package).join(file);
+            fs::copy(from.join(&file), to.join(&file)).expect("the file is copied");
+        }
+    }
+    fs::create_dir(to.join(".config")).expect("the directory is created");
+    for (source, copy) in [
+        ("Cargo.toml", "Cargo.toml"),
+        ("Cargo.lock", "Cargo.lock"),
+        ("rules/layers.toml", ".config/stowage.toml"),
+    ] {
+        fs::copy(from.join(source), to.join(copy)).expect("the file is copied");
+    }
+    to
+}
 
-    let first = "\n[[violation]]\nrule = \"";
-    assert!(outcome.stdout.starts_with(first), "{}", outcome.stdout);
-    assert_eq!(outcome.stdout.matches("[[violation]]").count(), 5);
-    assert_eq!(
-        outcome.stderr,
-        "Loading the workspace...\n\
-         Checking 5 rules against 6 workspace members...\n"
+const ENTRY: &str = "\
+    [[violation]]\n\
+    rule = \"nothing-depends-on-lib\"\n\
+    from = \"app\"\n\
+    to = \"lib\"\n";
+
+/// The file goes next to the config, not in the current directory, where it wouldn't be read.
+#[test]
+fn a_baseline_is_written_next_to_the_config_and_makes_the_check_pass() {
+    let dir = workspace_with_a_violation("new-baseline");
+    let package = dir.join("app");
+    assert_eq!(check(&package, &[]).code, Some(1), "the rule is broken");
+
+    let outcome = stowage(&package, &["baseline"]);
+
+    let file = dir.join(".config").join("stowage-violations.toml");
+    assert_eq!(outcome.stdout, "");
+    assert!(
+        outcome.stderr.contains("\n\nAdded 1 violation to ")
+            && outcome.stderr.ends_with("stowage-violations.toml\n"),
+        "{}",
+        outcome.stderr
     );
     assert_eq!(outcome.code, Some(0));
+    assert_eq!(fs::read_to_string(file).expect("the file exists"), ENTRY);
+    assert_eq!(check(&package, &[]).code, Some(0), "the violation is known");
 }
 
 #[test]
-fn nothing_is_written_when_every_violation_is_known() {
-    let outcome = stowage(
-        &fixture_dir("config-elsewhere"),
-        &["known-violations", "--config", "rules/layers.toml"],
-    );
+fn a_baseline_is_added_after_what_is_already_in_the_file() {
+    let dir = workspace_with_a_violation("existing-baseline");
+    let file = dir.join(".config").join("stowage-violations.toml");
+    for (before, separator) in [("# Ours.", "\n\n"), ("# Ours.\n", "\n"), ("", "")] {
+        fs::write(&file, before).expect("the file is written");
 
-    assert_eq!(outcome.stdout, "");
+        let outcome = stowage(&dir, &["baseline"]);
+
+        assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
+        assert_eq!(
+            fs::read_to_string(&file).expect("the file exists"),
+            format!("{before}{separator}{ENTRY}")
+        );
+    }
+}
+
+#[test]
+fn a_baseline_with_nothing_to_add_leaves_the_file_alone() {
+    let dir = workspace_with_a_violation("finished-baseline");
+    let file = dir.join(".config").join("stowage-violations.toml");
+    let known = format!("# Ours.\n{ENTRY}reason = \"Being fixed.\"\n");
+    fs::write(&file, &known).expect("the file is written");
+
+    let outcome = stowage(&dir, &["baseline"]);
+
+    assert!(
+        outcome.stderr.ends_with("\n\nNo violations to add\n"),
+        "{}",
+        outcome.stderr
+    );
     assert_eq!(outcome.code, Some(0));
+    assert_eq!(fs::read_to_string(&file).expect("the file exists"), known);
+}
+
+/// The entries are for a file, so they never have colours.
+#[test]
+fn a_printed_baseline_is_plain_and_changes_no_files() {
+    let dir = workspace_with_a_violation("printed-baseline");
+
+    let outcome = stowage(&dir, &["baseline", "--print", "--color", "always"]);
+
+    assert_eq!(outcome.stdout, ENTRY);
+    assert_eq!(outcome.code, Some(0));
+    assert!(!dir.join(".config").join("stowage-violations.toml").exists());
 }
 
 #[test]
@@ -195,18 +269,22 @@ fn the_result_is_coloured_when_colour_is_always_on() {
     }
 }
 
-/// The entries are for a file, so they never have colours.
+/// Otherwise it would look as if the check should pass.
 #[test]
-fn known_violations_are_never_coloured() {
-    let outcome = stowage(
-        &fixture_dir("orders-broken"),
-        &["known-violations", "--color", "always"],
-    );
+fn a_baseline_says_when_a_forbidden_package_is_left_out() {
+    let dir = workspace_with_a_violation("package-baseline");
+    let config = "[[forbid]]\nname = \"no-lib\"\npackages = \"lib\"\nreason = \"r\"\n";
+    fs::write(dir.join(".config").join("stowage.toml"), config).expect("the config is written");
+
+    let outcome = stowage(&dir, &["baseline"]);
 
     assert!(
-        outcome.stdout.contains("[[violation]]"),
+        outcome.stderr.ends_with(
+            "\n\n1 forbidden package can't be added, so the check will still fail\n\
+             No violations to add\n"
+        ),
         "{}",
-        outcome.stdout
+        outcome.stderr
     );
-    assert!(!outcome.stdout.contains('\x1b'), "{:?}", outcome.stdout);
+    assert_eq!(outcome.code, Some(0));
 }

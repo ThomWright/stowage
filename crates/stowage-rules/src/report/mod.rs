@@ -309,17 +309,16 @@ impl Report {
         fmt::from_fn(|f| text::write(self, Styles::COLOURED, f))
     }
 
-    /// Returns the report's dependency violations as the text of a `stowage-violations.toml`, with
-    /// an entry for each, separated by blank lines. Empty if there are none.
+    /// Returns the text of an entry in `stowage-violations.toml` for each of the report's dependency
+    /// violations. Each ends with a newline.
     ///
     /// Adding the entries to the config's known violations makes them known. Violations which are
     /// already known aren't in the report, so they aren't repeated. A package violation has no
     /// entry, since it can't be a known violation.
-    pub fn to_known_violations(&self) -> String {
+    pub fn to_known_violations(&self) -> Vec<String> {
         // An entry covers every version and origin of its packages, which are separate violations.
         let mut seen = BTreeSet::new();
-        let entries: Vec<String> = self
-            .violations
+        self.violations
             .iter()
             .filter_map(|violation| match violation {
                 Violation::Dependency(violation) => Some((
@@ -334,8 +333,7 @@ impl Report {
             .map(|(rule, from, to)| {
                 format!("[[violation]]\nrule = \"{rule}\"\nfrom = \"{from}\"\nto = \"{to}\"\n")
             })
-            .collect();
-        entries.join("\n")
+            .collect()
     }
 
     /// Returns whether the workspace passed the check: no rule is broken, and every entry

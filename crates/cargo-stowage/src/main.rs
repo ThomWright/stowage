@@ -3,14 +3,16 @@
 //! Reports and errors are written to standard error, as Clippy's are. Standard output is only for
 //! machine-readable output.
 
-use std::io::{self, Write as _};
-use std::path::PathBuf;
+use std::env;
+use std::fs::File;
+use std::io::{self, Read as _, Write as _};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use anstyle::{AnsiColor, Style};
 use anyhow::Context as _;
 use clap::{Args, ColorChoice, Parser, Subcommand};
-use stowage_rules::{Config, Report, Workspace};
+use stowage_rules::{Config, Report, Violation, Workspace};
 
 /// A rule is broken, or an exception or known violation doesn't match any violation.
 const FAILED: u8 = 1;
@@ -46,14 +48,18 @@ struct Stowage {
 enum Command {
     /// Check a workspace's dependency rules.
     Check(Inputs),
-    /// Print an entry for each violation which isn't known yet
+    /// Add every violation to stowage-violations.toml, so only later ones fail the check
     ///
-    /// Add the entries to the stowage-violations.toml next to the config, to adopt a rule which is
-    /// already broken:
-    ///
-    ///     cargo stowage known-violations >> stowage-violations.toml
-    #[command(verbatim_doc_comment)]
-    KnownViolations(Inputs),
+    /// Use it to adopt a rule which is already broken. The file is next to the config, and is
+    /// created if there isn't one. Violations already in it are left as they are.
+    Baseline {
+        #[command(flatten)]
+        inputs: Inputs,
+
+        /// Print the violations to standard output, instead of adding them to the file
+        #[arg(long)]
+        print: bool,
+    },
 }
 
 /// What to check.
@@ -70,26 +76,38 @@ struct Inputs {
     config: Option<PathBuf>,
 }
 
+/// A checked workspace.
+struct Checked {
+    config: Config,
+    config_path: PathBuf,
+    report: Report,
+}
+
 impl Inputs {
     /// Loads the workspace and its config, and checks its rules. Says so on standard error before
     /// each step, since either can take seconds on a large workspace.
-    fn check(&self) -> anyhow::Result<(Config, Report)> {
+    fn check(&self) -> anyhow::Result<Checked> {
         anstream::eprintln!("Loading the workspace...");
         let workspace = match &self.manifest_path {
             Some(path) => Workspace::load_from(path)?,
             None => Workspace::load_current_dir()?,
         };
-        let config = match &self.config {
-            Some(path) => Config::load_from(path, &workspace)?,
-            None => Config::load(&workspace)?,
+        let config_path = match &self.config {
+            Some(path) => path.clone(),
+            None => Config::find(&workspace)?,
         };
+        let config = Config::load_from(&config_path, &workspace)?;
         anstream::eprintln!(
             "Checking {} against {}...",
             quantity(config.rule_count(), "rule"),
             quantity(workspace.member_count(), "workspace member"),
         );
         let report = config.check(&workspace);
-        Ok((config, report))
+        Ok(Checked {
+            config,
+            config_path,
+            report,
+        })
     }
 }
 
@@ -104,7 +122,7 @@ fn main() -> ExitCode {
     .write_global();
     let result = match &command {
         Command::Check(inputs) => check(inputs),
-        Command::KnownViolations(inputs) => known_violations(inputs),
+        Command::Baseline { inputs, print } => baseline(inputs, *print),
     };
     result.unwrap_or_else(|error| {
         // The alternate form includes the error's causes, such as Cargo's own error, which ends with
@@ -119,7 +137,7 @@ fn main() -> ExitCode {
 
 /// Checks a workspace's rules, and writes the report to standard error.
 fn check(inputs: &Inputs) -> anyhow::Result<ExitCode> {
-    let (config, report) = inputs.check()?;
+    let Checked { config, report, .. } = inputs.check()?;
     // Separates the result from the progress messages.
     anstream::eprintln!();
     if !report.passed() {
@@ -136,17 +154,74 @@ fn check(inputs: &Inputs) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Writes an entry for each violation which isn't known yet to standard output. Succeeds whether or
-/// not there are any, since it lists violations rather than checking for them.
-fn known_violations(inputs: &Inputs) -> anyhow::Result<ExitCode> {
-    let (_, report) = inputs.check()?;
+/// Adds each violation which isn't known yet to the known violations file, or writes them to standard
+/// output if `print`. Succeeds whether or not there are any, since it lists violations rather than
+/// checking for them.
+fn baseline(inputs: &Inputs, print: bool) -> anyhow::Result<ExitCode> {
+    let Checked {
+        report,
+        config_path,
+        ..
+    } = inputs.check()?;
     let entries = report.to_known_violations();
-    if !entries.is_empty() {
-        // The blank line separates the entries from those of a file they're appended to, even one
-        // which doesn't end with a newline.
-        write!(io::stdout(), "\n{entries}").context("couldn't write the entries")?;
+    // Separates the result from the progress messages.
+    anstream::eprintln!();
+    let packages = report
+        .violations()
+        .iter()
+        .filter(|violation| matches!(violation, Violation::Package(_)))
+        .count();
+    if packages > 0 {
+        anstream::eprintln!(
+            "{} can't be added, so the check will still fail",
+            quantity(packages, "forbidden package")
+        );
     }
+    if entries.is_empty() {
+        anstream::eprintln!("No violations to add");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let text = entries.join("\n");
+    if print {
+        write!(io::stdout(), "{text}").context("couldn't print the violations")?;
+        return Ok(ExitCode::SUCCESS);
+    }
+    let path = Config::known_violations_path(config_path);
+    append(&path, &text).with_context(|| format!("couldn't write to {}", path.display()))?;
+    anstream::eprintln!(
+        "Added {} to {}",
+        quantity(entries.len(), "violation"),
+        relative(&path).display()
+    );
     Ok(ExitCode::SUCCESS)
+}
+
+/// Adds `text` to the end of the file at `path`, after a blank line if the file has anything in it.
+/// Creates the file if there isn't one.
+fn append(path: &Path, text: &str) -> io::Result<()> {
+    let mut file = File::options()
+        .read(true)
+        .append(true)
+        .create(true)
+        .open(path)?;
+    let mut existing = String::new();
+    file.read_to_string(&mut existing)?;
+    let separator = if existing.is_empty() {
+        ""
+    } else if existing.ends_with('\n') {
+        "\n"
+    } else {
+        "\n\n"
+    };
+    file.write_all(format!("{separator}{text}").as_bytes())
+}
+
+/// Returns `path` relative to the current directory if it's inside it, to keep messages short.
+fn relative(path: &Path) -> &Path {
+    env::current_dir()
+        .ok()
+        .and_then(|dir| path.strip_prefix(dir).ok())
+        .unwrap_or(path)
 }
 
 /// Returns `number` of `noun`, such as `1 rule` or `2 rules`.

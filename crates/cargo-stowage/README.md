@@ -32,10 +32,12 @@ The report and progress messages are written to standard error. The exit code sa
 | 1 | A rule is broken, or an exception or known violation doesn't match any violation. |
 | 2 | The rules weren't checked: the arguments are wrong, or the workspace or its config couldn't be loaded. |
 
-To [adopt a rule](https://github.com/ThomWright/stowage/blob/main/crates/stowage-rules/docs/guide.md#adopting-a-rule) which is already broken, add its violations to the known ones:
+To [adopt a rule](https://github.com/ThomWright/stowage/blob/main/crates/stowage-rules/docs/guide.md#adopting-a-rule) which is already broken, add its violations to `stowage-violations.toml`, next to the config:
 
 ```sh
-cargo stowage known-violations >> stowage-violations.toml
+cargo stowage baseline
 ```
 
-It prints an entry for each violation which isn't known yet, so the file's existing entries keep their reasons and comments. It takes the same options as `check`.
+Entries already in the file keep their reasons and comments. To start again, delete the file first.
+
+`--print` prints the violations to standard output instead, without changing the file. The other options are the same as for `check`.
