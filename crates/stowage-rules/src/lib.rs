@@ -1,3 +1,7 @@
+// The Markdown files link to each other by relative path, which works on GitHub but not in rustdoc.
+// Markdown uses the first definition of a link, so the definitions here replace the files' own.
+//! [glossary]: crate::glossary
+//!
 #![doc = include_str!("../README.md")]
 
 mod analysis;
@@ -18,3 +22,6 @@ pub use graph::PackageId;
 pub use report::{DependencyViolation, PackageViolation, Report, UnusedEntry, Violation};
 pub use rule::{EntryLocation, PathKind};
 pub use workspace::{LoadError, Workspace};
+
+#[doc = include_str!("../docs/glossary.md")]
+pub mod glossary {}

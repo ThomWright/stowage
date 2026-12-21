@@ -6,7 +6,7 @@ Workspaces often have rules about which packages may depend on which. Stowage le
 
 Stowage is in early development and not yet published.
 
-The [glossary](https://github.com/ThomWright/stowage/blob/main/GLOSSARY.md) defines the terms used here, and marks those which share a name with a Cargo term but mean something else.
+The [glossary] defines the terms used here, and marks those which share a name with a Cargo term but mean something else.
 
 ## Getting started
 
@@ -304,3 +304,5 @@ That brings the 566-member workspace down to 3 seconds, close to a release build
 - **Applies to every use of these packages** – wherever they're used in the workspace, not just in Stowage's test.
 
 `[profile.dev.package."*"]` optimises every dependency instead. It's only slightly faster, but makes clean builds much slower, since it applies to all of the workspace's dependencies.
+
+[glossary]: docs/glossary.md

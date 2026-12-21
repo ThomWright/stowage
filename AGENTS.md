@@ -1,6 +1,6 @@
 # Agent notes
 
-Conventions for working in this repository. The [glossary](GLOSSARY.md) defines Stowage's terms.
+Conventions for working in this repository. The [glossary](crates/stowage-rules/docs/glossary.md) defines Stowage's terms.
 
 ## Code
 
