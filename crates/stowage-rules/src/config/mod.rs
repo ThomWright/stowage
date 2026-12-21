@@ -256,6 +256,11 @@ impl Config {
         Ok(Self { rules, warnings })
     }
 
+    /// Returns how many rules the config has.
+    pub fn rule_count(&self) -> usize {
+        self.rules.len()
+    }
+
     /// Things in the config that are probably mistakes.
     pub fn warnings(&self) -> &[ConfigWarning] {
         &self.warnings

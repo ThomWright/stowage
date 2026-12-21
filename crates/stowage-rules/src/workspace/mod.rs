@@ -133,7 +133,11 @@ impl Workspace {
 
     /// Loads the workspace containing the current directory, by running
     /// `cargo metadata` in it.
-    pub(crate) fn load_current_dir() -> Result<Self, LoadError> {
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `cargo metadata` fails, or its output can't be resolved.
+    pub fn load_current_dir() -> Result<Self, LoadError> {
         Self::from_command(MetadataCommand::new())
     }
 

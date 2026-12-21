@@ -123,7 +123,7 @@ mod loading {
 
         let config = Config::load_from(&path, workspace).expect("the config loads");
 
-        assert_eq!(config.rules().len(), 1, "the config's rule is loaded");
+        assert_eq!(config.rule_count(), 1, "the config's rule is loaded");
         let report = config.check(workspace);
         assert!(report.passed(), "the violation is known:\n{report}");
     }
