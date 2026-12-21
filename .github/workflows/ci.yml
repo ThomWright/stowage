@@ -54,6 +54,8 @@ jobs:
         with:
           key: ${{ matrix.os }}-${{ matrix.toolchain }}
       - run: cargo test --workspace --all-features --locked
+      # Runs the binary as Cargo does for `cargo stowage check`, on Stowage's own rules.
+      - run: cargo run --package cargo-stowage --all-features --locked -- stowage check
       # Integration tests load fixture workspaces through `Workspace::load_from`, without `--locked`,
       # so a stale fixture lockfile is rewritten rather than failing them.
       - name: Check fixture lockfiles are up to date
