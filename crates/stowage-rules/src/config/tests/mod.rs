@@ -23,7 +23,7 @@ fn load(
     workspace: &Workspace,
 ) -> Result<Config, LoadConfigError> {
     Config::from_sources(
-        Path::new("/workspace"),
+        Path::new("/workspace/stowage.toml"),
         config,
         known_violations,
         workspace.graph().packages(),

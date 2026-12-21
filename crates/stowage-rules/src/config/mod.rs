@@ -109,14 +109,13 @@ impl Config {
             }
         }
         let path = choose_config(root, &found)?;
-        let dir = path.parent().unwrap_or(root);
         // The file can only be missing here if it was removed since it was found.
         let config = read(&path)?.ok_or_else(|| LoadConfigError::Missing {
             root: root.to_owned(),
         })?;
-        let known_violations = read(&dir.join(KNOWN_VIOLATIONS_FILE))?;
+        let known_violations = read(&known_violations_path(&path))?;
         Self::from_sources(
-            dir,
+            &path,
             &config,
             known_violations.as_deref(),
             workspace.graph().packages(),
@@ -124,24 +123,24 @@ impl Config {
     }
 
     /// Validates the text of a config's files against `packages`, a workspace's packages, as
-    /// described on [`load`](Self::load). `dir` is where the files are, to say which one has a
+    /// described on [`load`](Self::load). `path` is the config file's, to say which file has a
     /// problem.
     pub(crate) fn from_sources(
-        dir: &Path,
+        path: &Path,
         config: &str,
         known_violations: Option<&str>,
         packages: &[Package],
     ) -> Result<Self, LoadConfigError> {
         let mut parsed =
             Self::parse_for(config, packages).map_err(|errors| LoadConfigError::Invalid {
-                path: dir.join(CONFIG_FILE),
+                path: path.to_owned(),
                 errors,
             })?;
         if let Some(known_violations) = known_violations {
             parsed
                 .add_known_violations(known_violations, packages)
                 .map_err(|errors| LoadConfigError::Invalid {
-                    path: dir.join(KNOWN_VIOLATIONS_FILE),
+                    path: known_violations_path(path),
                     errors,
                 })?;
         }
@@ -275,6 +274,11 @@ pub(crate) fn choose_config(root: &Path, found: &[PathBuf]) -> Result<PathBuf, L
             root: root.to_owned(),
         }),
     }
+}
+
+/// Returns where the known violations are for the config file at `config`: next to it.
+fn known_violations_path(config: &Path) -> PathBuf {
+    config.with_file_name(KNOWN_VIOLATIONS_FILE)
 }
 
 /// Returns whether there's a file at `path`.
