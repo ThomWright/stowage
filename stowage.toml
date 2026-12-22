@@ -2,16 +2,12 @@
 
 [[forbid]]
 name = "test-only-packages-stay-in-tests"
-from = { workspace = true }
-to = ["insta", "proptest"]
-transitive = true
+packages = ["insta", "proptest"]
 kinds = ["normal", "build"]
 reason = "Test-only packages are dev-dependencies."
 
 [[forbid]]
 name = "no-async-runtime"
-from = { workspace = true }
-to = ["tokio", "async-std"]
-transitive = true
+packages = ["tokio", "async-std"]
 kinds = ["normal", "build"]
 reason = "Checking a dependency graph needs no async runtime."
