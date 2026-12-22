@@ -5,13 +5,15 @@ mod entry;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use serde::Deserialize;
+use toml::Spanned;
 
-use crate::diagnostic::{ConfigError, GroupId};
+use crate::diagnostic::{ConfigError, GroupId, Place, PlacedError};
 use crate::graph::{EdgeKind, Package};
-use crate::group::{Group, Groups, is_valid_name};
+use crate::group::{Group, GroupDef, Groups, is_valid_name};
 
 use def::{EntryKeys, ShapeDef};
 pub(crate) use def::{KnownViolationDef, RuleDef};
@@ -45,7 +47,7 @@ pub(crate) enum Shape {
         reach: Reach,
     },
     /// No package in the group may be in a kind of build the rule checks: none may be a workspace
-    /// workspace member, or a dependency of one.
+    /// member, or a dependency of one.
     Packages(Group),
 }
 
@@ -89,6 +91,8 @@ pub enum PathKind {
 }
 
 impl PathKind {
+    const ALL: [Self; 3] = [Self::Normal, Self::Build, Self::Dev];
+
     /// Returns the kind of a path made of just one edge of `kind`.
     pub(crate) fn of_edge(kind: EdgeKind) -> Self {
         match kind {
@@ -157,8 +161,9 @@ impl Rule {
     ///
     /// `groups` holds the named groups. `from` is checked against the workspace's `members`, and
     /// `allow` entries against its `packages`. A rule's `packages` isn't checked against the
-    /// workspace members, since matching nothing is the passing state of a package rule. `seen`
-    /// holds the names of the rules before this one, and this rule's name is added to it.
+    /// workspace members, since matching nothing is the passing state of a package rule. `first_uses`
+    /// holds the name of each rule before this one, with the span of its first use, and this rule's
+    /// is added to it.
     ///
     /// `allow` entries are checked only if the rule's sources and targets are known: if `from`
     /// and `to` are valid, and refer only to valid named groups.
@@ -167,8 +172,8 @@ impl Rule {
         groups: &Groups,
         members: &[&Package],
         packages: &[Package],
-        seen: &mut BTreeSet<String>,
-        errors: &mut Vec<ConfigError>,
+        first_uses: &mut BTreeMap<String, Range<usize>>,
+        errors: &mut Vec<PlacedError>,
     ) -> Option<Self> {
         let RuleDef {
             name,
@@ -177,19 +182,30 @@ impl Rule {
             reason,
             allow,
         } = def;
+        let name_span = name.span();
+        let name = name.into_inner();
         let errors_before = errors.len();
         if !is_valid_name(&name) {
-            errors.push(ConfigError::InvalidRuleName { rule: name.clone() });
+            errors.push(ConfigError::InvalidRuleName { rule: name.clone() }.at(name_span.clone()));
         }
-        if !seen.insert(name.clone()) {
-            errors.push(ConfigError::DuplicateRuleName { rule: name.clone() });
+        if let Some(first) = first_uses.get(&name) {
+            let place = Place::from(name_span).with_labelled(first.clone(), "first here");
+            errors.push(ConfigError::DuplicateRuleName { rule: name.clone() }.at(place));
+        } else {
+            first_uses.insert(name.clone(), name_span);
         }
-        let mut selector = |def, key| {
+        let mut selector = |def: Spanned<GroupDef>, key| {
             let id = GroupId::Inline {
                 rule: name.clone(),
                 key,
             };
-            let group = Group::new(&id, def, &|name| groups.resolve(name), errors)?;
+            let group = Group::new(
+                &id,
+                def.span(),
+                def.into_inner(),
+                &|name| groups.resolve(name),
+                errors,
+            )?;
             if key == "from" || group.claims_members() {
                 errors.extend(group.member_errors(&id, members));
             }
@@ -207,21 +223,30 @@ impl Rule {
                     rule: name.clone(),
                     key: "packages",
                 };
-                Group::new(&id, def, &|name| groups.resolve(name), errors).map(Shape::Packages)
+                Group::new(
+                    &id,
+                    def.span(),
+                    def.into_inner(),
+                    &|name| groups.resolve(name),
+                    errors,
+                )
+                .map(Shape::Packages)
             }
         };
-        if kinds.is_empty() {
-            errors.push(ConfigError::EmptyKinds { rule: name.clone() });
+        if let Some(kinds) = &kinds
+            && kinds.get_ref().is_empty()
+        {
+            errors.push(ConfigError::EmptyKinds { rule: name.clone() }.at(kinds.span()));
         }
-        if reason.trim().is_empty() {
-            errors.push(ConfigError::EmptyReason { rule: name.clone() });
+        if reason.get_ref().trim().is_empty() {
+            errors.push(ConfigError::EmptyReason { rule: name.clone() }.at(reason.span()));
         }
         let shape = shape?;
         let mut rule = Self {
             name,
             shape,
-            kinds,
-            reason,
+            kinds: kinds.map_or_else(|| BTreeSet::from(PathKind::ALL), Spanned::into_inner),
+            reason: reason.into_inner(),
             entries: Entries::default(),
         };
         match Entries::new(allow, &rule, packages) {
@@ -239,27 +264,35 @@ impl Rule {
     /// Returns every problem found with the entry.
     pub(crate) fn add_known_violation(
         &mut self,
-        def: KnownViolationDef,
+        def: Spanned<KnownViolationDef>,
         packages: &[Package],
-    ) -> Result<(), Vec<ConfigError>> {
-        match (&self.shape, def.keys) {
+    ) -> Result<(), Vec<PlacedError>> {
+        match (&self.shape, def.get_ref().keys) {
             (Shape::Dependencies { .. }, EntryKeys::FromAndTo)
             | (Shape::Packages(_), EntryKeys::PackageAndBroughtInBy) => {}
             (Shape::Packages(_), EntryKeys::FromAndTo) => {
-                let KnownViolationDef { rule, from, to, .. } = def;
-                return Err(vec![ConfigError::KnownViolationNeedsPackage {
-                    rule,
-                    from,
-                    to,
-                }]);
+                let KnownViolationDef { rule, from, to, .. } = def.into_inner();
+                let place = Place::from(from.span()).with_related([to.span()]);
+                return Err(vec![
+                    ConfigError::KnownViolationNeedsPackage {
+                        rule: rule.into_inner(),
+                        from: from.into_inner(),
+                        to: to.into_inner(),
+                    }
+                    .at(place),
+                ]);
             }
             (Shape::Dependencies { .. }, EntryKeys::PackageAndBroughtInBy) => {
-                let KnownViolationDef { rule, from, to, .. } = def;
-                return Err(vec![ConfigError::KnownViolationNeedsFromAndTo {
-                    rule,
-                    package: to,
-                    brought_in_by: from,
-                }]);
+                let KnownViolationDef { rule, from, to, .. } = def.into_inner();
+                let place = Place::from(from.span()).with_related([to.span()]);
+                return Err(vec![
+                    ConfigError::KnownViolationNeedsFromAndTo {
+                        rule: rule.into_inner(),
+                        package: to.into_inner(),
+                        brought_in_by: from.into_inner(),
+                    }
+                    .at(place),
+                ]);
             }
         }
         let mut entries = std::mem::take(&mut self.entries);

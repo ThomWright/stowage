@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 
 use serde::Deserialize;
+use toml::Spanned;
 
 use super::{PathKind, Reach};
 use crate::group::{GroupDef, optional_selector};
@@ -14,24 +15,29 @@ use crate::group::{GroupDef, optional_selector};
 #[derive(Debug, Deserialize)]
 #[serde(try_from = "RuleFields")]
 pub(crate) struct RuleDef {
-    pub(super) name: String,
+    pub(super) name: Spanned<String>,
     pub(super) shape: ShapeDef,
-    pub(super) kinds: BTreeSet<PathKind>,
-    pub(super) reason: String,
-    pub(super) allow: Vec<AllowDef>,
+    /// The kinds of path checked by the rule: every kind, if it's left out.
+    pub(super) kinds: Option<Spanned<BTreeSet<PathKind>>>,
+    pub(super) reason: Spanned<String>,
+    pub(super) allow: Vec<Spanned<AllowDef>>,
 }
 
 /// What a rule forbids, as written.
 #[derive(Debug)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "there's one per rule, and it's dropped once the rule is validated"
+)]
 pub(crate) enum ShapeDef {
     /// Dependencies of a package in `from` on a package in `to`.
     Dependencies {
-        from: GroupDef,
-        to: GroupDef,
+        from: Spanned<GroupDef>,
+        to: Spanned<GroupDef>,
         reach: Reach,
     },
     /// The packages in `packages`.
-    Packages(GroupDef),
+    Packages(Spanned<GroupDef>),
 }
 
 /// The keys of a `[[forbid]]` table, before checking which of them go together.
@@ -41,18 +47,17 @@ pub(crate) enum ShapeDef {
     expecting = "a table with `name`, `packages` or `from` and `to`, and `reason`"
 )]
 struct RuleFields {
-    name: String,
+    name: Spanned<String>,
     #[serde(default, deserialize_with = "optional_selector")]
-    packages: Option<GroupDef>,
+    packages: Option<Spanned<GroupDef>>,
     #[serde(default, deserialize_with = "optional_selector")]
-    from: Option<GroupDef>,
+    from: Option<Spanned<GroupDef>>,
     #[serde(default, deserialize_with = "optional_selector")]
-    to: Option<GroupDef>,
+    to: Option<Spanned<GroupDef>>,
     transitive: Option<bool>,
-    #[serde(default = "all_kinds")]
-    kinds: BTreeSet<PathKind>,
-    reason: String,
-    allow: Option<Vec<AllowDef>>,
+    kinds: Option<Spanned<BTreeSet<PathKind>>>,
+    reason: Spanned<String>,
+    allow: Option<Vec<Spanned<AllowDef>>>,
 }
 
 impl TryFrom<RuleFields> for RuleDef {
@@ -114,9 +119,9 @@ impl TryFrom<RuleFields> for RuleDef {
     expecting = "a table with `from`, `to` and `reason`"
 )]
 pub(crate) struct AllowDef {
-    pub(super) from: String,
-    pub(super) to: String,
-    pub(super) reason: String,
+    pub(super) from: Spanned<String>,
+    pub(super) to: Spanned<String>,
+    pub(super) reason: Spanned<String>,
 }
 
 /// A known violation as written, in the known violations file. Deserialising checks only its
@@ -125,14 +130,14 @@ pub(crate) struct AllowDef {
 #[derive(Debug, Deserialize)]
 #[serde(try_from = "KnownViolationFields")]
 pub(crate) struct KnownViolationDef {
-    pub(crate) rule: String,
+    pub(crate) rule: Spanned<String>,
     /// The source, or the workspace member bringing the package in.
-    pub(crate) from: String,
+    pub(crate) from: Spanned<String>,
     /// The target, or the package brought in.
-    pub(crate) to: String,
+    pub(crate) to: Spanned<String>,
     /// The keys `from` and `to` are written with.
     pub(super) keys: EntryKeys,
-    pub(crate) reason: Option<String>,
+    pub(crate) reason: Option<Spanned<String>>,
 }
 
 /// The keys naming a known violation's packages, which depend on the shape of its rule.
@@ -153,12 +158,12 @@ pub(super) enum EntryKeys {
                  optional `reason`"
 )]
 struct KnownViolationFields {
-    rule: String,
-    from: Option<String>,
-    to: Option<String>,
-    package: Option<String>,
-    brought_in_by: Option<String>,
-    reason: Option<String>,
+    rule: Spanned<String>,
+    from: Option<Spanned<String>>,
+    to: Option<Spanned<String>>,
+    package: Option<Spanned<String>>,
+    brought_in_by: Option<Spanned<String>>,
+    reason: Option<Spanned<String>>,
 }
 
 impl TryFrom<KnownViolationFields> for KnownViolationDef {
@@ -206,16 +211,12 @@ impl TryFrom<KnownViolationFields> for KnownViolationDef {
     }
 }
 
-fn all_kinds() -> BTreeSet<PathKind> {
-    BTreeSet::from([PathKind::Normal, PathKind::Build, PathKind::Dev])
-}
-
 impl RuleDef {
     /// Returns the groups written in the rule's `packages`, or its `from` and `to`.
     pub(crate) fn selectors(&self) -> Vec<&GroupDef> {
         match &self.shape {
-            ShapeDef::Dependencies { from, to, .. } => vec![from, to],
-            ShapeDef::Packages(packages) => vec![packages],
+            ShapeDef::Dependencies { from, to, .. } => vec![from.get_ref(), to.get_ref()],
+            ShapeDef::Packages(packages) => vec![packages.get_ref()],
         }
     }
 }

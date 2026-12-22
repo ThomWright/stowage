@@ -5,9 +5,10 @@ use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use serde::Deserialize;
+use toml::Spanned;
 
 use crate::analysis;
-use crate::diagnostic::{ConfigError, ConfigErrors, ConfigWarning, SchemaError};
+use crate::diagnostic::{ConfigError, ConfigErrors, ConfigWarning, PlacedError};
 use crate::graph::Package;
 use crate::group::{GroupDef, Groups};
 use crate::report::Report;
@@ -64,7 +65,7 @@ pub enum LoadConfigError {
         error: io::Error,
     },
     /// A config file isn't valid for the workspace.
-    #[error("{} is invalid:\n{errors}", path.display())]
+    #[error("{} is invalid:\n\n{}", path.display(), errors.in_file(path))]
     Invalid {
         /// The file.
         path: PathBuf,
@@ -78,7 +79,7 @@ pub enum LoadConfigError {
 #[serde(deny_unknown_fields)]
 struct KnownViolationsDef {
     #[serde(default)]
-    violation: Vec<KnownViolationDef>,
+    violation: Vec<Spanned<KnownViolationDef>>,
 }
 
 /// A config file as written, before validation.
@@ -86,7 +87,7 @@ struct KnownViolationsDef {
 #[serde(deny_unknown_fields)]
 struct ConfigDef {
     #[serde(default)]
-    groups: BTreeMap<String, GroupDef>,
+    groups: BTreeMap<Spanned<String>, GroupDef>,
     #[serde(default)]
     forbid: Vec<RuleDef>,
 }
@@ -197,15 +198,24 @@ impl Config {
         packages: &[Package],
     ) -> Result<(), ConfigErrors> {
         let KnownViolationsDef { violation } = toml::from_str(source)
-            .map_err(|error| ConfigErrors(vec![ConfigError::Schema(SchemaError(error))]))?;
+            .map_err(|error| ConfigErrors::new(source, vec![PlacedError::from(error)]))?;
         let mut errors = Vec::new();
         for def in violation {
-            let Some(rule) = self.rules.iter_mut().find(|rule| rule.name == def.rule) else {
-                errors.push(ConfigError::KnownViolationUnknownRule {
-                    rule: def.rule,
-                    from: def.from,
-                    to: def.to,
-                });
+            let Some(rule) = self
+                .rules
+                .iter_mut()
+                .find(|rule| rule.name == *def.get_ref().rule.get_ref())
+            else {
+                let KnownViolationDef { rule, from, to, .. } = def.into_inner();
+                let span = rule.span();
+                errors.push(
+                    ConfigError::KnownViolationUnknownRule {
+                        rule: rule.into_inner(),
+                        from: from.into_inner(),
+                        to: to.into_inner(),
+                    }
+                    .at(span),
+                );
                 continue;
             };
             if let Err(mut entry_errors) = rule.add_known_violation(def, packages) {
@@ -215,7 +225,7 @@ impl Config {
         if errors.is_empty() {
             Ok(())
         } else {
-            Err(ConfigErrors(errors))
+            Err(ConfigErrors::new(source, errors))
         }
     }
 
@@ -240,7 +250,7 @@ impl Config {
     /// [`parse`](Self::parse) does.
     pub(crate) fn parse_for(source: &str, packages: &[Package]) -> Result<Self, ConfigErrors> {
         let ConfigDef { groups, forbid } = toml::from_str(source)
-            .map_err(|error| ConfigErrors(vec![ConfigError::Schema(SchemaError(error))]))?;
+            .map_err(|error| ConfigErrors::new(source, vec![PlacedError::from(error)]))?;
 
         let members: Vec<&Package> = packages
             .iter()
@@ -250,22 +260,22 @@ impl Config {
         let (mut groups, mut errors) = Groups::new(groups);
         errors.extend(groups.check_members(&members));
         // Stable, so each group's own errors stay in order.
-        errors.sort_by(|a, b| a.group().cmp(&b.group()));
+        errors.sort_by(|a, b| a.error.group().cmp(&b.error.group()));
 
         let mut rules = Vec::new();
-        let mut seen = BTreeSet::new();
+        let mut first_uses = BTreeMap::new();
         for def in forbid {
             rules.extend(Rule::new(
                 def,
                 &groups,
                 &members,
                 packages,
-                &mut seen,
+                &mut first_uses,
                 &mut errors,
             ));
         }
         if !errors.is_empty() {
-            return Err(ConfigErrors(errors));
+            return Err(ConfigErrors::new(source, errors));
         }
 
         let warnings = warnings(&groups, &rules, &referred);
@@ -335,7 +345,10 @@ fn read(path: &Path) -> Result<String, LoadConfigError> {
 }
 
 /// Finds the names of the groups referred to by a rule or by another group.
-fn referred_groups(groups: &BTreeMap<String, GroupDef>, rules: &[RuleDef]) -> BTreeSet<String> {
+fn referred_groups(
+    groups: &BTreeMap<Spanned<String>, GroupDef>,
+    rules: &[RuleDef],
+) -> BTreeSet<String> {
     let rule_references = rules.iter().flat_map(RuleDef::selectors);
     groups
         .values()

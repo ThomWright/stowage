@@ -105,12 +105,27 @@ fn an_invalid_config_fails_the_check_with_every_error() {
         path: PathBuf::from("/workspace/stowage.toml"),
         errors,
     });
-    insta::assert_snapshot!(failure.to_string(), @"
+    insta::assert_snapshot!(failure.to_string(), @r#"
     /workspace/stowage.toml is invalid:
-    rule name `no tools` may only contain letters, digits, `-` and `_`
-    `to` of rule `no tools` refers to unknown group `tools`
-    rule `no tools` has an empty `reason`; say why the dependency is forbidden
-    ");
+
+    error: rule name `no tools` may only contain letters, digits, `-` and `_`
+     --> /workspace/stowage.toml:4:8
+      |
+    4 | name = "no tools"
+      |        ^^^^^^^^^^
+
+    error: `to` of rule `no tools` refers to unknown group `tools`
+     --> /workspace/stowage.toml:6:16
+      |
+    6 | to = { group = "tools" }
+      |                ^^^^^^^
+
+    error: rule `no tools` has an empty `reason`; say why the dependency is forbidden
+     --> /workspace/stowage.toml:7:10
+      |
+    7 | reason = ""
+      |          ^^
+    "#);
 }
 
 #[test]

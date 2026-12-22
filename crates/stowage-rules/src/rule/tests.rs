@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use toml::Spanned;
+
 use super::{PathKind, Reach, Rule, RuleDef, Shape};
 use crate::graph::{Origin, Package, PackageId};
 use crate::group::{Group, GroupDef, Groups};
@@ -31,7 +33,7 @@ fn rule(toml: &str) -> Rule {
     let def: RuleDef = toml::from_str(toml).expect("rule has the right shape");
     let packages = [member("a"), member("domain"), member("shared")];
     let members: Vec<&Package> = packages.iter().collect();
-    let defs: BTreeMap<String, GroupDef> = toml::from_str(
+    let defs: BTreeMap<Spanned<String>, GroupDef> = toml::from_str(
         r#"
         sql = { name = "sqlx-core" }
         amqp = { name = "lapin" }
@@ -46,7 +48,7 @@ fn rule(toml: &str) -> Rule {
         &groups,
         &members,
         &packages,
-        &mut BTreeSet::new(),
+        &mut BTreeMap::new(),
         &mut errors,
     );
     assert_eq!(errors, [], "rule is valid");

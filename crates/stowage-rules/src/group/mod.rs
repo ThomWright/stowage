@@ -6,16 +6,18 @@ mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::ops::Range;
 use std::sync::Arc;
 
 use semver::{Version, VersionReq};
-use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
+use serde::de::value::MapAccessDeserializer;
 use serde::de::{Error, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
+use toml::Spanned;
 use wildmatch::WildMatch;
 
-use crate::de::{self, Expected};
-use crate::diagnostic::{ConfigError, GroupId};
+use crate::de::{self, Expected, StringOrList, Strings};
+use crate::diagnostic::{ConfigError, GroupId, Place, PlacedError};
 use crate::graph::Package;
 
 /// A group as written, such as `{ name = "*-tests", workspace = true }`: a definition in the
@@ -30,14 +32,14 @@ use crate::graph::Package;
 )]
 pub(crate) struct GroupDef {
     #[serde(default, deserialize_with = "group_names")]
-    pub(crate) group: Option<Vec<String>>,
+    pub(crate) group: Option<Strings>,
     #[serde(default, deserialize_with = "names")]
-    pub(crate) name: Option<Vec<String>>,
-    pub(crate) version: Option<String>,
+    pub(crate) name: Option<Strings>,
+    pub(crate) version: Option<Spanned<String>>,
     pub(crate) workspace: Option<bool>,
     pub(crate) bin: Option<bool>,
     #[serde(default, deserialize_with = "except")]
-    pub(crate) except: Option<SelectorDef>,
+    pub(crate) except: Option<Spanned<SelectorDef>>,
 }
 
 impl GroupDef {
@@ -53,11 +55,16 @@ impl GroupDef {
     /// Returns the names of the groups referred to by the definition, including those in its
     /// `except`.
     pub(crate) fn references(&self) -> impl Iterator<Item = &String> {
-        let except: Box<dyn Iterator<Item = &String>> = match &self.except {
-            Some(SelectorDef::Group(def)) => Box::new(def.references()),
-            Some(SelectorDef::Names(_)) | None => Box::new(std::iter::empty()),
-        };
-        self.group.iter().flatten().chain(except)
+        let except: Box<dyn Iterator<Item = &String>> =
+            match self.except.as_ref().map(Spanned::get_ref) {
+                Some(SelectorDef::Group(def)) => Box::new(def.references()),
+                Some(SelectorDef::Names(_)) | None => Box::new(std::iter::empty()),
+            };
+        self.group
+            .iter()
+            .flat_map(Spanned::get_ref)
+            .map(Spanned::get_ref)
+            .chain(except)
     }
 }
 
@@ -65,88 +72,115 @@ impl GroupDef {
 #[derive(Debug)]
 pub(crate) enum SelectorDef {
     /// Package names, each a glob.
-    Names(Vec<String>),
+    Names(Strings),
     /// A table with a group's keys.
     Group(Box<GroupDef>),
 }
 
-fn group_names<'de, D: Deserializer<'de>>(
+/// Words the errors for a group's `group`.
+struct GroupNames;
+
+impl Expected for GroupNames {
+    const ITEM: &'static str = "a group name";
+    const VALUE: &'static str = "a group name or a list of them";
+    const TABLE: &'static str = "`group` takes a group name or a list of them";
+}
+
+/// Words the errors for a group's `name`.
+struct Names;
+
+impl Expected for Names {
+    const ITEM: &'static str = "a glob string";
+    const VALUE: &'static str = "a glob string or a list of them";
+    const TABLE: &'static str =
+        "table matchers like `{ regex = \"...\" }` aren't supported; use a glob string";
+}
+
+/// Words the errors for a selector which is a list of package names.
+struct PackageNames;
+
+impl Expected for PackageNames {
+    const ITEM: &'static str = "a package name";
+    const VALUE: &'static str = "a package name or a list of them";
+    const TABLE: &'static str = "a list here takes package names only; to refer to several named groups, write `{ group = [...] }`";
+}
+
+fn group_names<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Strings>, D::Error> {
+    de::strings::<GroupNames, D>(deserializer).map(Some)
+}
+
+fn names<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Strings>, D::Error> {
+    de::strings::<Names, D>(deserializer).map(Some)
+}
+
+fn except<'de, D: Deserializer<'de>>(
     deserializer: D,
-) -> Result<Option<Vec<String>>, D::Error> {
-    de::strings(
-        deserializer,
-        Expected {
-            item: "a group name",
-            value: "a group name or a list of them",
-            table: "`group` takes a group name or a list of them",
-        },
-    )
-    .map(Some)
-}
-
-fn names<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Vec<String>>, D::Error> {
-    de::strings(
-        deserializer,
-        Expected {
-            item: "a glob string",
-            value: "a glob string or a list of them",
-            table: "table matchers like `{ regex = \"...\" }` aren't supported; use a glob string",
-        },
-    )
-    .map(Some)
-}
-
-fn except<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<SelectorDef>, D::Error> {
-    deserializer.deserialize_any(SelectorVisitor).map(Some)
-}
-
-/// Deserialises a rule's `packages`, `from` or `to`, as [`selector`] does, when the key is there.
-pub(crate) fn optional_selector<'de, D: Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<GroupDef>, D::Error> {
+) -> Result<Option<Spanned<SelectorDef>>, D::Error> {
     selector(deserializer).map(Some)
 }
 
-/// Deserialises a rule's `packages`, `from` or `to`: a package name or a list of them (shorthand
-/// for a group with just `name`), or a table with a group's keys.
-fn selector<'de, D: Deserializer<'de>>(deserializer: D) -> Result<GroupDef, D::Error> {
-    Ok(match deserializer.deserialize_any(SelectorVisitor)? {
+/// Deserialises a rule's `packages`, `from` or `to` when the key is there: a package name or a list
+/// of them (shorthand for a group with just `name`), or a table with a group's keys.
+pub(crate) fn optional_selector<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Spanned<GroupDef>>, D::Error> {
+    let selector = selector(deserializer)?;
+    let span = selector.span();
+    let def = match selector.into_inner() {
         SelectorDef::Names(names) => GroupDef {
             name: Some(names),
             ..GroupDef::default()
         },
         SelectorDef::Group(def) => *def,
-    })
+    };
+    Ok(Some(Spanned::new(span, def)))
+}
+
+fn selector<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Spanned<SelectorDef>, D::Error> {
+    let selector = Spanned::<UnspannedSelector>::deserialize(deserializer)?;
+    let span = selector.span();
+    let def = match selector.into_inner() {
+        UnspannedSelector::Names(names) => SelectorDef::Names(names.into_strings(span.clone())),
+        UnspannedSelector::Group(def) => SelectorDef::Group(def),
+    };
+    Ok(Spanned::new(span, def))
+}
+
+/// A [`SelectorDef`] before a name written on its own is given its span, which is the whole selector's.
+enum UnspannedSelector {
+    Names(StringOrList),
+    Group(Box<GroupDef>),
+}
+
+impl<'de> Deserialize<'de> for UnspannedSelector {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(SelectorVisitor)
+    }
 }
 
 struct SelectorVisitor;
 
 impl<'de> Visitor<'de> for SelectorVisitor {
-    type Value = SelectorDef;
+    type Value = UnspannedSelector;
 
     fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("a package name, a list of them, or a table")
     }
 
-    fn visit_str<E: Error>(self, name: &str) -> Result<SelectorDef, E> {
-        Ok(SelectorDef::Names(vec![name.to_owned()]))
+    fn visit_str<E: Error>(self, name: &str) -> Result<UnspannedSelector, E> {
+        Ok(UnspannedSelector::Names(StringOrList::String(
+            name.to_owned(),
+        )))
     }
 
-    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<SelectorDef, A::Error> {
-        let names = de::strings(
-            SeqAccessDeserializer::new(seq),
-            Expected {
-                item: "a package name",
-                value: "a package name or a list of them",
-                table: "a list here takes package names only; to refer to several named groups, write `{ group = [...] }`",
-            },
-        )?;
-        Ok(SelectorDef::Names(names))
+    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<UnspannedSelector, A::Error> {
+        de::list::<PackageNames, A>(seq)
+            .map(|names| UnspannedSelector::Names(StringOrList::List(names)))
     }
 
-    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<SelectorDef, A::Error> {
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<UnspannedSelector, A::Error> {
         GroupDef::deserialize(MapAccessDeserializer::new(map))
-            .map(|def| SelectorDef::Group(Box::new(def)))
+            .map(|def| UnspannedSelector::Group(Box::new(def)))
     }
 }
 
@@ -167,12 +201,17 @@ pub(crate) struct Group {
     bin: Option<bool>,
     /// The package isn't in this group.
     except: Option<Box<Group>>,
+    /// Where the group is in the config file: the name of a named group, or the definition of any
+    /// other. Only the header, for a definition which is a table of its own.
+    span: Range<usize>,
 }
 
 /// A named group referred to by another group, or by a rule.
 #[derive(Debug)]
 struct NamedGroup {
     name: String,
+    /// Where the group is referred to, in the config file.
+    span: Range<usize>,
     group: Arc<Group>,
 }
 
@@ -196,6 +235,8 @@ pub(crate) enum Reference {
 struct NamePattern {
     /// The pattern as written.
     pattern: String,
+    /// Where the pattern is in the config file.
+    span: Range<usize>,
     glob: WildMatch,
 }
 
@@ -217,26 +258,30 @@ impl Groups {
     /// Returns the valid groups, plus an error for each problem in the others. Groups referring to
     /// each other in a cycle get one error for the cycle, and no other errors. Groups referring to
     /// an invalid group are invalid, but get no error for it.
-    pub(crate) fn new(defs: BTreeMap<String, GroupDef>) -> (Self, Vec<ConfigError>) {
+    pub(crate) fn new(mut defs: BTreeMap<Spanned<String>, GroupDef>) -> (Self, Vec<PlacedError>) {
         let mut errors = Vec::new();
-        let defined = defs.keys().cloned().collect();
-        let mut defs: BTreeMap<String, GroupDef> = defs
-            .into_iter()
-            .filter(|(name, _)| {
-                let valid = is_valid_name(name);
-                if !valid {
-                    errors.push(ConfigError::InvalidGroupName {
-                        group: name.clone(),
-                    });
-                }
-                valid
-            })
-            .collect();
-        for cycle in cycles(&defs) {
-            for name in &cycle {
-                defs.remove(name);
+        let defined = defs.keys().map(|name| name.get_ref().clone()).collect();
+        defs.retain(|name, _| {
+            let valid = is_valid_name(name.get_ref());
+            if !valid {
+                errors.push(
+                    ConfigError::InvalidGroupName {
+                        group: name.get_ref().clone(),
+                    }
+                    .at(name.span()),
+                );
             }
-            errors.push(ConfigError::GroupCycle { groups: cycle });
+            valid
+        });
+        for cycle in cycles(&defs) {
+            let mut spans = cycle
+                .iter()
+                .filter_map(|name| defs.remove_entry(name.as_str()))
+                .map(|(name, _)| name.span());
+            if let Some(first) = spans.next() {
+                let place = Place::from(first).with_related(spans);
+                errors.push(ConfigError::GroupCycle { groups: cycle }.at(place));
+            }
         }
         let mut groups = Self {
             valid: BTreeMap::new(),
@@ -244,7 +289,7 @@ impl Groups {
             order: Vec::new(),
         };
         while let Some(name) = defs.keys().next().cloned() {
-            groups.build(&name, &mut defs, &mut errors);
+            groups.build(name.get_ref(), &mut defs, &mut errors);
         }
         (groups, errors)
     }
@@ -253,10 +298,10 @@ impl Groups {
     fn build(
         &mut self,
         name: &str,
-        defs: &mut BTreeMap<String, GroupDef>,
-        errors: &mut Vec<ConfigError>,
+        defs: &mut BTreeMap<Spanned<String>, GroupDef>,
+        errors: &mut Vec<PlacedError>,
     ) {
-        let Some(def) = defs.remove(name) else {
+        let Some((spanned_name, def)) = defs.remove_entry(name) else {
             return;
         };
         let referred: Vec<String> = def.references().cloned().collect();
@@ -264,7 +309,13 @@ impl Groups {
             self.build(name, defs, errors);
         }
         let id = GroupId::Named(name.to_owned());
-        if let Some(group) = Group::new(&id, def, &|name| self.resolve(name), errors) {
+        if let Some(group) = Group::new(
+            &id,
+            spanned_name.span(),
+            def,
+            &|name| self.resolve(name),
+            errors,
+        ) {
             self.valid.insert(name.to_owned(), Arc::new(group));
             self.order.push(name.to_owned());
         }
@@ -275,7 +326,7 @@ impl Groups {
     ///
     /// A group which fails, or refers to one which did, is no longer valid, so the groups and
     /// rules using it get no extra errors for the same cause.
-    pub(crate) fn check_members(&mut self, members: &[&Package]) -> Vec<ConfigError> {
+    pub(crate) fn check_members(&mut self, members: &[&Package]) -> Vec<PlacedError> {
         let mut errors = Vec::new();
         let mut failed = BTreeSet::new();
         for name in &self.order {
@@ -321,9 +372,10 @@ impl Groups {
 
 /// Finds the sets of groups among `defs` which refer to each other in a cycle, including a group
 /// referring to itself. Each set is in name order, and the sets are ordered by their first group.
-fn cycles(defs: &BTreeMap<String, GroupDef>) -> Vec<Vec<String>> {
+fn cycles(defs: &BTreeMap<Spanned<String>, GroupDef>) -> Vec<Vec<String>> {
     let reached: BTreeMap<&str, BTreeSet<&str>> = defs
         .keys()
+        .map(Spanned::get_ref)
         .map(|name| (name.as_str(), reachable(defs, name)))
         .collect();
     let mut cycles = Vec::new();
@@ -345,16 +397,19 @@ fn cycles(defs: &BTreeMap<String, GroupDef>) -> Vec<Vec<String>> {
 
 /// Finds the groups among `defs` reached from the group `start` by following references. `start` is
 /// among them only if it's on a cycle.
-fn reachable<'a>(defs: &'a BTreeMap<String, GroupDef>, start: &'a str) -> BTreeSet<&'a str> {
+fn reachable<'a>(
+    defs: &'a BTreeMap<Spanned<String>, GroupDef>,
+    start: &'a str,
+) -> BTreeSet<&'a str> {
     let mut reached = BTreeSet::new();
     let mut to_visit = vec![start];
     while let Some(current) = to_visit.pop() {
         let referred = defs.get(current).into_iter().flat_map(GroupDef::references);
         for name in referred {
-            if let Some((name, _)) = defs.get_key_value(name)
-                && reached.insert(name.as_str())
+            if let Some((name, _)) = defs.get_key_value(name.as_str())
+                && reached.insert(name.get_ref().as_str())
             {
-                to_visit.push(name);
+                to_visit.push(name.get_ref());
             }
         }
     }
@@ -363,28 +418,31 @@ fn reachable<'a>(defs: &'a BTreeMap<String, GroupDef>, start: &'a str) -> BTreeS
 
 impl Group {
     /// Validates a group, adding each problem to `errors` against `id`. `resolve` finds the
-    /// named groups it refers to.
+    /// named groups it refers to. `span` is what's reported for an error about the group as a
+    /// whole.
     ///
     /// Returns the group if it's valid, or `None` if it isn't, or refers to an invalid group.
     pub(crate) fn new(
         id: &GroupId,
+        span: Range<usize>,
         def: GroupDef,
         resolve: &dyn Fn(&str) -> Reference,
-        errors: &mut Vec<ConfigError>,
+        errors: &mut Vec<PlacedError>,
     ) -> Option<Self> {
         if !def.has_conditions() {
-            errors.push(ConfigError::GroupHasNoConditions { group: id.clone() });
+            errors.push(ConfigError::GroupHasNoConditions { group: id.clone() }.at(span));
             return None;
         }
-        Self::new_with_conditions(id, def, resolve, errors)
+        Self::new_with_conditions(id, span, def, resolve, errors)
     }
 
     /// Validates a group known to have at least one condition, as described on [`Group::new`].
     fn new_with_conditions(
         id: &GroupId,
+        span: Range<usize>,
         def: GroupDef,
         resolve: &dyn Fn(&str) -> Reference,
-        errors: &mut Vec<ConfigError>,
+        errors: &mut Vec<PlacedError>,
     ) -> Option<Self> {
         let GroupDef {
             group: references,
@@ -397,20 +455,26 @@ impl Group {
         let errors_before = errors.len();
         let mut resolved = true;
         let groups = match references {
-            Some(references) if references.is_empty() => {
-                errors.push(ConfigError::EmptyGroupList { group: id.clone() });
+            Some(references) if references.get_ref().is_empty() => {
+                errors
+                    .push(ConfigError::EmptyGroupList { group: id.clone() }.at(references.span()));
                 None
             }
             Some(references) => {
                 let mut groups = Vec::new();
-                for name in references {
+                for name in references.into_inner() {
+                    let span = name.span();
+                    let name = name.into_inner();
                     match resolve(&name) {
-                        Reference::Valid(group) => groups.push(NamedGroup { name, group }),
+                        Reference::Valid(group) => groups.push(NamedGroup { name, span, group }),
                         Reference::Invalid => resolved = false,
-                        Reference::Unknown => errors.push(ConfigError::UnknownGroup {
-                            group: id.clone(),
-                            name,
-                        }),
+                        Reference::Unknown => errors.push(
+                            ConfigError::UnknownGroup {
+                                group: id.clone(),
+                                name,
+                            }
+                            .at(span),
+                        ),
                     }
                 }
                 Some(groups)
@@ -418,48 +482,49 @@ impl Group {
             None => None,
         };
         let names = match names {
-            Some(patterns) if patterns.is_empty() => {
-                errors.push(ConfigError::EmptyNameList { group: id.clone() });
+            Some(patterns) if patterns.get_ref().is_empty() => {
+                errors.push(ConfigError::EmptyNameList { group: id.clone() }.at(patterns.span()));
                 None
             }
-            Some(patterns) => Some(NamePattern::parse_all(id, &patterns, errors)),
+            Some(patterns) => Some(NamePattern::parse_all(id, patterns.into_inner(), errors)),
             None => None,
         };
         let version = version.and_then(|version| {
-            VersionReq::parse(&version)
+            VersionReq::parse(version.get_ref())
                 .map_err(|error| {
-                    errors.push(ConfigError::InvalidVersion {
-                        group: id.clone(),
-                        version,
-                        problem: error.to_string(),
-                    });
+                    let span = version.span();
+                    errors.push(
+                        ConfigError::InvalidVersion {
+                            group: id.clone(),
+                            version: version.into_inner(),
+                            problem: error.to_string(),
+                        }
+                        .at(span),
+                    );
                 })
                 .ok()
         });
-        let except_def = match except {
-            Some(SelectorDef::Names(patterns)) if patterns.is_empty() => {
-                errors.push(ConfigError::EmptyExceptList { group: id.clone() });
-                None
-            }
-            Some(SelectorDef::Names(patterns)) => Some(GroupDef {
-                name: Some(patterns),
-                ..GroupDef::default()
-            }),
-            Some(SelectorDef::Group(def)) if !def.has_conditions() => {
-                errors.push(ConfigError::ExceptHasNoConditions { group: id.clone() });
-                None
-            }
-            Some(SelectorDef::Group(def)) => Some(*def),
-            None => None,
-        };
-        let except = match except_def {
-            Some(def) => {
-                let except = Self::new_with_conditions(id, def, resolve, errors);
-                resolved &= except.is_some();
-                except.map(Box::new)
-            }
-            None => None,
-        };
+        let except = except.and_then(|except| {
+            let span = except.span();
+            let def = match except.into_inner() {
+                SelectorDef::Names(patterns) if patterns.get_ref().is_empty() => {
+                    errors.push(ConfigError::EmptyExceptList { group: id.clone() }.at(span));
+                    return None;
+                }
+                SelectorDef::Names(patterns) => GroupDef {
+                    name: Some(patterns),
+                    ..GroupDef::default()
+                },
+                SelectorDef::Group(def) if !def.has_conditions() => {
+                    errors.push(ConfigError::ExceptHasNoConditions { group: id.clone() }.at(span));
+                    return None;
+                }
+                SelectorDef::Group(def) => *def,
+            };
+            let except = Self::new_with_conditions(id, span, def, resolve, errors);
+            resolved &= except.is_some();
+            except.map(Box::new)
+        });
         (resolved && errors.len() == errors_before).then_some(Self {
             groups,
             names,
@@ -467,6 +532,7 @@ impl Group {
             workspace,
             bin,
             except,
+            span,
         })
     }
 
@@ -560,23 +626,27 @@ impl Group {
     ///
     /// Only a group claiming to hold members is checked: one with `workspace = true`, or a
     /// rule's `from`, whose packages are only checked if they're members.
-    pub(crate) fn member_errors(&self, id: &GroupId, members: &[&Package]) -> Vec<ConfigError> {
+    pub(crate) fn member_errors(&self, id: &GroupId, members: &[&Package]) -> Vec<PlacedError> {
         if !members.iter().any(|member| self.matches(member)) {
-            return vec![ConfigError::GroupMatchesNoMembers { group: id.clone() }];
+            return vec![
+                ConfigError::GroupMatchesNoMembers { group: id.clone() }.at(self.span.clone()),
+            ];
         }
-        let unmatched_references =
-            self.unmatched_references(members)
-                .map(|name| ConfigError::ReferenceMatchesNoMembers {
-                    group: id.clone(),
-                    name: name.to_owned(),
-                });
-        let unmatched_names =
-            self.unmatched_names(members)
-                .map(|pattern| ConfigError::PatternMatchesNoMembers {
-                    group: id.clone(),
-                    pattern: pattern.to_owned(),
-                });
-        let mut errors: Vec<ConfigError> = unmatched_references.chain(unmatched_names).collect();
+        let unmatched_references = self.unmatched_references(members).map(|named| {
+            ConfigError::ReferenceMatchesNoMembers {
+                group: id.clone(),
+                name: named.name.clone(),
+            }
+            .at(named.span.clone())
+        });
+        let unmatched_names = self.unmatched_names(members).map(|pattern| {
+            ConfigError::PatternMatchesNoMembers {
+                group: id.clone(),
+                pattern: pattern.pattern.clone(),
+            }
+            .at(pattern.span.clone())
+        });
+        let mut errors: Vec<PlacedError> = unmatched_references.chain(unmatched_names).collect();
         if let Some(except) = &self.except {
             errors.extend(except.except_errors(id, &self.members_meeting_conditions(members)));
         }
@@ -588,27 +658,31 @@ impl Group {
     /// and name patterns, as described on [`ConfigError::ExceptReferenceMatchesNoMembers`] and
     /// [`ConfigError::ExceptMatchesNoMembers`], or the `except` as a whole if it has neither. An
     /// `except` inside it is checked as a whole. Each error is against `id`, the group's.
-    fn except_errors(&self, id: &GroupId, members: &[&Package]) -> Vec<ConfigError> {
-        let leaves_out_none = || ConfigError::ExceptLeavesOutNoMembers { group: id.clone() };
-        let mut errors: Vec<ConfigError> = if self.groups.is_none() && self.names.is_none() {
+    fn except_errors(&self, id: &GroupId, members: &[&Package]) -> Vec<PlacedError> {
+        let leaves_out_none = |except: &Self| {
+            ConfigError::ExceptLeavesOutNoMembers { group: id.clone() }.at(except.span.clone())
+        };
+        let mut errors: Vec<PlacedError> = if self.groups.is_none() && self.names.is_none() {
             let leaves_out_any = members.iter().any(|member| self.matches(member));
             (!leaves_out_any)
-                .then(leaves_out_none)
+                .then(|| leaves_out_none(self))
                 .into_iter()
                 .collect()
         } else {
-            let unmatched_references = self.unmatched_references(members).map(|name| {
+            let unmatched_references = self.unmatched_references(members).map(|named| {
                 ConfigError::ExceptReferenceMatchesNoMembers {
                     group: id.clone(),
-                    name: name.to_owned(),
+                    name: named.name.clone(),
                 }
+                .at(named.span.clone())
             });
-            let unmatched_names =
-                self.unmatched_names(members)
-                    .map(|pattern| ConfigError::ExceptMatchesNoMembers {
-                        group: id.clone(),
-                        pattern: pattern.to_owned(),
-                    });
+            let unmatched_names = self.unmatched_names(members).map(|pattern| {
+                ConfigError::ExceptMatchesNoMembers {
+                    group: id.clone(),
+                    pattern: pattern.pattern.clone(),
+                }
+                .at(pattern.span.clone())
+            });
             unmatched_references.chain(unmatched_names).collect()
         };
         if let Some(nested) = &self.except {
@@ -617,7 +691,7 @@ impl Group {
                 .iter()
                 .any(|member| nested.matches(member));
             if !nested_leaves_out_any {
-                errors.push(leaves_out_none());
+                errors.push(leaves_out_none(nested));
             }
         }
         errors
@@ -638,30 +712,25 @@ impl Group {
     fn unmatched_references<'a>(
         &'a self,
         members: &'a [&Package],
-    ) -> impl Iterator<Item = &'a str> {
-        self.groups
-            .iter()
-            .flatten()
-            .filter(|named| {
-                !members.iter().any(|member| {
-                    named.group.matches(member) && self.meets_other_conditions(member)
-                })
-            })
-            .map(|named| named.name.as_str())
+    ) -> impl Iterator<Item = &'a NamedGroup> {
+        self.groups.iter().flatten().filter(|named| {
+            !members
+                .iter()
+                .any(|member| named.group.matches(member) && self.meets_other_conditions(member))
+        })
     }
 
     /// Finds the group's name patterns which don't match any of `members` meeting its
     /// `workspace`, `bin` and `version` conditions.
-    fn unmatched_names<'a>(&'a self, members: &'a [&Package]) -> impl Iterator<Item = &'a str> {
-        self.names
-            .iter()
-            .flatten()
-            .filter(|pattern| {
-                !members
-                    .iter()
-                    .any(|member| pattern.matches(member) && self.meets_other_conditions(member))
-            })
-            .map(|pattern| pattern.pattern.as_str())
+    fn unmatched_names<'a>(
+        &'a self,
+        members: &'a [&Package],
+    ) -> impl Iterator<Item = &'a NamePattern> {
+        self.names.iter().flatten().filter(|pattern| {
+            !members
+                .iter()
+                .any(|member| pattern.matches(member) && self.meets_other_conditions(member))
+        })
     }
 }
 
@@ -675,12 +744,17 @@ pub(crate) fn is_valid_name(name: &str) -> bool {
 
 impl NamePattern {
     /// Parses each of `patterns`, adding an error to `errors` for each that's invalid.
-    fn parse_all(id: &GroupId, patterns: &[String], errors: &mut Vec<ConfigError>) -> Vec<Self> {
+    fn parse_all(
+        id: &GroupId,
+        patterns: Vec<Spanned<String>>,
+        errors: &mut Vec<PlacedError>,
+    ) -> Vec<Self> {
         patterns
-            .iter()
+            .into_iter()
             .filter_map(|pattern| {
+                let span = pattern.span();
                 Self::parse(id, pattern)
-                    .map_err(|error| errors.push(error))
+                    .map_err(|error| errors.push(error.at(span)))
                     .ok()
             })
             .collect()
@@ -692,7 +766,9 @@ impl NamePattern {
     /// Rejecting those characters means syntax such as `[abc]` or `{a,b}` fails loudly instead of
     /// silently matching nothing, and adding that syntax later can't change what an existing
     /// pattern matches.
-    fn parse(id: &GroupId, pattern: &str) -> Result<Self, ConfigError> {
+    fn parse(id: &GroupId, pattern: Spanned<String>) -> Result<Self, ConfigError> {
+        let span = pattern.span();
+        let pattern = pattern.into_inner();
         let group = || id.clone();
         if pattern.is_empty() {
             return Err(ConfigError::EmptyPattern { group: group() });
@@ -702,7 +778,7 @@ impl NamePattern {
         if pattern.starts_with('!') {
             return Err(ConfigError::PrefixNegation {
                 group: group(),
-                pattern: pattern.to_owned(),
+                pattern,
             });
         }
         if let Some(character) = pattern
@@ -711,13 +787,14 @@ impl NamePattern {
         {
             return Err(ConfigError::InvalidPattern {
                 group: group(),
-                pattern: pattern.to_owned(),
+                pattern,
                 character,
             });
         }
         Ok(Self {
-            pattern: pattern.to_owned(),
-            glob: WildMatch::new(&normalise(pattern)),
+            glob: WildMatch::new(&normalise(&pattern)),
+            pattern,
+            span,
         })
     }
 

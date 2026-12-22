@@ -9,7 +9,7 @@ use std::io;
 use std::path::Path;
 
 use super::{Config, LoadConfigError, choose_config, config_candidates};
-use crate::diagnostic::ConfigError;
+use crate::diagnostic::{ConfigError, ConfigErrors};
 use crate::workspace::Workspace;
 use crate::workspace::fixtures::{fixture, fixture_dir};
 use crate::{EntryLocation, UnusedEntry, Violation};
@@ -31,9 +31,20 @@ fn load(
     )
 }
 
+/// Returns the errors found by [`known_violation_errors`], without their places.
+fn errors(config: &str, known_violations: &str, workspace: &Workspace) -> Vec<ConfigError> {
+    known_violation_errors(config, known_violations, workspace)
+        .into_iter()
+        .collect()
+}
+
 /// Loads a config and returns the errors in its known violations file, which must be the file
 /// reported as invalid.
-fn errors(config: &str, known_violations: &str, workspace: &Workspace) -> Vec<ConfigError> {
+fn known_violation_errors(
+    config: &str,
+    known_violations: &str,
+    workspace: &Workspace,
+) -> ConfigErrors {
     match load(config, Some(known_violations), workspace) {
         Err(LoadConfigError::Invalid { path, errors }) => {
             assert_eq!(
@@ -41,7 +52,7 @@ fn errors(config: &str, known_violations: &str, workspace: &Workspace) -> Vec<Co
                 Some("stowage-violations.toml".as_ref()),
                 "the known violations file should be the invalid one"
             );
-            errors.0
+            errors
         }
         other => panic!("expected an invalid known violations file, got {other:?}"),
     }
@@ -222,14 +233,13 @@ mod loading {
             package = "db-pool"
             brought-in-by = "orders-db"
         "#;
-        let messages: Vec<String> = errors(config, known, fixture("orders"))
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        insta::assert_snapshot!(messages.join("\n"), @"
+        let invalid = known_violation_errors(config, known, fixture("orders"));
+        insta::assert_snapshot!(invalid.messages_with_places(), @r#"
         rule `package-rule`: known violation `orders-db` → `db-pool`: a rule with `packages` needs `package` and `brought-in-by`, not `from` and `to`
+            at 4: "orders-db", 5: "db-pool"
         rule `dependency-rule`: known violation of `db-pool` brought in by `orders-db`: a rule with `from` and `to` needs `from` and `to`, not `package` and `brought-in-by`
-        ");
+            at 10: "orders-db", 9: "db-pool"
+        "#);
     }
 
     #[test]
@@ -240,7 +250,7 @@ mod loading {
             let [ConfigError::Schema(error)] = &errors[..] else {
                 panic!("expected a schema error, got {errors:?}");
             };
-            error.0.message().to_owned()
+            error.to_string()
         };
         insta::assert_snapshot!(
             [
@@ -282,14 +292,13 @@ mod loading {
             package = "serde"
             brought-in-by = "orders-db"
         "#;
-        let messages: Vec<String> = errors(config, known, fixture("orders"))
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        insta::assert_snapshot!(messages.join("\n"), @"
+        let invalid = known_violation_errors(config, known, fixture("orders"));
+        insta::assert_snapshot!(invalid.messages_with_places(), @r#"
         rule `r`: known violation of `db-pool` brought in by `serde`: `serde` isn't a workspace member
+            at 5: "serde"
         rule `r`: known violation `orders-db` → `serde`: `serde` isn't forbidden by the rule
-        ");
+            at 9: "serde"
+        "#);
     }
 
     #[test]
@@ -351,7 +360,8 @@ mod loading {
             to = "orders-api"
             reason = "  "
         "#;
-        let errors = errors(config, known, fixture("orders-broken"));
+        let invalid = known_violation_errors(config, known, fixture("orders-broken"));
+        let errors: Vec<ConfigError> = invalid.iter().cloned().collect();
         let entry = |from: &str, to: &str| ("r".to_owned(), from.to_owned(), to.to_owned());
         let (rule, from, to) = entry("orders-api", "orders-db");
         let from_not_source = ConfigError::KnownViolationFromNotSource { rule, from, to };
@@ -378,15 +388,20 @@ mod loading {
                 empty_reason,
             ]
         );
-        let messages: Vec<String> = errors.iter().map(ToString::to_string).collect();
-        insta::assert_snapshot!(messages.join("\n"), @"
+        insta::assert_snapshot!(invalid.messages_with_places(), @r#"
         known violation `orders-domain` → `orders-db` is for an unknown rule, `nope`
+            at 3: "nope"
         rule `r`: known violation `orders-api` → `orders-db`: `orders-api` isn't one of the rule's sources
+            at 9: "orders-api"
         rule `r`: known violation `orders-domain` → `tokio`: `tokio` isn't forbidden by the rule
+            at 15: "tokio"
         rule `r`: known violation `orders-domain` → `orders-ids` is also in the rule's `allow`; keep it in one: `allow` if it's intended, or here if it's debt
+            at 17: [[violation]]
         rule `r`: more than one known violation for `orders_domain` → `orders-db`
+            at 27: [[violation]], 22: [[violation]]
         rule `r`: known violation `orders-domain` → `orders-api` has an empty `reason`; say why, or leave it out
-        ");
+            at 36: "  "
+        "#);
     }
 }
 

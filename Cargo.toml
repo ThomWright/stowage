@@ -42,6 +42,7 @@ let_underscore_must_use = "warn"
 unused_result_ok = "warn"
 
 [workspace.dependencies]
+annotate-snippets = "0.12.18"
 anstream = "1.0.1"
 anstyle = "1.0.15"
 anyhow = "1.0.105"

@@ -1,15 +1,26 @@
 use std::collections::BTreeMap;
 
-use super::{GroupDef, Groups};
+use toml::Spanned;
+
+use super::{Group, GroupDef, Groups};
 use crate::diagnostic::{ConfigError, GroupId};
 use crate::graph::{Origin, Package, PackageId};
 
 fn parse(toml: &str) -> Groups {
-    let defs: BTreeMap<String, GroupDef> =
+    let defs: BTreeMap<Spanned<String>, GroupDef> =
         toml::from_str(toml).expect("groups have the right shape");
     let (groups, errors) = Groups::new(defs);
     assert_eq!(errors, [], "groups are valid");
     groups
+}
+
+/// Finds the errors for `group`, called `id`, in a workspace with `members`.
+fn member_errors(group: &Group, id: &GroupId, members: &[&Package]) -> Vec<ConfigError> {
+    group
+        .member_errors(id, members)
+        .into_iter()
+        .map(|problem| problem.error)
+        .collect()
 }
 
 /// Builds a workspace member with only a lib target.
@@ -297,7 +308,7 @@ fn name_patterns_are_checked_against_members_meeting_the_other_conditions() {
         pattern: pattern.to_owned(),
     };
     assert_eq!(
-        group.member_errors(&id, &[&cli, &tool, &domain]),
+        member_errors(group, &id, &[&cli, &tool, &domain]),
         [pattern("orders-domain"), pattern("orders-typo")]
     );
 }
@@ -311,7 +322,7 @@ fn except_patterns_are_checked_against_members_meeting_the_conditions() {
     let id = GroupId::Named("cli".to_owned());
     let group = groups.get("cli").expect("group exists");
     assert_eq!(
-        group.member_errors(&id, &[&cli, &tool, &domain]),
+        member_errors(group, &id, &[&cli, &tool, &domain]),
         [ConfigError::ExceptMatchesNoMembers {
             group: id.clone(),
             pattern: "orders-domain".to_owned()
@@ -335,10 +346,8 @@ fn each_part_of_an_except_table_is_checked_against_members_meeting_the_condition
     let members = [&cli, &tool, &domain];
     let errors = |name: &str| {
         let id = GroupId::Named(name.to_owned());
-        groups
-            .get(name)
-            .expect("group exists")
-            .member_errors(&id, &members)
+        let group = groups.get(name).expect("group exists");
+        member_errors(group, &id, &members)
     };
     assert_eq!(
         errors("cli"),
@@ -364,8 +373,13 @@ fn only_groups_with_workspace_true_are_checked_against_the_members() {
         renamed = { name = "orders-domain", workspace = true }
         "#,
     );
+    let errors: Vec<ConfigError> = groups
+        .check_members(&[&member("app")])
+        .into_iter()
+        .map(|problem| problem.error)
+        .collect();
     assert_eq!(
-        groups.check_members(&[&member("app")]),
+        errors,
         [ConfigError::GroupMatchesNoMembers {
             group: GroupId::Named("renamed".to_owned())
         }]

@@ -5,12 +5,48 @@
 //! something which is probably a mistake, such as a group no rule uses, but the rules are still
 //! checked.
 
+mod snippet;
+
 use std::fmt;
 use std::ops::Range;
+use std::path::Path;
 
-/// Every problem found in a config, one per line when displayed.
+use annotate_snippets::Renderer;
+
+/// Every problem found in a config file.
+///
+/// Displayed as a report of several lines, to print on its own: each error starts with `error:`, and
+/// is followed by the lines of the file it's about.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ConfigErrors(pub(crate) Vec<ConfigError>);
+pub struct ConfigErrors {
+    errors: Vec<PlacedError>,
+    /// The text of the file.
+    source: String,
+}
+
+/// An error with its place in the config file, if it's known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PlacedError {
+    pub(crate) error: ConfigError,
+    place: Option<Place>,
+}
+
+/// Where an error is in the text of a config file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Place {
+    /// The span of what's wrong, in bytes.
+    span: Range<usize>,
+    /// Other parts of the file which help to explain the error.
+    related: Vec<Related>,
+}
+
+/// A part of a config file which helps to explain an error elsewhere in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Related {
+    span: Range<usize>,
+    /// What the part has to do with the error, if it isn't clear from the message.
+    label: Option<&'static str>,
+}
 
 /// A problem with a config that stops it being used.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -425,9 +461,10 @@ impl fmt::Display for GroupId {
     }
 }
 
-/// A config file isn't valid TOML, or doesn't have the structure of one.
+/// A config file isn't valid TOML, or doesn't have the structure of one. Displayed as only the
+/// message, without the lines it's about.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error(transparent)]
+#[error("{}", .0.message())]
 pub struct SchemaError(pub(crate) toml::de::Error);
 
 /// Something in a config that is probably a mistake, but doesn't stop it being used.
@@ -458,6 +495,14 @@ fn cycle_message(groups: &[String]) -> String {
 }
 
 impl ConfigError {
+    /// Pairs the error with its place in the config file.
+    pub(crate) fn at(self, place: impl Into<Place>) -> PlacedError {
+        PlacedError {
+            error: self,
+            place: Some(place.into()),
+        }
+    }
+
     /// Returns the name of the `[groups]` group containing the error, if any. Errors in a rule have
     /// none, even if they're about a group in the rule.
     pub(crate) fn group(&self) -> Option<&str> {
@@ -512,10 +557,115 @@ impl SchemaError {
     }
 }
 
+impl Place {
+    /// Adds the parts of the file at `spans`, which are as much a part of the error.
+    pub(crate) fn with_related(mut self, spans: impl IntoIterator<Item = Range<usize>>) -> Self {
+        self.related
+            .extend(spans.into_iter().map(|span| Related { span, label: None }));
+        self
+    }
+
+    /// Adds the part of the file at `span`, with a `label` saying what it has to do with the error.
+    pub(crate) fn with_labelled(mut self, span: Range<usize>, label: &'static str) -> Self {
+        self.related.push(Related {
+            span,
+            label: Some(label),
+        });
+        self
+    }
+
+    /// Returns the line number and text of each of the place's spans in `source`: what's wrong,
+    /// then the related parts.
+    #[cfg(test)]
+    fn lines(&self, source: &str) -> Vec<String> {
+        std::iter::once(&self.span)
+            .chain(self.related.iter().map(|related| &related.span))
+            .map(|span| {
+                let line = source[..span.start].matches('\n').count() + 1;
+                format!("{line}: {}", &source[span.clone()])
+            })
+            .collect()
+    }
+}
+
+impl From<Range<usize>> for Place {
+    fn from(span: Range<usize>) -> Self {
+        Self {
+            span,
+            related: Vec::new(),
+        }
+    }
+}
+
+impl From<toml::de::Error> for PlacedError {
+    fn from(error: toml::de::Error) -> Self {
+        let error = SchemaError(error);
+        let place = error.span().map(Place::from);
+        Self {
+            error: ConfigError::Schema(error),
+            place,
+        }
+    }
+}
+
 impl ConfigErrors {
+    /// Collects the `errors` found in a config file whose text is `source`.
+    pub(crate) fn new(source: &str, errors: Vec<PlacedError>) -> Self {
+        Self {
+            errors,
+            source: source.to_owned(),
+        }
+    }
+
     /// Every problem found.
-    pub fn iter(&self) -> std::slice::Iter<'_, ConfigError> {
-        self.0.iter()
+    pub fn iter(&self) -> impl Iterator<Item = &ConfigError> {
+        self.errors.iter().map(|placed| &placed.error)
+    }
+
+    /// Returns the errors as they're displayed, with ANSI colours, and with `path` shown as their
+    /// file. The colours are there whether or not the output supports them.
+    pub fn coloured(&self, path: impl AsRef<Path>) -> impl fmt::Display {
+        fmt::from_fn(move |f| self.write(Some(path.as_ref()), &snippet::COLOURED, f))
+    }
+
+    /// Returns the errors as they're displayed, with `path` shown as their file.
+    pub(crate) fn in_file(&self, path: &Path) -> impl fmt::Display {
+        fmt::from_fn(move |f| self.write(Some(path), &snippet::PLAIN, f))
+    }
+
+    /// Returns each error's message, followed by the line number and text of each part of its place.
+    #[cfg(test)]
+    pub(crate) fn messages_with_places(&self) -> String {
+        let lines: Vec<String> = self
+            .errors
+            .iter()
+            .map(|PlacedError { error, place }| {
+                let place = place.as_ref().expect("the error has a place");
+                format!("{error}\n    at {}", place.lines(&self.source).join(", "))
+            })
+            .collect();
+        lines.join("\n")
+    }
+
+    fn write(
+        &self,
+        path: Option<&Path>,
+        renderer: &Renderer,
+        f: &mut fmt::Formatter<'_>,
+    ) -> fmt::Result {
+        for (index, PlacedError { error, place }) in self.errors.iter().enumerate() {
+            if index > 0 {
+                f.write_str("\n\n")?;
+            }
+            f.write_str(&snippet::draw(
+                &error.to_string(),
+                place.as_ref(),
+                &self.source,
+                path,
+                renderer,
+            ))?;
+        }
+        Ok(())
     }
 }
 
@@ -524,29 +674,15 @@ impl IntoIterator for ConfigErrors {
     type IntoIter = std::vec::IntoIter<ConfigError>;
 
     fn into_iter(self) -> Self::IntoIter {
-        self.0.into_iter()
-    }
-}
-
-impl<'a> IntoIterator for &'a ConfigErrors {
-    type Item = &'a ConfigError;
-    type IntoIter = std::slice::Iter<'a, ConfigError>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.0.iter()
+        let errors: Vec<ConfigError> = self.errors.into_iter().map(|placed| placed.error).collect();
+        errors.into_iter()
     }
 }
 
 impl std::error::Error for ConfigErrors {}
 
 impl fmt::Display for ConfigErrors {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (index, error) in self.0.iter().enumerate() {
-            if index > 0 {
-                writeln!(formatter)?;
-            }
-            write!(formatter, "{error}")?;
-        }
-        Ok(())
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.write(None, &snippet::PLAIN, f)
     }
 }

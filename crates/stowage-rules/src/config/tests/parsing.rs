@@ -2,6 +2,8 @@
 //! workspace: members `api`, `domain` and `shared`, none of which has a bin target, and external
 //! packages `dual`, `serde` and `sqlx-core`.
 
+use std::path::Path;
+
 use crate::graph::{Origin, Package, PackageId};
 use crate::{Config, ConfigError, ConfigWarning, GroupId};
 
@@ -40,12 +42,15 @@ fn errors(toml: &str) -> Vec<ConfigError> {
         .collect()
 }
 
-/// Returns the message of the single schema error in `toml`.
+/// Returns the single schema error in `toml`, as it's displayed.
 fn schema_error(toml: &str) -> String {
-    match errors(toml).as_slice() {
-        [ConfigError::Schema(error)] => error.to_string(),
-        other => panic!("expected one schema error, got {other:?}"),
-    }
+    let invalid = Config::parse_for(toml, &packages()).expect_err("config is invalid");
+    let errors: Vec<&ConfigError> = invalid.iter().collect();
+    assert!(
+        matches!(errors[..], [ConfigError::Schema(_)]),
+        "expected one schema error, got {errors:?}"
+    );
+    invalid.to_string()
 }
 
 fn s(value: &str) -> String {
@@ -238,20 +243,18 @@ fn a_group_may_be_called_workspace() {
 
 #[test]
 fn schema_errors_point_at_the_problem() {
-    insta::assert_snapshot!(schema_error("[groups"), @"
-    TOML parse error at line 1, column 8
+    insta::assert_snapshot!(schema_error("[groups"), @r#"
+    error: unclosed table, expected `]`
       |
     1 | [groups
       |        ^
-    unclosed table, expected `]`
-    ");
-    insta::assert_snapshot!(schema_error("[rules]"), @"
-    TOML parse error at line 1, column 2
+    "#);
+    insta::assert_snapshot!(schema_error("[rules]"), @r#"
+    error: unknown field `rules`, expected `groups` or `forbid`
       |
     1 | [rules]
       |  ^^^^^
-    unknown field `rules`, expected `groups` or `forbid`
-    ");
+    "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
@@ -260,24 +263,22 @@ fn schema_errors_point_at_the_problem() {
         reason = "r"
         level = "warn"
     "#), @r#"
-    TOML parse error at line 7, column 9
+    error: unknown field `level`, expected one of `name`, `packages`, `from`, `to`, `transitive`, `kinds`, `reason`, `allow`
       |
     7 |         level = "warn"
       |         ^^^^^
-    unknown field `level`, expected one of `name`, `packages`, `from`, `to`, `transitive`, `kinds`, `reason`, `allow`
     "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
         from = "domain"
         to = "serde"
-    "#), @"
-    TOML parse error at line 2, column 9
+    "#), @r#"
+    error: missing field `reason`
       |
     2 |         [[forbid]]
       |         ^^^^^^^^^^
-    missing field `reason`
-    ");
+    "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
@@ -286,11 +287,10 @@ fn schema_errors_point_at_the_problem() {
         transitive = "yes"
         reason = "r"
     "#), @r#"
-    TOML parse error at line 6, column 22
+    error: invalid type: string "yes", expected a boolean
       |
     6 |         transitive = "yes"
       |                      ^^^^^
-    invalid type: string "yes", expected a boolean
     "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
@@ -300,11 +300,10 @@ fn schema_errors_point_at_the_problem() {
         kinds = ["normal", "test"]
         reason = "r"
     "#), @r#"
-    TOML parse error at line 6, column 28
+    error: unknown variant `test`, expected one of `normal`, `build`, `dev`
       |
     6 |         kinds = ["normal", "test"]
       |                            ^^^^^^
-    unknown variant `test`, expected one of `normal`, `build`, `dev`
     "#);
 }
 
@@ -318,11 +317,10 @@ fn rule_schema_errors_point_at_the_problem() {
         to = ["serde", { group = "sql" }]
         reason = "r"
     "#), @r#"
-    TOML parse error at line 5, column 24
+    error: a list here takes package names only; to refer to several named groups, write `{ group = [...] }`
       |
     5 |         to = ["serde", { group = "sql" }]
       |                        ^^^^^^^^^^^^^^^^^
-    a list here takes package names only; to refer to several named groups, write `{ group = [...] }`
     "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
@@ -331,11 +329,10 @@ fn rule_schema_errors_point_at_the_problem() {
         to = ["serde", 5]
         reason = "r"
     "#), @r#"
-    TOML parse error at line 5, column 24
+    error: invalid type: integer `5`, expected a package name
       |
     5 |         to = ["serde", 5]
       |                        ^
-    invalid type: integer `5`, expected a package name
     "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
@@ -343,13 +340,12 @@ fn rule_schema_errors_point_at_the_problem() {
         from = "domain"
         to = 5
         reason = "r"
-    "#), @"
-    TOML parse error at line 5, column 14
+    "#), @r#"
+    error: invalid type: integer `5`, expected a package name, a list of them, or a table
       |
     5 |         to = 5
       |              ^
-    invalid type: integer `5`, expected a package name, a list of them, or a table
-    ");
+    "#);
 }
 
 #[test]
@@ -362,11 +358,10 @@ fn group_reference_schema_errors_point_at_the_problem() {
         to = "serde"
         reason = "r"
     "#), @r#"
-    TOML parse error at line 4, column 18
+    error: unknown field `not`, expected one of `group`, `name`, `version`, `workspace`, `bin`, `except`
       |
     4 |         from = { not = "api" }
       |                  ^^^
-    unknown field `not`, expected one of `group`, `name`, `version`, `workspace`, `bin`, `except`
     "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
@@ -375,11 +370,10 @@ fn group_reference_schema_errors_point_at_the_problem() {
         to = "serde"
         reason = "r"
     "#), @r#"
-    TOML parse error at line 4, column 26
+    error: `group` takes a group name or a list of them
       |
     4 |         from = { group = { name = "api" } }
       |                          ^^^^^^^^^^^^^^^^
-    `group` takes a group name or a list of them
     "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
@@ -388,11 +382,10 @@ fn group_reference_schema_errors_point_at_the_problem() {
         to = "serde"
         reason = "r"
     "#), @r#"
-    TOML parse error at line 4, column 35
+    error: invalid type: integer `5`, expected a group name
       |
     4 |         from = { group = ["core", 5] }
       |                                   ^
-    invalid type: integer `5`, expected a group name
     "#);
 }
 
@@ -400,76 +393,67 @@ fn group_reference_schema_errors_point_at_the_problem() {
 fn group_schema_errors_point_at_the_problem() {
     insta::assert_snapshot!(schema_error(r#"[groups]
         domain = "orders-domain""#), @r#"
-    TOML parse error at line 2, column 18
+    error: invalid type: string "orders-domain", expected a table of conditions, such as `{ name = "*-tests" }`
       |
     2 |         domain = "orders-domain"
       |                  ^^^^^^^^^^^^^^^
-    invalid type: string "orders-domain", expected a table of conditions, such as `{ name = "*-tests" }`
     "#);
     insta::assert_snapshot!(schema_error(r#"[groups]
         domain = { name = "orders-domain", tag = "domain" }"#), @r#"
-    TOML parse error at line 2, column 44
+    error: unknown field `tag`, expected one of `group`, `name`, `version`, `workspace`, `bin`, `except`
       |
     2 |         domain = { name = "orders-domain", tag = "domain" }
       |                                            ^^^
-    unknown field `tag`, expected one of `group`, `name`, `version`, `workspace`, `bin`, `except`
     "#);
     insta::assert_snapshot!(schema_error(r#"[groups]
         infrastructure = { group = ["sql", 5] }"#), @r#"
-    TOML parse error at line 2, column 44
+    error: invalid type: integer `5`, expected a group name
       |
     2 |         infrastructure = { group = ["sql", 5] }
       |                                            ^
-    invalid type: integer `5`, expected a group name
     "#);
     insta::assert_snapshot!(schema_error(r#"[groups]
         a = { workspace = "yes" }"#), @r#"
-    TOML parse error at line 2, column 27
+    error: invalid type: string "yes", expected a boolean
       |
     2 |         a = { workspace = "yes" }
       |                           ^^^^^
-    invalid type: string "yes", expected a boolean
     "#);
     insta::assert_snapshot!(schema_error(r#"[groups]
         a = { name = ["x", 5] }"#), @r#"
-    TOML parse error at line 2, column 28
+    error: invalid type: integer `5`, expected a glob string
       |
     2 |         a = { name = ["x", 5] }
       |                            ^
-    invalid type: integer `5`, expected a glob string
     "#);
     insta::assert_snapshot!(schema_error(r#"[groups]
         a = { name = ["x", ["y"]] }"#), @r#"
-    TOML parse error at line 2, column 28
+    error: invalid type: sequence, expected a glob string
       |
     2 |         a = { name = ["x", ["y"]] }
       |                            ^^^^^
-    invalid type: sequence, expected a glob string
     "#);
     insta::assert_snapshot!(schema_error(r#"[groups]
         a = { name = { regex = "^svc-.*$" } }"#), @r#"
-    TOML parse error at line 2, column 22
+    error: table matchers like `{ regex = "..." }` aren't supported; use a glob string
       |
     2 |         a = { name = { regex = "^svc-.*$" } }
       |                      ^^^^^^^^^^^^^^^^^^^^^^
-    table matchers like `{ regex = "..." }` aren't supported; use a glob string
     "#);
     insta::assert_snapshot!(schema_error(r#"[groups]
         a = { name = ["serde", { regex = "^serde_.*" }] }"#), @r#"
-    TOML parse error at line 2, column 32
+    error: table matchers like `{ regex = "..." }` aren't supported; use a glob string
       |
     2 |         a = { name = ["serde", { regex = "^serde_.*" }] }
       |                                ^^^^^^^^^^^^^^^^^^^^^^^
-    table matchers like `{ regex = "..." }` aren't supported; use a glob string
     "#);
     // `except` takes what `from` and `to` take, so a list is of package names only.
     insta::assert_snapshot!(schema_error(r#"[groups]
         a = { workspace = true, except = ["api", { group = "tests" }] }"#), @r#"
-    TOML parse error at line 2, column 50
+    error: a list here takes package names only; to refer to several named groups, write `{ group = [...] }`
       |
     2 |         a = { workspace = true, except = ["api", { group = "tests" }] }
       |                                                  ^^^^^^^^^^^^^^^^^^^
-    a list here takes package names only; to refer to several named groups, write `{ group = [...] }`
     "#);
 }
 
@@ -1420,26 +1404,24 @@ fn package_rule_schema_errors_point_at_the_problem() {
         packages = "serde"
         from = "domain"
         reason = "r"
-    "#), @"
-    TOML parse error at line 2, column 9
+    "#), @r#"
+    error: a rule with `packages` can't have `from`, `to` or `transitive`: it forbids packages, not dependencies
       |
     2 |         [[forbid]]
       |         ^^^^^^^^^^
-    a rule with `packages` can't have `from`, `to` or `transitive`: it forbids packages, not dependencies
-    ");
+    "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
         packages = "serde"
         transitive = true
         reason = "r"
-    "#), @"
-    TOML parse error at line 2, column 9
+    "#), @r#"
+    error: a rule with `packages` can't have `from`, `to` or `transitive`: it forbids packages, not dependencies
       |
     2 |         [[forbid]]
       |         ^^^^^^^^^^
-    a rule with `packages` can't have `from`, `to` or `transitive`: it forbids packages, not dependencies
-    ");
+    "#);
     // Package rules can't have entries yet.
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
@@ -1447,36 +1429,33 @@ fn package_rule_schema_errors_point_at_the_problem() {
         packages = "serde"
         reason = "r"
         allow = [{ from = "domain", to = "serde", reason = "r" }]
-    "#), @"
-    TOML parse error at line 2, column 9
+    "#), @r#"
+    error: a rule with `packages` can't have `allow` entries
       |
     2 |         [[forbid]]
       |         ^^^^^^^^^^
-    a rule with `packages` can't have `allow` entries
-    ");
+    "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
         reason = "r"
-    "#), @"
-    TOML parse error at line 2, column 9
+    "#), @r#"
+    error: missing field `packages`, or `from` and `to`
       |
     2 |         [[forbid]]
       |         ^^^^^^^^^^
-    missing field `packages`, or `from` and `to`
-    ");
+    "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
         from = "domain"
         reason = "r"
-    "#), @"
-    TOML parse error at line 2, column 9
+    "#), @r#"
+    error: missing field `to`
       |
     2 |         [[forbid]]
       |         ^^^^^^^^^^
-    missing field `to`
-    ");
+    "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
         name = "r"
@@ -1484,11 +1463,10 @@ fn package_rule_schema_errors_point_at_the_problem() {
         reason = "r"
         packagez = "tokio"
     "#), @r#"
-    TOML parse error at line 6, column 9
+    error: unknown field `packagez`, expected one of `name`, `packages`, `from`, `to`, `transitive`, `kinds`, `reason`, `allow`
       |
     6 |         packagez = "tokio"
       |         ^^^^^^^^
-    unknown field `packagez`, expected one of `name`, `packages`, `from`, `to`, `transitive`, `kinds`, `reason`, `allow`
     "#);
 }
 
@@ -1653,20 +1631,18 @@ fn an_allow_entry_without_a_reason_or_with_an_unknown_key_is_a_schema_error() {
     insta::assert_snapshot!(schema_error(&rule_allowing(
         r#"[{ from = "api", to = "serde" }]"#
     )), @r#"
-    TOML parse error at line 7, column 18
+    error: missing field `reason`
       |
     7 |         allow = [{ from = "api", to = "serde" }]
       |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-    missing field `reason`
     "#);
     insta::assert_snapshot!(schema_error(&rule_allowing(
         r#"[{ from = "api", to = "serde", reason = "r", kinds = ["dev"] }]"#
     )), @r#"
-    TOML parse error at line 7, column 62
+    error: unknown field `kinds`, expected one of `from`, `to`, `reason`
       |
     7 |         allow = [{ from = "api", to = "serde", reason = "r", kinds = ["dev"] }]
       |                                                              ^^^^^
-    unknown field `kinds`, expected one of `from`, `to`, `reason`
     "#);
 }
 
@@ -1708,12 +1684,89 @@ fn allow_errors_say_which_entry_is_wrong() {
         &packages(),
     )
     .expect_err("config is invalid");
-    insta::assert_snapshot!(invalid.to_string(), @"
+    insta::assert_snapshot!(invalid.messages_with_places(), @r#"
     rule `no-infrastructure`: `allow` entry for `shared` → `serde`: `shared` isn't one of the rule's sources
+        at 8: "shared"
     rule `no-infrastructure`: `allow` entry for `api` → `dual`: `dual` isn't forbidden by the rule
+        at 9: "dual"
     rule `no-infrastructure`: `allow` entry for `api` → `serde` has an empty `reason`; say why the dependency is allowed
+        at 10: ""
     rule `no-infrastructure`: `allow` has more than one entry for `API` → `serde`
-    ");
+        at 11: { from = "API", to = "serde", reason = "r" }, 10: { from = "api", to = "serde", reason = "" }
+    "#);
+}
+
+// How errors are displayed.
+
+#[test]
+fn errors_show_the_lines_they_are_about() {
+    let toml = r#"[groups]
+a = { group = "b" }
+b = { group = "a" }
+
+[[forbid]]
+name = "tools-stay-out"
+from = { workspace = true, except = ["api", "é"] }
+to = { group = "tols" }
+reason = "r"
+
+[[forbid]]
+name = "tools-stay-out"
+from = "api"
+to = "serde"
+reason = "r"
+"#;
+    let invalid = Config::parse_for(toml, &packages()).expect_err("config is invalid");
+    insta::assert_snapshot!(invalid.to_string(), @r#"
+    error: groups `a` and `b` refer to each other
+      |
+    2 | a = { group = "b" }
+      | ^
+    3 | b = { group = "a" }
+      | -
+
+    error: `from` of rule `tools-stay-out`: `except` pattern `é` doesn't leave out any workspace member in the group; is it misspelt?
+      |
+    7 | from = { workspace = true, except = ["api", "é"] }
+      |                                             ^^^
+
+    error: `to` of rule `tools-stay-out` refers to unknown group `tols`
+      |
+    8 | to = { group = "tols" }
+      |                ^^^^^^
+
+    error: rule name `tools-stay-out` is used by more than one rule
+       |
+     6 | name = "tools-stay-out"
+       |        ---------------- first here
+    ...
+    12 | name = "tools-stay-out"
+       |        ^^^^^^^^^^^^^^^^
+    "#);
+}
+
+#[test]
+fn windows_line_endings_make_no_difference() {
+    let toml = "[groups]\na = {}\nb = { name = \"\" }\n";
+    let displayed = |toml: &str| {
+        Config::parse_for(toml, &packages())
+            .expect_err("config is invalid")
+            .to_string()
+    };
+    assert_eq!(displayed(&toml.replace('\n', "\r\n")), displayed(toml));
+}
+
+#[test]
+fn coloured_errors_differ_only_in_their_colours() {
+    let source = "[groups]\na = {}\nb = { name = \"\" }";
+    let invalid = Config::parse_for(source, &packages()).expect_err("config is invalid");
+    let path = Path::new("stowage.toml");
+    let coloured = invalid.coloured(path).to_string();
+    assert!(coloured.contains('\x1b'), "{coloured:?}");
+    assert_eq!(
+        anstream::adapter::strip_str(&coloured).to_string(),
+        invalid.in_file(path).to_string()
+    );
 }
 
 // Warnings.
@@ -1814,7 +1867,7 @@ fn groups_are_warned_about_before_a_config_without_rules() {
 }
 
 #[test]
-fn messages_name_the_group_or_rule_and_the_problem() {
+fn errors_in_groups_name_the_group_and_say_where_the_problem_is() {
     let invalid = Config::parse_for(
         r#"
         [groups]
@@ -1842,7 +1895,59 @@ fn messages_name_the_group_or_rule_and_the_problem() {
         typo = { name = ["domain", "sahred"], workspace = true }
         leave-out = { workspace = true, except = "sahred" }
         negated = { name = "!api" }
+        leave-out-nothing-back = { workspace = true, except = { name = "api", except = { workspace = false } } }
+        "#,
+        &packages(),
+    )
+    .expect_err("config is invalid");
+    insta::assert_snapshot!(invalid.messages_with_places(), @r#"
+    group `chain` refers to unknown group `absent`
+        at 4: "absent"
+    group `d`: name pattern `x y` contains ` `; patterns may only contain letters, digits, `-`, `_`, `*` and `?`
+        at 15: "x y"
+    group `e`: name pattern is empty
+        at 16: ""
+    group `f`: the list of package names is empty, so it would match nothing
+        at 17: []
+    group `g` has no `name`, `version`, `group`, `workspace` or `bin`, so it would match every package; for every workspace member, write `{ workspace = true }`
+        at 18: g
+    group name `g h` may only contain letters, digits, `-` and `_`
+        at 3: "g h"
+    group `h`: `except` is an empty list, so it leaves nothing out; remove it
+        at 19: []
+    group `hollow`: the list of groups is empty, so it would match nothing
+        at 5: []
+    group `leave-out`: `except` pattern `sahred` doesn't leave out any workspace member in the group; is it misspelt?
+        at 25: "sahred"
+    group `leave-out-all`: `except` has no `name`, `version`, `group`, `workspace` or `bin`, so it would leave out every package
+        at 20: {}
+    group `leave-out-externals`: `except` doesn't leave out any workspace member in the group, so it has no effect
+        at 21: { workspace = false }
+    group `leave-out-nothing-back`: `except` doesn't leave out any workspace member in the group, so it has no effect
+        at 27: { workspace = false }
+    group `leave-out-outsiders`: `except` group `outsiders` doesn't leave out any workspace member in the group; is it the right group?
+        at 22: "outsiders"
+    group `loop` refers to itself
+        at 6: loop
+    group `mixed`: group `outsiders` doesn't hold any workspace member in the group; is it the right group?
+        at 9: "outsiders"
+    group `negated`: name pattern `!api` starts with `!`, but a `!` prefix doesn't negate; to leave packages out of a group, use `except`
+        at 26: "!api"
+    groups `p` and `q` refer to each other
+        at 10: p, 11: q
+    groups `r1`, `r2` and `r3` refer to each other
+        at 12: r1, 13: r2, 14: r3
+    group `renamed` doesn't match any workspace member; was a package renamed?
+        at 23: renamed
+    group `typo`: name pattern `sahred` doesn't match any workspace member in the group; is it misspelt?
+        at 24: "sahred"
+    "#);
+}
 
+#[test]
+fn errors_in_rules_name_the_rule_and_say_where_the_problem_is() {
+    let invalid = Config::parse_for(
+        r#"
         [[forbid]]
         name = "no sql"
         from = { group = [] }
@@ -1865,38 +1970,32 @@ fn messages_name_the_group_or_rule_and_the_problem() {
         &packages(),
     )
     .expect_err("config is invalid");
-    insta::assert_snapshot!(invalid.to_string(), @"
-    group `chain` refers to unknown group `absent`
-    group `d`: name pattern `x y` contains ` `; patterns may only contain letters, digits, `-`, `_`, `*` and `?`
-    group `e`: name pattern is empty
-    group `f`: the list of package names is empty, so it would match nothing
-    group `g` has no `name`, `version`, `group`, `workspace` or `bin`, so it would match every package; for every workspace member, write `{ workspace = true }`
-    group name `g h` may only contain letters, digits, `-` and `_`
-    group `h`: `except` is an empty list, so it leaves nothing out; remove it
-    group `hollow`: the list of groups is empty, so it would match nothing
-    group `leave-out`: `except` pattern `sahred` doesn't leave out any workspace member in the group; is it misspelt?
-    group `leave-out-all`: `except` has no `name`, `version`, `group`, `workspace` or `bin`, so it would leave out every package
-    group `leave-out-externals`: `except` doesn't leave out any workspace member in the group, so it has no effect
-    group `leave-out-outsiders`: `except` group `outsiders` doesn't leave out any workspace member in the group; is it the right group?
-    group `loop` refers to itself
-    group `mixed`: group `outsiders` doesn't hold any workspace member in the group; is it the right group?
-    group `negated`: name pattern `!api` starts with `!`, but a `!` prefix doesn't negate; to leave packages out of a group, use `except`
-    groups `p` and `q` refer to each other
-    groups `r1`, `r2` and `r3` refer to each other
-    group `renamed` doesn't match any workspace member; was a package renamed?
-    group `typo`: name pattern `sahred` doesn't match any workspace member in the group; is it misspelt?
+    insta::assert_snapshot!(invalid.messages_with_places(), @r#"
     rule name `no sql` may only contain letters, digits, `-` and `_`
+        at 3: "no sql"
     `from` of rule `no sql`: the list of groups is empty, so it would match nothing
+        at 4: []
     `to` of rule `no sql` refers to unknown group `missing`
+        at 5: "missing"
     rule `no sql`: `kinds` is empty, so the rule would check nothing
+        at 6: []
     rule `no sql` has an empty `reason`; say why the dependency is forbidden
+        at 7: " "
     rule name `no sql` may only contain letters, digits, `-` and `_`
+        at 10: "no sql"
     rule name `no sql` is used by more than one rule
+        at 10: "no sql", 3: "no sql"
     `from` of rule `inline` doesn't match any workspace member; was a package renamed?
+        at 17: "domian"
     `to` of rule `inline`: name pattern `sqlx core` contains ` `; patterns may only contain letters, digits, `-`, `_`, `*` and `?`
+        at 18: "sqlx core"
     `to` of rule `inline`: name pattern `!serde` starts with `!`, but a `!` prefix doesn't negate; to leave packages out of a group, use `except`
-    ");
+        at 18: "!serde"
+    "#);
+}
 
+#[test]
+fn warnings_name_the_problem() {
     let unused = r#"
         [groups]
         amqp = { name = "lapin" }
@@ -1929,11 +2028,14 @@ fn an_invalid_version_is_an_error() {
         &packages(),
     )
     .expect_err("config is invalid");
-    insta::assert_snapshot!(invalid.to_string(), @"
+    insta::assert_snapshot!(invalid.messages_with_places(), @r#"
     group `old`: `one` isn't a valid version requirement: unexpected character 'o' while parsing major version number
+        at 3: "one"
     `from` of rule `r`: `` isn't a valid version requirement: unexpected end of input while parsing major version number
+        at 7: ""
     `to` of rule `r`: `>1 <2` isn't a valid version requirement: expected comma after major version number, found '<'
-    ");
+        at 8: ">1 <2"
+    "#);
 }
 
 #[test]
@@ -1942,11 +2044,10 @@ fn a_version_must_be_a_string() {
         [groups]
         old = { name = "serde", version = 1 }
     "#), @r#"
-    TOML parse error at line 3, column 43
+    error: invalid type: integer `1`, expected a string
       |
     3 |         old = { name = "serde", version = 1 }
       |                                           ^
-    invalid type: integer `1`, expected a string
     "#);
 }
 
@@ -1968,9 +2069,12 @@ fn a_version_is_one_of_the_conditions_checked_against_workspace_members() {
         &packages(),
     )
     .expect_err("config is invalid");
-    insta::assert_snapshot!(invalid.to_string(), @"
+    insta::assert_snapshot!(invalid.messages_with_places(), @r#"
     group `all-but-released`: `except` doesn't leave out any workspace member in the group, so it has no effect
+        at 4: { version = ">=1" }
     group `released` doesn't match any workspace member; was a package renamed?
+        at 3: released
     `from` of rule `r` doesn't match any workspace member; was a package renamed?
-    ");
+        at 8: { name = "api", version = "0.2" }
+    "#);
 }
