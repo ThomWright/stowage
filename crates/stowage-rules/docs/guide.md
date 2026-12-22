@@ -6,7 +6,10 @@ The [glossary] defines the terms used here.
 
 ## Rules
 
-Each `[[forbid]]` table is a rule. A dependency rule forbids dependencies between packages, and a package rule forbids packages altogether.
+Each `[[forbid]]` table is a rule. There are two kinds, for two different questions:
+
+- **Who may depend on this package?** Use a [dependency rule](#dependency-rules), with `from` and `to`. For example, the domain can't depend on a SQL client, but other packages can.
+- **Should this package be in the build at all?** Use a [package rule](#package-rules), with `packages`. For example, nothing should bring in `openssl-sys`, even through another package.
 
 ### Dependency rules
 
@@ -237,9 +240,7 @@ For example, this rule keeps test-only packages to dev-dependencies:
 ```toml
 [[forbid]]
 name = "test-only-packages-stay-in-tests"
-from = { workspace = true }
-to = ["insta", "proptest"]
-transitive = true
+packages = ["insta", "proptest"]
 kinds = ["normal", "build"]
 reason = "Test-only packages don't belong in what users build."
 ```
