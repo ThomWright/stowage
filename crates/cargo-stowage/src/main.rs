@@ -12,7 +12,7 @@ use std::process::ExitCode;
 use anstyle::{AnsiColor, Style};
 use anyhow::Context as _;
 use clap::{Args, ColorChoice, Parser, Subcommand};
-use stowage_rules::{Config, Report, Violation, Workspace};
+use stowage_rules::{Config, LoadConfigError, Report, Violation, Workspace};
 
 /// A rule is broken, or an exception or known violation doesn't match any violation.
 const FAILED: u8 = 1;
@@ -125,6 +125,11 @@ fn main() -> ExitCode {
         Command::Baseline { inputs, print } => baseline(inputs, *print),
     };
     result.unwrap_or_else(|error| {
+        if let Some(LoadConfigError::Invalid { path, errors }) = error.downcast_ref() {
+            // Separates the errors from the progress messages.
+            anstream::eprintln!("\n{}", errors.coloured(relative(path)));
+            return ExitCode::from(ERROR);
+        }
         // The alternate form includes the error's causes, such as Cargo's own error, which ends with
         // a newline.
         anstream::eprintln!(

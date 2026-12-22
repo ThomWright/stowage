@@ -121,6 +121,26 @@ fn a_missing_config_is_a_load_failure() {
     assert_eq!(outcome.code, Some(2));
 }
 
+#[test]
+fn an_invalid_config_is_a_load_failure_which_shows_where_the_errors_are() {
+    // The config is found at an absolute path, and shown relative to the current directory.
+    let outcome = check(&fixture_dir("invalid-config"), &[]);
+
+    assert!(
+        outcome.stderr.starts_with(
+            "Loading the workspace...\n\nerror: rule name `no tools` may only contain"
+        ),
+        "{}",
+        outcome.stderr
+    );
+    assert!(
+        outcome.stderr.contains("--> stowage.toml:6:16"),
+        "{}",
+        outcome.stderr
+    );
+    assert_eq!(outcome.code, Some(2));
+}
+
 /// Cargo's own error is the cause, and says what to fix.
 #[test]
 fn a_workspace_which_cant_be_loaded_is_a_load_failure_with_cargos_error() {
@@ -243,6 +263,7 @@ fn colours_are_left_out_when_standard_error_is_not_a_terminal() {
     for (fixture, args) in [
         ("unused-entry", &[][..]),
         ("no-config", &["--color", "auto"]),
+        ("invalid-config", &[]),
     ] {
         let outcome = check(&fixture_dir(fixture), args);
 
@@ -262,6 +283,7 @@ fn the_result_is_coloured_when_colour_is_always_on() {
             format!("{red}error[nothing-depends-on-lib]"),
         ),
         ("no-config", format!("{red}error")),
+        ("invalid-config", format!("{red}error")),
     ] {
         let outcome = check(&fixture_dir(fixture), &["--color", "always"]);
 
