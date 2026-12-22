@@ -12,7 +12,7 @@ use serde::Deserialize;
 use toml::Spanned;
 
 use crate::diagnostic::{ConfigError, GroupId, Place, PlacedError};
-use crate::graph::{EdgeKind, Package};
+use crate::graph::{Edge, EdgeKind, Package};
 use crate::group::{Group, GroupDef, Groups, is_valid_name};
 
 use def::{EntryKeys, ShapeDef};
@@ -79,22 +79,32 @@ pub(crate) enum Reach {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PathKind {
-    /// Every edge on the path is a normal dependency, so the target is linked into the source
-    /// package.
+    /// Every edge on the path is a normal dependency, and `cargo build` builds all of it, so the
+    /// target is linked into the source package.
     Normal,
-    /// The path doesn't start with a dev edge, and has at least one build edge, so the target
-    /// only runs at build time.
+    /// The path has at least one build edge, and `cargo build` builds all of it, so the target only
+    /// runs at build time.
     Build,
-    /// The path starts with a dev edge, so the target only exists in the source package's tests,
-    /// examples and benches.
+    /// The path is only built for the source package's tests, examples and benches: it starts with a
+    /// dev-dependency, or has a dependency turned on only by a dev-dependency's features.
     Dev,
 }
 
 impl PathKind {
     const ALL: [Self; 3] = [Self::Normal, Self::Build, Self::Dev];
 
-    /// Returns the kind of a path made of just one edge of `kind`.
-    pub(crate) fn of_edge(kind: EdgeKind) -> Self {
+    /// Returns the kind of a path made of just `edge`.
+    pub(crate) fn of_edge(edge: &Edge) -> Self {
+        if edge.dev_only {
+            Self::Dev
+        } else {
+            Self::of_edge_kind(edge.kind)
+        }
+    }
+
+    /// Returns the kind of a path made of just one edge of `kind`, in the normal build unless it's a
+    /// dev edge.
+    pub(crate) fn of_edge_kind(kind: EdgeKind) -> Self {
         match kind {
             EdgeKind::Normal => Self::Normal,
             EdgeKind::Build => Self::Build,

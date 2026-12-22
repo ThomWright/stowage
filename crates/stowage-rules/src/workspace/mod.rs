@@ -44,6 +44,9 @@ use guppy::{DependencyKind, MetadataCommand};
 /// `cargo tree -p <member> --all-features -e normal,build,dev --target all` shows, except that
 /// a dependency on a package with no lib target is left out, as Cargo ignores it when building.
 ///
+/// It's also resolved without its dev-dependencies, as `cargo build` does, since they can turn on
+/// features of its other dependencies. What's only there with them is [dev](crate::PathKind::Dev).
+///
 /// Features are resolved as Cargo's resolver 2 does. On a workspace using resolver 1, such as a
 /// virtual workspace without `resolver = "2"`, Cargo may turn on features which Stowage leaves off,
 /// since resolver 1 unifies features across build dependencies, dev-dependencies and platforms.
@@ -92,6 +95,7 @@ type FeatureNode<'g> = (FeatureId<'g>, Platform);
 pub(crate) struct MemberFeatures<'g> {
     features: &'g Features,
     member: &'g guppy::PackageId,
+    build: Build,
     /// The platform the workspace member is built for.
     platform: Platform,
     /// Each feature with the features which turn it on, as described on [`turned_on_by`].
@@ -168,7 +172,7 @@ impl Workspace {
         let packages = metadata.iter().map(package).collect();
 
         let members: Vec<PackageMetadata<'_>> = graph.workspace().iter().collect();
-        let resolutions = resolve_all(&graph, &members, &indexes, &cargo_options())?;
+        let resolutions = resolve_all(&graph, &members, &indexes)?;
 
         Ok(Self {
             root: graph.workspace().root().as_std_path().to_owned(),
@@ -221,13 +225,17 @@ impl Features {
             .find(|link| link.to().id() == to && is_optional(link, edge))
     }
 
-    /// Resolves the features in the resolution of `member`, which must be a workspace member.
+    /// Resolves the features in `build` of `member`, which must be a workspace member.
     /// `None` if they can't be resolved, which doesn't happen, as the member was resolved with the
     /// same options when the graph was loaded. Debug builds panic instead.
     ///
     /// Features are resolved again for each call, rather than kept from loading, because keeping
     /// every member's features makes loading a big workspace much slower.
-    pub(crate) fn member_features(&self, member: PackageIndex) -> Option<MemberFeatures<'_>> {
+    pub(crate) fn member_features(
+        &self,
+        member: PackageIndex,
+        build: Build,
+    ) -> Option<MemberFeatures<'_>> {
         let member = &self.guppy_ids[member.index()];
         let metadata = self.guppy.metadata(member);
         debug_assert!(metadata.is_ok(), "a member has no metadata: {metadata:?}");
@@ -235,7 +243,7 @@ impl Features {
         let cargo_set = CargoSet::new(
             metadata.to_feature_set(StandardFeatures::All),
             self.guppy.feature_graph().resolve_none(),
-            &cargo_options(),
+            &cargo_options(build),
         );
         debug_assert!(
             cargo_set.is_ok(),
@@ -245,9 +253,11 @@ impl Features {
         Some(MemberFeatures {
             features: self,
             member,
+            build,
             platform: member_platform(&metadata),
             turned_on_by: turned_on_by(
                 member,
+                build,
                 cargo_set.target_features(),
                 cargo_set.host_features(),
             ),
@@ -257,9 +267,9 @@ impl Features {
 
 impl MemberFeatures<'_> {
     /// Finds the shortest chain of features turning on the dependency of `edge`, if it's
-    /// [optional](Features::is_optional). `edge` must be in the workspace member's resolution.
-    /// `None` if it isn't optional, or no chain turns it on, which doesn't happen for an edge in
-    /// the member's resolution. Debug builds panic instead of returning `None` for an optional
+    /// [optional](Features::is_optional). `edge` must be in the build whose features these
+    /// are. `None` if it isn't optional, or no chain turns it on, which doesn't happen for an edge
+    /// in the build. Debug builds panic instead of returning `None` for an optional
     /// edge.
     pub(crate) fn chain(&self, edge: Edge) -> Option<FeatureChain> {
         let link = self.features.optional_link(edge)?;
@@ -288,7 +298,8 @@ impl MemberFeatures<'_> {
         }
         debug_assert!(
             false,
-            "no chain of features turns on optional edge {edge:?}"
+            "no chain of features turns on optional edge {edge:?} in the {:?} build",
+            self.build
         );
         None
     }
@@ -364,12 +375,19 @@ impl From<BuildPlatform> for Platform {
     }
 }
 
-/// Returns the options for resolving a workspace member as described on [`Workspace`].
-fn cargo_options() -> CargoOptions<'static> {
+/// One of the two builds of a workspace member, as described on [`Resolution`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Build {
+    Normal,
+    Dev,
+}
+
+/// Returns the options for resolving `build` of a workspace member as described on [`Workspace`].
+fn cargo_options(build: Build) -> CargoOptions<'static> {
     let mut options = CargoOptions::new();
     options
         .set_resolver(CargoResolverVersion::V2)
-        .set_include_dev(true)
+        .set_include_dev(build == Build::Dev)
         // `Any` is the union of all platforms. `Always`, their intersection, would drop every
         // `cfg(...)` dependency.
         .set_host_platform(PlatformSpec::Any)
@@ -383,7 +401,6 @@ fn resolve_all(
     graph: &PackageGraph,
     members: &[PackageMetadata<'_>],
     indexes: &HashMap<guppy::PackageId, PackageIndex>,
-    options: &CargoOptions<'_>,
 ) -> Result<Vec<Resolution>, guppy::Error> {
     // Each workspace member's resolution is independent of the others, so they're shared out
     // between threads, one for each available core.
@@ -398,7 +415,7 @@ fn resolve_all(
             let Some(member) = members.get(index) else {
                 return resolved;
             };
-            resolved.push((index, resolve(graph, member, indexes, options)));
+            resolved.push((index, resolve(graph, member, indexes)));
         }
     };
     let mut resolved = thread::scope(|scope| {
@@ -419,26 +436,64 @@ fn resolve_all(
         .collect()
 }
 
+/// Resolves both builds of `member`.
 fn resolve(
     graph: &PackageGraph,
     member: &PackageMetadata<'_>,
     indexes: &HashMap<guppy::PackageId, PackageIndex>,
-    options: &CargoOptions<'_>,
 ) -> Result<Resolution, guppy::Error> {
-    let initials = member.to_feature_set(StandardFeatures::All);
-    let cargo_set = CargoSet::new(initials, graph.feature_graph().resolve_none(), options)?;
-    // Every package returned by guppy is one of `graph.packages()`, so it's always in `indexes`.
-    let node = |package: &PackageMetadata<'_>, platform| Node {
-        package: indexes[package.id()],
-        platform,
+    let cargo_set = |build| {
+        CargoSet::new(
+            member.to_feature_set(StandardFeatures::All),
+            graph.feature_graph().resolve_none(),
+            &cargo_options(build),
+        )
+    };
+    let normal = cargo_set(Build::Normal)?;
+    // Without dev-dependencies the two builds are the same, and resolving is slow.
+    let dev = if member.direct_links().any(|link| link.dev().is_present()) {
+        Some(cargo_set(Build::Dev)?)
+    } else {
+        None
     };
 
+    let mut resolved = edges(&normal, indexes, false);
+    if let Some(dev) = &dev {
+        for edge in edges(dev, indexes, true) {
+            let in_normal_build = Edge {
+                dev_only: false,
+                ..edge
+            };
+            if !resolved.contains(&in_normal_build) {
+                resolved.insert(edge);
+            }
+        }
+    }
+
+    Ok(Resolution {
+        source: indexes[member.id()],
+        platform: member_platform(member),
+        #[cfg(test)]
+        features: features(dev.as_ref().unwrap_or(&normal), indexes),
+        #[cfg(test)]
+        normal_features: features(&normal, indexes),
+        edges: resolved,
+    })
+}
+
+/// Collects the edges of `cargo_set`, each with `dev_only`.
+fn edges(
+    cargo_set: &CargoSet<'_>,
+    indexes: &HashMap<guppy::PackageId, PackageIndex>,
+    dev_only: bool,
+) -> BTreeSet<Edge> {
     let mut edges = BTreeSet::new();
     let mut add = |link: &PackageLink<'_>, from: Platform, to: Platform, kind: EdgeKind| {
         edges.insert(Edge {
-            from: node(&link.from(), from),
-            to: node(&link.to(), to),
+            from: node(indexes, &link.from(), from),
+            to: node(indexes, &link.to(), to),
             kind,
+            dev_only,
         });
     };
     for link in cargo_set.target_links() {
@@ -463,13 +518,20 @@ fn resolve(
         add(&link, Platform::Host, Platform::Host, declared_kind(&link));
     }
 
-    Ok(Resolution {
-        source: indexes[member.id()],
-        platform: member_platform(member),
-        #[cfg(test)]
-        features: features(&cargo_set, node),
-        edges,
-    })
+    edges
+}
+
+/// Returns the node of `package` on `platform`. Every package returned by guppy is one of its
+/// graph's packages, so it's always in `indexes`.
+fn node(
+    indexes: &HashMap<guppy::PackageId, PackageIndex>,
+    package: &PackageMetadata<'_>,
+    platform: Platform,
+) -> Node {
+    Node {
+        package: indexes[package.id()],
+        platform,
+    }
 }
 
 /// Maps each feature in a workspace member's resolution with the features which turn it on, from
@@ -481,6 +543,7 @@ fn resolve(
 /// dependency on a proc macro.
 fn turned_on_by<'g>(
     member: &guppy::PackageId,
+    build: Build,
     target: &FeatureSet<'g>,
     host: &FeatureSet<'g>,
 ) -> HashMap<FeatureNode<'g>, Vec<FeatureNode<'g>>> {
@@ -520,8 +583,9 @@ fn turned_on_by<'g>(
         let (from, to) = (from.feature_id(), to.feature_id());
         for declared in DECLARED_KINDS {
             // A dependency's dev-dependencies are never built.
-            let built = declared != DependencyKind::Development || from.package_id() == member;
-            if built && !link.status_for_kind(declared).is_never() {
+            let followed = declared != DependencyKind::Development
+                || (build == Build::Dev && from.package_id() == member);
+            if followed && !link.status_for_kind(declared).is_never() {
                 for &(from_platform, to_platform, _) in declared_edges(declared, proc_macro) {
                     links.push(((from, from_platform), (to, to_platform)));
                 }
@@ -595,15 +659,15 @@ fn declared_edges(
 
 /// Collects the named features enabled on each node of `cargo_set`.
 #[cfg(test)]
-fn features<'g>(
-    cargo_set: &CargoSet<'g>,
-    node: impl Fn(&PackageMetadata<'g>, Platform) -> Node,
+fn features(
+    cargo_set: &CargoSet<'_>,
+    indexes: &HashMap<guppy::PackageId, PackageIndex>,
 ) -> BTreeMap<Node, BTreeSet<String>> {
     let mut features = BTreeMap::new();
     for (platform, feature_set) in cargo_set.all_features() {
         for list in feature_set.packages_with_features(DependencyDirection::Forward) {
             features.insert(
-                node(list.package(), platform.into()),
+                node(indexes, list.package(), platform.into()),
                 list.named_features().map(str::to_owned).collect(),
             );
         }

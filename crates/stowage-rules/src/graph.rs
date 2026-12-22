@@ -190,19 +190,34 @@ pub(crate) struct Edge {
     pub(crate) from: Node,
     pub(crate) to: Node,
     pub(crate) kind: EdgeKind,
+    /// Only in the source's dev build, as described on [`Resolution`]. Always true for a dev edge.
+    pub(crate) dev_only: bool,
 }
 
 /// What Cargo builds for one workspace member: the member and its dependencies, direct and
 /// transitive, each built for a platform, and the dependency edges between them.
+///
+/// It covers two builds:
+///
+/// - The **normal build** is what `cargo build` builds, without the source's dev-dependencies.
+/// - The **dev build** is what Cargo builds for the source's tests, examples and benches. It has
+///   everything in the normal build, and the dev-dependencies.
+///
+/// A dev-dependency can turn on a feature of a package which is in both, and that feature can turn
+/// on an optional dependency. So a normal or build edge can be only in the dev build too.
 #[derive(Debug)]
 pub(crate) struct Resolution {
     pub(crate) source: PackageIndex,
     /// The platform the source is built for.
     pub(crate) platform: Platform,
-    /// Every node in the resolution, with the named features enabled on it. Not built outside
+    /// Every node in the dev build, with the named features enabled on it. Not built outside
     /// tests, because copying every feature name of every node, for every workspace member, is a
     /// large part of loading a big workspace.
     #[cfg(test)]
     pub(crate) features: BTreeMap<Node, BTreeSet<String>>,
+    /// Every node in the normal build, with the named features enabled on it.
+    #[cfg(test)]
+    pub(crate) normal_features: BTreeMap<Node, BTreeSet<String>>,
+    /// The edges of both builds. No two differ only in [`dev_only`](Edge::dev_only).
     pub(crate) edges: BTreeSet<Edge>,
 }

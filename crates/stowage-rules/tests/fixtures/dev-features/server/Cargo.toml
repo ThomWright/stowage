@@ -1,0 +1,12 @@
+[package]
+name = "server"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+common = { path = "../../external/common" }
+metrics = { path = "../../external/metrics" }
+
+[dev-dependencies]
+common = { path = "../../external/common", features = ["extra"] }

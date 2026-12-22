@@ -1,8 +1,9 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
+use super::Build;
 use super::fixtures::{fixture, fixture_dir, fixture_manifest};
-use crate::graph::{EdgeKind, Graph, Origin, Platform, Resolution};
+use crate::graph::{EdgeKind, Graph, Node, Origin, Platform, Resolution};
 
 fn resolution<'a>(graph: &'a Graph, source: &str) -> &'a Resolution {
     graph
@@ -19,7 +20,8 @@ fn platform(platform: Platform) -> &'static str {
     }
 }
 
-/// Describes the source's resolved edges, as `from@platform -> to@platform (kind)`.
+/// Describes the source's resolved edges, as `from@platform -> to@platform (kind)`, with `dev only`
+/// after the kind of an edge which isn't a dev edge, but is only in the source's dev build.
 fn edges(graph: &Graph, source: &str) -> BTreeSet<String> {
     resolution(graph, source)
         .edges
@@ -30,8 +32,13 @@ fn edges(graph: &Graph, source: &str) -> BTreeSet<String> {
                 EdgeKind::Build => "build",
                 EdgeKind::Dev => "dev",
             };
+            let dev_only = if e.dev_only && e.kind != EdgeKind::Dev {
+                ", dev only"
+            } else {
+                ""
+            };
             format!(
-                "{}@{} -> {}@{} ({kind})",
+                "{}@{} -> {}@{} ({kind}{dev_only})",
                 graph.package(e.from.package).name(),
                 platform(e.from.platform),
                 graph.package(e.to.package).name(),
@@ -132,8 +139,33 @@ fn each_dependency_kind_resolves_to_the_expected_edges() {
             "app@target -> helper@target (normal)",
             "app@target -> pm@host (build)",
             "app@target -> winonly@target (normal)",
-            "devpm@host -> pmdep@host (normal)",
+            "devpm@host -> pmdep@host (normal, dev only)",
             "pm@host -> pmdep@host (normal)",
+        ])
+    );
+}
+
+/// `app`'s dev-dependency on `common` turns on `extra`, which nothing else does. `server`'s does too,
+/// but so does `metrics`, so the feature is on whether or not `server`'s tests are built.
+#[test]
+fn an_edge_turned_on_only_by_a_dev_dependency_is_dev_only() {
+    let workspace = fixture("dev-features");
+    let graph = workspace.graph();
+
+    assert_eq!(
+        edges(graph, "app"),
+        set(&[
+            "app@target -> common@target (normal)",
+            "common@target -> common-extra@target (normal, dev only)",
+        ])
+    );
+    assert_eq!(
+        edges(graph, "server"),
+        set(&[
+            "common@target -> common-extra@target (normal)",
+            "metrics@target -> common@target (normal)",
+            "server@target -> common@target (normal)",
+            "server@target -> metrics@target (normal)",
         ])
     );
 }
@@ -251,9 +283,10 @@ fn packages_record_their_origin() {
     );
 }
 
-/// Runs `cargo tree` for `member`, with the same settings as [`Workspace`](super::Workspace), and
-/// returns the (package, version, features) triples it reports.
-fn cargo_tree(fixture_name: &str, member: &str) -> BTreeSet<String> {
+/// Runs `cargo tree` for `member`, following dependencies of `kinds`, with the same settings as
+/// [`Workspace`](super::Workspace), and returns the (package, version, features) triples it
+/// reports.
+fn cargo_tree(fixture_name: &str, member: &str, kinds: &str) -> BTreeSet<String> {
     let output = Command::new(env!("CARGO"))
         .current_dir(fixture_dir(fixture_name))
         .args([
@@ -268,7 +301,7 @@ fn cargo_tree(fixture_name: &str, member: &str) -> BTreeSet<String> {
         ])
         .arg(fixture_manifest(fixture_name))
         .args(["--package", member, "--all-features"])
-        .args(["--edges", "normal,build,dev", "--target", "all"])
+        .args(["--edges", kinds, "--target", "all"])
         .args(["--prefix", "none", "--format", "{p}|{f}"])
         .output()
         .expect("cargo tree runs");
@@ -293,8 +326,9 @@ fn cargo_tree(fixture_name: &str, member: &str) -> BTreeSet<String> {
 
 /// Every fixture with no dependencies on bin-only packages, which `cargo tree` lists but Cargo
 /// ignores.
-const FIXTURES: [&str; 14] = [
+const FIXTURES: [&str; 15] = [
     "dev-cycle",
+    "dev-features",
     "feature-chains",
     "feature-loop",
     "features",
@@ -310,32 +344,67 @@ const FIXTURES: [&str; 14] = [
     "versions",
 ];
 
-/// Compares against `cargo tree` for every workspace member of every fixture in [`FIXTURES`].
+/// Describes the packages in `features`, as [`cargo_tree`] does.
+fn packages(graph: &Graph, features: &BTreeMap<Node, BTreeSet<String>>) -> BTreeSet<String> {
+    features
+        .iter()
+        .map(|(node, features)| {
+            let features: Vec<_> = features.iter().map(String::as_str).collect();
+            let package = graph.package(node.package);
+            format!(
+                "{} {} [{}]",
+                package.name(),
+                package.version(),
+                features.join(",")
+            )
+        })
+        .collect()
+}
+
+/// Compares both builds against `cargo tree`, for every workspace member of every fixture in
+/// [`FIXTURES`].
 #[test]
 fn resolution_matches_cargo_tree() {
     for fixture_name in FIXTURES {
-        let workspace = fixture(fixture_name);
-        let graph = workspace.graph();
+        let graph = fixture(fixture_name).graph();
         for resolution in graph.resolutions() {
-            let member = &graph.package(resolution.source).name();
-            let ours: BTreeSet<String> = resolution
-                .features
-                .iter()
-                .map(|(node, features)| {
-                    let features: Vec<_> = features.iter().map(String::as_str).collect();
-                    let package = graph.package(node.package);
-                    format!(
-                        "{} {} [{}]",
-                        package.name(),
-                        package.version(),
-                        features.join(",")
-                    )
-                })
-                .collect();
+            let member = graph.package(resolution.source).name();
             assert_eq!(
-                ours,
-                cargo_tree(fixture_name, member),
-                "{fixture_name}: {member}"
+                packages(graph, &resolution.features),
+                cargo_tree(fixture_name, member, "normal,build,dev"),
+                "{fixture_name}: {member}'s dev build"
+            );
+            assert_eq!(
+                packages(graph, &resolution.normal_features),
+                cargo_tree(fixture_name, member, "normal,build"),
+                "{fixture_name}: {member}'s normal build"
+            );
+        }
+    }
+}
+
+/// The nodes compared with `cargo tree` by [`resolution_matches_cargo_tree`] must be those joined by
+/// the edges which rules are checked against.
+#[test]
+fn the_edges_which_are_not_dev_only_join_the_nodes_of_the_normal_build() {
+    for fixture_name in FIXTURES {
+        let graph = fixture(fixture_name).graph();
+        for resolution in graph.resolutions() {
+            let source = Node {
+                package: resolution.source,
+                platform: resolution.platform,
+            };
+            let joined: BTreeSet<Node> = (resolution.edges.iter())
+                .filter(|edge| !edge.dev_only)
+                .flat_map(|edge| [edge.from, edge.to])
+                .chain([source])
+                .collect();
+            let built: BTreeSet<Node> = resolution.normal_features.keys().copied().collect();
+            assert_eq!(
+                joined,
+                built,
+                "{fixture_name}: {}",
+                graph.package(resolution.source).name()
             );
         }
     }
@@ -347,11 +416,14 @@ fn every_optional_dependency_is_turned_on_by_a_chain_of_features() {
         let workspace = fixture(fixture_name);
         let graph = workspace.graph();
         for resolution in graph.resolutions() {
-            let features = workspace
-                .features()
-                .member_features(resolution.source)
-                .expect("features resolve");
+            let [normal, dev] = [Build::Normal, Build::Dev].map(|build| {
+                workspace
+                    .features()
+                    .member_features(resolution.source, build)
+                    .expect("features resolve")
+            });
             for &edge in &resolution.edges {
+                let features = if edge.dev_only { &dev } else { &normal };
                 if workspace.features().is_optional(edge) {
                     assert!(
                         features.chain(edge).is_some(),

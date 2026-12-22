@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use super::check::Violation;
 use super::findings::Finding;
 use crate::graph::PackageIndex;
-use crate::workspace::{FeatureChain, Features, MemberFeatures};
+use crate::workspace::{Build, FeatureChain, Features, MemberFeatures};
 
 /// The chain of features turning on each optional hop of a finding's example, keyed by the
 /// example's index in [`Analysis::violations`](super::Analysis::violations).
@@ -30,7 +30,8 @@ pub(crate) fn explain(
     findings: &[Finding],
     features: &Features,
 ) -> FeatureChains {
-    let mut member_features: BTreeMap<PackageIndex, Option<MemberFeatures<'_>>> = BTreeMap::new();
+    let mut member_features: BTreeMap<(PackageIndex, Build), Option<MemberFeatures<'_>>> =
+        BTreeMap::new();
     let mut chains = FeatureChains::new();
     for finding in findings {
         // A folded finding is shown under another, so its example isn't shown.
@@ -38,27 +39,28 @@ pub(crate) fn explain(
             continue;
         };
         let violation = &violations[example];
-        let edges = &violation.path.edges;
-        if !edges.iter().any(|edge| features.is_optional(*edge)) {
-            continue;
+        let mut hops = Vec::new();
+        for (index, &edge) in violation.path.edges.iter().enumerate() {
+            if !features.is_optional(edge) {
+                continue;
+            }
+            // Features of the build the edge is in, so a dependency which `cargo build` builds
+            // isn't explained by a dev-dependency.
+            let build = if edge.dev_only {
+                Build::Dev
+            } else {
+                Build::Normal
+            };
+            let chain = member_features
+                .entry((violation.source, build))
+                .or_insert_with(|| features.member_features(violation.source, build))
+                .as_ref()
+                .and_then(|member_features| member_features.chain(edge));
+            hops.extend(chain.map(|chain| OptionalHop { index, chain }));
         }
-        let Some(member_features) = member_features
-            .entry(violation.source)
-            .or_insert_with(|| features.member_features(violation.source))
-        else {
-            continue;
-        };
-        chains.insert(
-            example,
-            edges
-                .iter()
-                .enumerate()
-                .filter_map(|(index, edge)| {
-                    let chain = member_features.chain(*edge)?;
-                    Some(OptionalHop { index, chain })
-                })
-                .collect(),
-        );
+        if !hops.is_empty() {
+            chains.insert(example, hops);
+        }
     }
     chains
 }

@@ -72,9 +72,9 @@ As defined in [the Cargo Book's glossary](https://doc.rust-lang.org/cargo/append
 
   Not a path dependency, nor a path source.
 
-- **Path kind** – normal, build or dev, worked out from the dependency kinds along a path
+- **Path kind** – normal, build or dev: how a path's target is built for the source
 
-  A path starting with a dev dependency is dev. Any other path with a build dependency is build. The rest are normal.
+  A path is dev if it's only built for the source's tests, examples and benches: it starts with a dev dependency, or needs a feature turned on only by one. Any other path with a build dependency is build. The rest are normal.
 
 - **Transitive** – whether a rule checks dependencies of dependencies too, or only a source's own
 

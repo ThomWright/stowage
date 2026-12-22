@@ -41,6 +41,7 @@ fn violation_through(source: usize, hops: &[usize], target: usize, kind: PathKin
             } else {
                 EdgeKind::Normal
             },
+            dev_only: kind == PathKind::Dev,
         })
         .collect();
     Violation {

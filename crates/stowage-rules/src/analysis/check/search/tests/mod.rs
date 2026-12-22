@@ -40,6 +40,7 @@ fn normal(from: Node, to: Node) -> Edge {
         from,
         to,
         kind: EdgeKind::Normal,
+        dev_only: false,
     }
 }
 
@@ -48,6 +49,7 @@ fn build(from: Node, to: Node) -> Edge {
         from,
         to,
         kind: EdgeKind::Build,
+        dev_only: false,
     }
 }
 
@@ -56,6 +58,16 @@ fn dev(from: Node, to: Node) -> Edge {
         from,
         to,
         kind: EdgeKind::Dev,
+        dev_only: true,
+    }
+}
+
+/// Makes `edge` one which is only in the source package's dev build, such as one turned on by a
+/// dev-dependency's features.
+fn dev_only(edge: Edge) -> Edge {
+    Edge {
+        dev_only: true,
+        ..edge
     }
 }
 
@@ -70,6 +82,7 @@ fn resolution_on(platform: Platform, edges: impl IntoIterator<Item = Edge>) -> R
         platform,
         // The search doesn't read features.
         features: BTreeMap::new(),
+        normal_features: BTreeMap::new(),
         edges: edges.into_iter().collect(),
     }
 }
@@ -301,6 +314,25 @@ mod examples {
         assert_eq!(
             reports(&edges, &[T, U], Reach::Direct),
             BTreeMap::from([(at(U), path(PathKind::Build, &one_hop_to_u))])
+        );
+    }
+
+    /// Such as a dependency on an optional package, turned on only by the features of one of the
+    /// source's dev-dependencies.
+    #[test]
+    fn a_dev_only_edge_after_the_first_hop_makes_a_dev_path() {
+        let edges = [
+            normal(on_target(S), on_target(A)),
+            dev_only(normal(on_target(A), on_target(T))),
+        ];
+        assert_eq!(
+            reports(&edges, &[T], Reach::Transitive),
+            BTreeMap::from([(at(T), path(PathKind::Dev, &edges))])
+        );
+        let shipped = [PathKind::Normal, PathKind::Build];
+        assert_eq!(
+            reports_of_kinds(&edges, &[T], &shipped, Reach::Transitive),
+            BTreeMap::new()
         );
     }
 
@@ -820,7 +852,12 @@ mod properties {
             .prop_flat_map(|packages| {
                 (
                     proptest::collection::vec(
-                        (select(SHAPES.to_vec()), 0..packages, 0..packages),
+                        (
+                            select(SHAPES.to_vec()),
+                            0..packages,
+                            0..packages,
+                            any::<bool>(),
+                        ),
                         0..=packages * 3,
                     ),
                     subsequence((0..packages).collect::<Vec<_>>(), 0..=packages),
@@ -832,9 +869,16 @@ mod properties {
             })
             .prop_map(
                 |(edges, targets, members, kinds, reach, platform)| Scenario {
+                    // Keyed without `dev_only`, since an edge is either in the normal build or not.
                     edges: edges
                         .into_iter()
-                        .filter_map(|(shape, from, to)| edge(shape, from, to, platform))
+                        .filter_map(|(shape, from, to, in_dev_only)| {
+                            let edge = edge(shape, from, to, platform)?;
+                            let key = (edge.from, edge.to, edge.kind);
+                            Some((key, if in_dev_only { dev_only(edge) } else { edge }))
+                        })
+                        .collect::<BTreeMap<_, _>>()
+                        .into_values()
                         .collect(),
                     targets: targets.into_iter().map(at).collect(),
                     members: [SOURCE].into_iter().chain(members).map(at).collect(),
@@ -905,7 +949,7 @@ mod properties {
         fn each_path_has_the_kind_of_its_edges(scenario in scenarios()) {
             for path in scenario.search().values() {
                 let furthest_from_shipped =
-                    path.edges.iter().map(|edge| PathKind::of_edge(edge.kind)).max();
+                    path.edges.iter().map(PathKind::of_edge).max();
                 prop_assert_eq!(Some(path.kind), furthest_from_shipped);
                 prop_assert!(
                     scenario.kinds.contains(&path.kind),
@@ -927,6 +971,7 @@ mod properties {
             scenario.targets.insert(at(target));
             scenario.kinds.insert(PathKind::Normal);
             let shortcut = normal(scenario.source(), on(target, scenario.platform));
+            scenario.edges.remove(&dev_only(shortcut));
             scenario.edges.insert(shortcut);
             prop_assert_eq!(
                 scenario.search().remove(&at(target)),

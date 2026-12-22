@@ -426,7 +426,7 @@ fn route(analysis: &Analysis<'_>, index: usize) -> Route {
             kind @ (PathKind::Build | PathKind::Dev) => path
                 .edges
                 .iter()
-                .position(|edge| PathKind::of_edge(edge.kind) == kind),
+                .position(|edge| PathKind::of_edge(edge) == kind),
         },
         optional_hops: analysis
             .chains(index)

@@ -258,8 +258,10 @@ A workspace member forbidden by a package rule can't be a known violation, becau
 | Kind | The path | Where the target ends up |
 | --- | --- | --- |
 | `normal` | has only normal dependencies | linked into the source |
-| `build` | has a build dependency, and doesn't start with a dev-dependency | only run while the source is built, as a proc macro is |
-| `dev` | starts with a dev-dependency | only in the source's tests, examples and benches |
+| `build` | has a build dependency, and isn't `dev` | only run while the source is built, as a proc macro is |
+| `dev` | is only built for the source's tests, examples and benches | only in those tests, examples and benches |
+
+A path is `dev` if it starts with a dev-dependency, or if it needs a feature turned on only by a dev-dependency. For example, if `orders-api` depends on `shared`, but only its dev-dependency on `shared` turns on the `sqlx` feature, then `cargo build` leaves `sqlx-core` out. So `orders-api → shared → sqlx-core` is a `dev` path.
 
 For example, this rule keeps test-only packages to dev-dependencies:
 
@@ -275,6 +277,6 @@ reason = "Test-only packages don't belong in what users build."
 
 Stowage checks each workspace member as if it were built on its own, with all of its own features on. So a feature turned on by a different workspace member isn't on. For example, if `orders-api` turns on the `sqlx` feature of `shared`, but `orders-domain` doesn't turn it on, then `shared`'s optional dependency on `sqlx-core` is checked for `orders-api` only.
 
-The closest Cargo command to what Stowage checks for a workspace member is `cargo tree -p <member> --all-features -e normal,build,dev --target all`.
+The closest Cargo command to what Stowage checks for a workspace member is `cargo tree -p <member> --all-features -e normal,build,dev --target all`. For `normal` and `build` paths only, it's the same command with `-e normal,build`.
 
 [glossary]: glossary.md

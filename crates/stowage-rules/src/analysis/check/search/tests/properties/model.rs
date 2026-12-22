@@ -173,10 +173,10 @@ fn rank(path: &[Edge]) -> (u8, usize) {
     (kind, path.len())
 }
 
-/// Returns a path's kind: dev if it starts with a dev edge, otherwise build if it has a build edge,
-/// otherwise normal.
+/// Returns a path's kind: dev if it has an edge which is only in the dev build, otherwise build if it
+/// has a build edge, otherwise normal.
 fn kind_of(path: &[Edge]) -> PathKind {
-    if path[0].kind == EdgeKind::Dev {
+    if path.iter().any(|edge| edge.dev_only) {
         PathKind::Dev
     } else if path.iter().any(|edge| edge.kind == EdgeKind::Build) {
         PathKind::Build

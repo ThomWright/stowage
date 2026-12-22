@@ -291,7 +291,7 @@ impl Text<'_> {
             .filter(|&(&dependency, _)| dependency != target)
             .peekable();
         if let Some(kind) = dependencies.get(target) {
-            let kind = match PathKind::of_edge(*kind) {
+            let kind = match PathKind::of_edge_kind(*kind) {
                 PathKind::Normal => "",
                 PathKind::Build => ", build",
                 PathKind::Dev => ", dev",
@@ -427,7 +427,7 @@ fn kind_label(kind: PathKind) -> &'static str {
 /// Returns the label after a way in by an edge of `kind`, such as " (build)". A normal edge has
 /// none.
 fn edge_kind_label(kind: EdgeKind) -> &'static str {
-    kind_label(PathKind::of_edge(kind))
+    kind_label(PathKind::of_edge_kind(kind))
 }
 
 /// Collects the ways in of a finding's violations, by workspace member, then dependency. Where a

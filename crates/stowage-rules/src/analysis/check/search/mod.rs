@@ -16,7 +16,7 @@ pub(crate) struct Path {
     /// In order from the source package. Never empty.
     pub(crate) edges: Vec<Edge>,
     /// The kind of the path's edge furthest from shipped code: any build edge makes it a build
-    /// path, and a dev first edge makes it a dev path.
+    /// path, and any edge only in the dev build makes it a dev path.
     pub(crate) kind: PathKind,
 }
 
@@ -44,8 +44,9 @@ pub(in crate::analysis) struct RuleSearch {
 /// # What a violation is
 ///
 /// A path is a sequence of edges from the source package `S` through its resolution, with no node
-/// twice, except that it can end back at `S`. Its kind is dev if it starts with a dev edge,
-/// otherwise build if it has a build edge, otherwise normal. A package `T` is forbidden if it's a
+/// twice, except that it can end back at `S`. Its kind is dev if it has an edge which is
+/// [only in the dev build](Edge::dev_only), otherwise build if it has a build edge, otherwise
+/// normal. A package `T` is forbidden if it's a
 /// [`Target::Forbidden`], so a package with an entry isn't, and `T` may be `S` itself.
 ///
 /// - A path to `T` violates the rule if `T` is forbidden, the path's kind is in `kinds`, and the
@@ -171,8 +172,8 @@ fn steps(resolution: &Resolution, reach: Reach, follow: impl Fn(&Edge) -> bool) 
             if edge.kind == EdgeKind::Dev && !first_hop {
                 continue;
             }
-            let next_kind = kind.map_or(PathKind::of_edge(edge.kind), |kind| {
-                kind.max(PathKind::of_edge(edge.kind))
+            let next_kind = kind.map_or(PathKind::of_edge(edge), |kind| {
+                kind.max(PathKind::of_edge(edge))
             });
             let next = (edge.to, Some(next_kind));
             steps.push((state, *edge, next));

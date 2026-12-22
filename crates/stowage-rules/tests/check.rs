@@ -20,6 +20,7 @@ static ORDERS_BROKEN: LazyLock<Workspace> = LazyLock::new(|| common::fixture("or
 static FEATURES: LazyLock<Workspace> = LazyLock::new(|| common::fixture("features"));
 static GROUPS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("groups"));
 static VERSIONS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("versions"));
+static DEV_FEATURES: LazyLock<Workspace> = LazyLock::new(|| common::fixture("dev-features"));
 static FEATURE_CHAINS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("feature-chains"));
 static FEATURE_LOOP: LazyLock<Workspace> = LazyLock::new(|| common::fixture("feature-loop"));
 static KINDS: LazyLock<Workspace> = LazyLock::new(|| common::fixture("kinds"));
@@ -2060,5 +2061,45 @@ fn a_report_shows_the_version_of_a_package_forbidden_for_it() {
       reason: r
 
     3 violations of 3 rules
+    ");
+}
+
+/// Nothing in `app` other than its dev-dependency turns on `common`'s `extra` feature, so
+/// `cargo build` doesn't build `common-extra`. It does for `server`, as `metrics` turns it on.
+#[test]
+fn a_dependency_turned_on_only_by_a_dev_dependency_is_dev() {
+    let toml = r#"
+        [[forbid]]
+        name = "shipped"
+        from = { workspace = true }
+        to = "common-extra"
+        transitive = true
+        kinds = ["normal", "build"]
+        reason = "Because."
+
+        [[forbid]]
+        name = "tests"
+        from = { workspace = true }
+        to = "common-extra"
+        transitive = true
+        kinds = ["dev"]
+        reason = "Because."
+    "#;
+    insta::assert_snapshot!(report(toml, &DEV_FEATURES), @"
+    error[shipped]: server depends on common-extra
+      e.g. server → common → common-extra
+      common's optional dependency on common-extra is turned on by:
+        server → metrics → common[extra] → common-extra
+      brought in by:
+      - server via common, metrics
+      reason: Because.
+
+    error[tests]: app depends on common-extra
+      app → common → common-extra (dev)
+      common's optional dependency on common-extra is turned on by:
+        app → common[extra] → common-extra
+      reason: Because.
+
+    2 violations of 2 rules
     ");
 }

@@ -116,28 +116,51 @@ impl WorkspaceSpec {
             .collect()
     }
 
-    /// Builds what Cargo builds for `member`: its dev-dependencies, then every dependency reached
-    /// through normal and build dependencies. A build dependency, and everything after it, is
-    /// built for the host.
+    /// Builds what Cargo builds for `member`: its normal build, then what its dev-dependencies add.
     fn resolution(&self, member: usize) -> Resolution {
-        let node = |index, platform| Node {
-            package: PackageIndex::from_index(index),
-            platform,
+        let source = Node {
+            package: PackageIndex::from_index(member),
+            platform: Platform::Target,
         };
-        let source = node(member, Platform::Target);
-        let mut edges: BTreeSet<Edge> = self
+        let normal = self.edges_from([source], false);
+        let dev: BTreeSet<Edge> = self
             .dev_deps
             .iter()
             .filter(|&&(from, _)| from == member)
             .map(|&(_, to)| Edge {
                 from: source,
-                to: node(to, Platform::Target),
+                to: Node {
+                    package: PackageIndex::from_index(to),
+                    platform: Platform::Target,
+                },
                 kind: EdgeKind::Dev,
+                dev_only: true,
             })
             .collect();
-        let mut reached = BTreeSet::from([source]);
-        let mut todo: Vec<Node> = edges.iter().map(|edge| edge.to).collect();
-        todo.push(source);
+        let after_dev = self
+            .edges_from(dev.iter().map(|edge| edge.to), true)
+            .into_iter()
+            .filter(|&edge| {
+                !normal.contains(&Edge {
+                    dev_only: false,
+                    ..edge
+                })
+            });
+        Resolution {
+            source: source.package,
+            platform: Platform::Target,
+            features: BTreeMap::new(),
+            normal_features: BTreeMap::new(),
+            edges: after_dev.chain(dev).chain(normal.clone()).collect(),
+        }
+    }
+
+    /// Returns every edge reached from `nodes` through normal and build dependencies, each with
+    /// `dev_only`. A build dependency, and everything after it, is built for the host.
+    fn edges_from(&self, nodes: impl IntoIterator<Item = Node>, dev_only: bool) -> BTreeSet<Edge> {
+        let mut edges = BTreeSet::new();
+        let mut todo: Vec<Node> = nodes.into_iter().collect();
+        let mut reached: BTreeSet<Node> = todo.iter().copied().collect();
         while let Some(from) = todo.pop() {
             for &(package, dependency, kind) in &self.deps {
                 if package != from.package.index() {
@@ -147,19 +170,22 @@ impl WorkspaceSpec {
                     EdgeKind::Build => Platform::Host,
                     EdgeKind::Normal | EdgeKind::Dev => from.platform,
                 };
-                let to = node(dependency, platform);
-                edges.insert(Edge { from, to, kind });
+                let to = Node {
+                    package: PackageIndex::from_index(dependency),
+                    platform,
+                };
+                edges.insert(Edge {
+                    from,
+                    to,
+                    kind,
+                    dev_only,
+                });
                 if reached.insert(to) {
                     todo.push(to);
                 }
             }
         }
-        Resolution {
-            source: source.package,
-            platform: Platform::Target,
-            features: BTreeMap::new(),
-            edges,
-        }
+        edges
     }
 
     /// Builds the graph, with the resolutions in reverse order, since a graph's resolutions

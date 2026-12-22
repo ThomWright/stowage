@@ -44,8 +44,8 @@ fn violation_of(
         route: Route {
             source: id(source),
             path: path.iter().map(|name| id(name)).collect(),
-            // A dev path's dev edge is always its first. A build path's is taken to be its last,
-            // unless a test sets another.
+            // A dev path is taken to start with a dev-dependency, and a build path to end with a
+            // build dependency, unless a test sets another.
             kind_hop: match kind {
                 PathKind::Normal => None,
                 PathKind::Build => Some(path.len() - 1),
