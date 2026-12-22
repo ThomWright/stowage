@@ -1,0 +1,14 @@
+[package]
+name = "macros"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+proc-macro = true
+
+[dependencies]
+common = { path = "../../external/common", features = ["extra"], optional = true }
+
+[dev-dependencies]
+common = { path = "../../external/common", features = ["extra"] }

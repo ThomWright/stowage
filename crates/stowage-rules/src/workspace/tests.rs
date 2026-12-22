@@ -170,6 +170,23 @@ fn an_edge_turned_on_only_by_a_dev_dependency_is_dev_only() {
     );
 }
 
+/// `macros` and `codegen` have an optional dependency on `common`, which is off, and a
+/// dev-dependency on it, which is only built for their own tests.
+#[test]
+fn dev_dependencies_of_packages_built_for_the_host_are_never_built() {
+    let workspace = fixture("host-dev-deps");
+    let graph = workspace.graph();
+
+    assert_eq!(
+        edges(graph, "app"),
+        set(&[
+            "app@target -> codegen@host (build)",
+            "app@target -> devdep@target (dev)",
+            "app@target -> macros@host (build)",
+        ])
+    );
+}
+
 #[test]
 fn a_proc_macro_member_is_built_for_the_host_with_its_declared_kinds() {
     let workspace = fixture("kinds");
@@ -326,13 +343,14 @@ fn cargo_tree(fixture_name: &str, member: &str, kinds: &str) -> BTreeSet<String>
 
 /// Every fixture with no dependencies on bin-only packages, which `cargo tree` lists but Cargo
 /// ignores.
-const FIXTURES: [&str; 15] = [
+const FIXTURES: [&str; 16] = [
     "dev-cycle",
     "dev-features",
     "feature-chains",
     "feature-loop",
     "features",
     "groups",
+    "host-dev-deps",
     "invalid-config",
     "kinds",
     "no-config",

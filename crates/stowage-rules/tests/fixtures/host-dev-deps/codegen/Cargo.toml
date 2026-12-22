@@ -1,0 +1,11 @@
+[package]
+name = "codegen"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+common = { path = "../../external/common", features = ["extra"], optional = true }
+
+[dev-dependencies]
+common = { path = "../../external/common", features = ["extra"] }
