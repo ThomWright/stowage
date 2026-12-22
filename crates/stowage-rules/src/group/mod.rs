@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
+use semver::{Version, VersionReq};
 use serde::de::value::{MapAccessDeserializer, SeqAccessDeserializer};
 use serde::de::{Error, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
@@ -32,6 +33,7 @@ pub(crate) struct GroupDef {
     pub(crate) group: Option<Vec<String>>,
     #[serde(default, deserialize_with = "names")]
     pub(crate) name: Option<Vec<String>>,
+    pub(crate) version: Option<String>,
     pub(crate) workspace: Option<bool>,
     pub(crate) bin: Option<bool>,
     #[serde(default, deserialize_with = "except")]
@@ -43,6 +45,7 @@ impl GroupDef {
     fn has_conditions(&self) -> bool {
         self.group.is_some()
             || self.name.is_some()
+            || self.version.is_some()
             || self.workspace.is_some()
             || self.bin.is_some()
     }
@@ -155,6 +158,9 @@ pub(crate) struct Group {
     groups: Option<Vec<NamedGroup>>,
     /// The package's name matches at least one of these.
     names: Option<Vec<NamePattern>>,
+    /// The package's version meets this requirement, by Cargo's rules. So a prerelease meets it
+    /// only if it names a prerelease of the same release.
+    version: Option<VersionReq>,
     /// The package is, or isn't, a workspace member.
     workspace: Option<bool>,
     /// The package has, or doesn't have, a bin target.
@@ -383,6 +389,7 @@ impl Group {
         let GroupDef {
             group: references,
             name: names,
+            version,
             workspace,
             bin,
             except,
@@ -418,6 +425,17 @@ impl Group {
             Some(patterns) => Some(NamePattern::parse_all(id, &patterns, errors)),
             None => None,
         };
+        let version = version.and_then(|version| {
+            VersionReq::parse(&version)
+                .map_err(|error| {
+                    errors.push(ConfigError::InvalidVersion {
+                        group: id.clone(),
+                        version,
+                        problem: error.to_string(),
+                    });
+                })
+                .ok()
+        });
         let except_def = match except {
             Some(SelectorDef::Names(patterns)) if patterns.is_empty() => {
                 errors.push(ConfigError::EmptyExceptList { group: id.clone() });
@@ -445,6 +463,7 @@ impl Group {
         (resolved && errors.len() == errors_before).then_some(Self {
             groups,
             names,
+            version,
             workspace,
             bin,
             except,
@@ -484,6 +503,21 @@ impl Group {
         self.workspace == Some(true)
     }
 
+    /// Returns whether the group, its `except`, or a named group either refers to has a `version`
+    /// condition.
+    pub(crate) fn chooses_by_version(&self) -> bool {
+        self.version.is_some()
+            || self
+                .groups
+                .iter()
+                .flatten()
+                .any(|named| named.group.chooses_by_version())
+            || self
+                .except
+                .as_ref()
+                .is_some_and(|except| except.chooses_by_version())
+    }
+
     /// Returns whether the group refers directly to any of the named groups in `names`, including
     /// in its `except`.
     fn refers_to_any(&self, names: &BTreeSet<String>) -> bool {
@@ -506,14 +540,17 @@ impl Group {
                 .names
                 .as_ref()
                 .is_none_or(|names| names.iter().any(|pattern| pattern.matches(package)))
-            && self.meets_flags(package)
+            && self.meets_other_conditions(package)
     }
 
-    /// Returns whether `package` meets the group's `workspace` and `bin` conditions.
-    fn meets_flags(&self, package: &Package) -> bool {
+    /// Returns whether `package` meets the group's `workspace`, `bin` and `version` conditions.
+    fn meets_other_conditions(&self, package: &Package) -> bool {
         self.workspace
             .is_none_or(|workspace| workspace == package.workspace_member)
             && self.bin.is_none_or(|bin| bin == package.has_bin)
+            && self.version.as_ref().is_none_or(|requirement| {
+                Version::parse(package.version()).is_ok_and(|version| requirement.matches(&version))
+            })
     }
 
     /// Finds the errors for a group which doesn't match any workspace member, or has a part with no
@@ -597,7 +634,7 @@ impl Group {
     }
 
     /// Finds the groups referred to by the group which hold none of `members` meeting its
-    /// `workspace` and `bin` conditions.
+    /// `workspace`, `bin` and `version` conditions.
     fn unmatched_references<'a>(
         &'a self,
         members: &'a [&Package],
@@ -606,15 +643,15 @@ impl Group {
             .iter()
             .flatten()
             .filter(|named| {
-                !members
-                    .iter()
-                    .any(|member| named.group.matches(member) && self.meets_flags(member))
+                !members.iter().any(|member| {
+                    named.group.matches(member) && self.meets_other_conditions(member)
+                })
             })
             .map(|named| named.name.as_str())
     }
 
-    /// Finds the group's name patterns which don't match any of `members` meeting its `workspace`
-    /// and `bin` conditions.
+    /// Finds the group's name patterns which don't match any of `members` meeting its
+    /// `workspace`, `bin` and `version` conditions.
     fn unmatched_names<'a>(&'a self, members: &'a [&Package]) -> impl Iterator<Item = &'a str> {
         self.names
             .iter()
@@ -622,7 +659,7 @@ impl Group {
             .filter(|pattern| {
                 !members
                     .iter()
-                    .any(|member| pattern.matches(member) && self.meets_flags(member))
+                    .any(|member| pattern.matches(member) && self.meets_other_conditions(member))
             })
             .map(|pattern| pattern.pattern.as_str())
     }

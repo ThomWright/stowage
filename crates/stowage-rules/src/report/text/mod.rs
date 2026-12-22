@@ -350,10 +350,10 @@ impl Text<'_> {
     }
 
     /// Returns a package's name, with its version if the graph has more than one package with
-    /// that name. If it has more than one with that name and version too, the origin follows,
-    /// unless it's crates.io, as `cargo tree` shows it: `twin@1.0.0 (../external/twin)`.
+    /// that name, or a rule forbids it for its version. If the graph has more than one with that
+    /// name and version too, the origin follows, unless it's crates.io, as `cargo tree` shows it: `twin@1.0.0 (../external/twin)`.
     fn package_name(&self, id: &PackageId) -> String {
-        if !self.report.ambiguous_names.contains(&id.name) {
+        if !self.report.versioned_names.contains(&id.name) {
             return id.name.clone();
         }
         let name = format!("{}@{}", id.name, id.version);

@@ -76,7 +76,6 @@ impl Package {
     }
 
     /// The package's version.
-    #[cfg(test)]
     pub(crate) fn version(&self) -> &str {
         &self.id.version
     }

@@ -366,7 +366,7 @@ fn group_reference_schema_errors_point_at_the_problem() {
       |
     4 |         from = { not = "api" }
       |                  ^^^
-    unknown field `not`, expected one of `group`, `name`, `workspace`, `bin`, `except`
+    unknown field `not`, expected one of `group`, `name`, `version`, `workspace`, `bin`, `except`
     "#);
     insta::assert_snapshot!(schema_error(r#"
         [[forbid]]
@@ -412,7 +412,7 @@ fn group_schema_errors_point_at_the_problem() {
       |
     2 |         domain = { name = "orders-domain", tag = "domain" }
       |                                            ^^^
-    unknown field `tag`, expected one of `group`, `name`, `workspace`, `bin`, `except`
+    unknown field `tag`, expected one of `group`, `name`, `version`, `workspace`, `bin`, `except`
     "#);
     insta::assert_snapshot!(schema_error(r#"[groups]
         infrastructure = { group = ["sql", 5] }"#), @r#"
@@ -1870,12 +1870,12 @@ fn messages_name_the_group_or_rule_and_the_problem() {
     group `d`: name pattern `x y` contains ` `; patterns may only contain letters, digits, `-`, `_`, `*` and `?`
     group `e`: name pattern is empty
     group `f`: the list of package names is empty, so it would match nothing
-    group `g` has no `name`, `group`, `workspace` or `bin`, so it would match every package; for every workspace member, write `{ workspace = true }`
+    group `g` has no `name`, `version`, `group`, `workspace` or `bin`, so it would match every package; for every workspace member, write `{ workspace = true }`
     group name `g h` may only contain letters, digits, `-` and `_`
     group `h`: `except` is an empty list, so it leaves nothing out; remove it
     group `hollow`: the list of groups is empty, so it would match nothing
     group `leave-out`: `except` pattern `sahred` doesn't leave out any workspace member in the group; is it misspelt?
-    group `leave-out-all`: `except` has no `name`, `group`, `workspace` or `bin`, so it would leave out every package
+    group `leave-out-all`: `except` has no `name`, `version`, `group`, `workspace` or `bin`, so it would leave out every package
     group `leave-out-externals`: `except` doesn't leave out any workspace member in the group, so it has no effect
     group `leave-out-outsiders`: `except` group `outsiders` doesn't leave out any workspace member in the group; is it the right group?
     group `loop` refers to itself
@@ -1905,5 +1905,72 @@ fn messages_name_the_group_or_rule_and_the_problem() {
     insta::assert_snapshot!(messages.join("\n"), @"
     group `amqp` isn't used by any rule
     the config has no `[[forbid]]` rules, so it checks nothing
+    ");
+}
+
+#[test]
+fn an_invalid_version_is_an_error() {
+    let invalid = Config::parse_for(
+        r#"
+        [groups]
+        old = { name = "serde", version = "one" }
+
+        [[forbid]]
+        name = "r"
+        from = { workspace = true, except = { version = "" } }
+        to = { name = "serde", version = ">1 <2" }
+        reason = "r"
+
+        [[forbid]]
+        name = "uses-an-invalid-group"
+        packages = { group = "old" }
+        reason = "r"
+        "#,
+        &packages(),
+    )
+    .expect_err("config is invalid");
+    insta::assert_snapshot!(invalid.to_string(), @"
+    group `old`: `one` isn't a valid version requirement: unexpected character 'o' while parsing major version number
+    `from` of rule `r`: `` isn't a valid version requirement: unexpected end of input while parsing major version number
+    `to` of rule `r`: `>1 <2` isn't a valid version requirement: expected comma after major version number, found '<'
+    ");
+}
+
+#[test]
+fn a_version_must_be_a_string() {
+    insta::assert_snapshot!(schema_error(r#"
+        [groups]
+        old = { name = "serde", version = 1 }
+    "#), @r#"
+    TOML parse error at line 3, column 43
+      |
+    3 |         old = { name = "serde", version = 1 }
+      |                                           ^
+    invalid type: integer `1`, expected a string
+    "#);
+}
+
+/// Every workspace member is version 0.1.0.
+#[test]
+fn a_version_is_one_of_the_conditions_checked_against_workspace_members() {
+    let invalid = Config::parse_for(
+        r#"
+        [groups]
+        released = { workspace = true, version = ">=1" }
+        all-but-released = { workspace = true, except = { version = ">=1" } }
+
+        [[forbid]]
+        name = "r"
+        from = { name = "api", version = "0.2" }
+        to = { group = ["released", "all-but-released"] }
+        reason = "r"
+        "#,
+        &packages(),
+    )
+    .expect_err("config is invalid");
+    insta::assert_snapshot!(invalid.to_string(), @"
+    group `all-but-released`: `except` doesn't leave out any workspace member in the group, so it has no effect
+    group `released` doesn't match any workspace member; was a package renamed?
+    `from` of rule `r` doesn't match any workspace member; was a package renamed?
     ");
 }

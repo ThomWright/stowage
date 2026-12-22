@@ -100,6 +100,7 @@ A package name can use `*` to match any sequence of characters, including none, 
 An inline group is a table of conditions, and selects the packages which meet all of them:
 
 - `name`: a package name, or a list of them.
+- `version`: a version requirement, as in `Cargo.toml`, such as `"1.2"` or `"<0.8"`.
 - `group`: a named group, or a list of them. The package must be in at least one.
 - `workspace`: `true` for workspace members, `false` for external packages.
 - `bin`: `true` for packages with a bin target, `false` for those without.
@@ -174,6 +175,31 @@ from = { group = "core" }
 to = { workspace = true, except = { group = "core" } }
 reason = "The core's logic is tested on its own."
 ```
+
+### Choosing versions
+
+`version` chooses some versions of a package. For example, this rule stops one package going back to an old version, while others are still moving off it:
+
+```toml
+[[forbid]]
+name = "orders-db-stays-on-new-sqlx"
+from = "orders-db"
+to = { name = "sqlx-core", version = "<0.8" }
+reason = "orders-db has moved to sqlx 0.8."
+```
+
+With `except`, a rule can forbid every version but one:
+
+```toml
+[[forbid]]
+name = "one-opentelemetry"
+packages = { name = "opentelemetry", except = { version = "0.31" } }
+reason = "Each version has its own global state, so mixing them loses traces."
+```
+
+Requirements match the same versions as in Cargo. So `"<0.8"` doesn't match a prerelease such as `0.7.0-rc.1`, but forbidding everything except `"0.8"` does forbid it.
+
+[Exceptions](#exceptions) and [known violations](#adopting-a-rule) don't take a version: each covers every version of its packages.
 
 ## Exceptions
 

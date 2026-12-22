@@ -40,6 +40,11 @@ impl Package {
             ..self
         }
     }
+
+    fn at_version(mut self, version: &str) -> Self {
+        version.clone_into(&mut self.id.version);
+        self
+    }
 }
 
 fn matches(toml: &str, group: &str, package: &Package) -> bool {
@@ -109,6 +114,58 @@ fn conditions_are_all_required() {
         "libraries",
         &member("orders-api").with_bin()
     ));
+}
+
+/// Returns which of `versions` of a package called `sqlx` are in the group defined by `group`.
+fn versions_in<'a>(group: &str, versions: &[&'a str]) -> Vec<&'a str> {
+    let groups = format!("sqlx = {group}");
+    versions
+        .iter()
+        .copied()
+        .filter(|version| matches(&groups, "sqlx", &external("sqlx").at_version(version)))
+        .collect()
+}
+
+#[test]
+fn version_is_a_requirement_as_in_a_manifest() {
+    let versions = ["0.7.4", "0.8.0", "0.8.6", "0.9.0", "1.2.0", "1.3.0"];
+    let matched = |version: &str| {
+        versions_in(
+            &format!("{{ name = \"sqlx\", version = {version:?} }}"),
+            &versions,
+        )
+    };
+    assert_eq!(matched("0.8"), ["0.8.0", "0.8.6"]);
+    assert_eq!(matched("1.2"), ["1.2.0", "1.3.0"]);
+    assert_eq!(matched("=1.2.0"), ["1.2.0"]);
+    assert_eq!(matched("<0.8"), ["0.7.4"]);
+    assert_eq!(matched(">=0.8, <0.9"), ["0.8.0", "0.8.6"]);
+    assert_eq!(matched("*"), versions);
+}
+
+#[test]
+fn except_may_leave_out_a_version() {
+    let group = r#"{ name = "sqlx", except = { version = "0.8" } }"#;
+    assert_eq!(
+        versions_in(group, &["0.7.4", "0.8.6", "0.9.0"]),
+        ["0.7.4", "0.9.0"]
+    );
+}
+
+/// As in Cargo, a prerelease matches only a requirement naming a prerelease of the same release.
+#[test]
+fn a_requirement_skips_prereleases_unless_it_names_one() {
+    let versions = ["0.8.0-rc.1", "0.8.0-rc.2", "0.8.0"];
+    let matched = |group| versions_in(group, &versions);
+    assert_eq!(matched(r#"{ version = "<0.9" }"#), ["0.8.0"]);
+    assert_eq!(
+        matched(r#"{ version = "0.8.0-rc.2" }"#),
+        ["0.8.0-rc.2", "0.8.0"]
+    );
+    assert_eq!(
+        matched(r#"{ name = "sqlx", except = { version = "0.8" } }"#),
+        ["0.8.0-rc.1", "0.8.0-rc.2"]
+    );
 }
 
 #[test]

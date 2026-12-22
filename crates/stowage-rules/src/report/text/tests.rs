@@ -75,7 +75,7 @@ fn report(violations: Vec<DependencyViolation>, example: usize) -> String {
         violations: violations.into_iter().map(Violation::Dependency).collect(),
         unused_entries: Vec::new(),
         warnings: Vec::new(),
-        ambiguous_names: BTreeSet::new(),
+        versioned_names: BTreeSet::new(),
         ambiguous_versions: BTreeSet::new(),
     }
     .to_string()
@@ -177,7 +177,7 @@ fn an_origin_other_than_crates_io_is_shown_in_full() {
         violations: vec![Violation::Dependency(violation)],
         unused_entries: Vec::new(),
         warnings: Vec::new(),
-        ambiguous_names: BTreeSet::from(["t".to_owned()]),
+        versioned_names: BTreeSet::from(["t".to_owned()]),
         ambiguous_versions: BTreeSet::from([("t".to_owned(), "1.0.0".to_owned())]),
     };
     insta::assert_snapshot!(report.to_string(), @"
@@ -220,7 +220,7 @@ fn versions_are_listed_in_version_order() {
         violations: vec![Violation::Dependency(violation)],
         unused_entries: Vec::new(),
         warnings: Vec::new(),
-        ambiguous_names: BTreeSet::from(["v".to_owned()]),
+        versioned_names: BTreeSet::from(["v".to_owned()]),
         ambiguous_versions: BTreeSet::new(),
     };
     insta::assert_snapshot!(report.to_string(), @"
@@ -258,7 +258,7 @@ fn the_workspace_root_package_is_shown_as_the_workspace_root() {
         violations: vec![Violation::Dependency(violation)],
         unused_entries: Vec::new(),
         warnings: Vec::new(),
-        ambiguous_names: BTreeSet::from(["t".to_owned()]),
+        versioned_names: BTreeSet::from(["t".to_owned()]),
         ambiguous_versions: BTreeSet::from([("t".to_owned(), "1.0.0".to_owned())]),
     };
     insta::assert_snapshot!(report.to_string(), @"
@@ -287,7 +287,7 @@ fn unused_allow_entries_and_known_violations_are_counted_apart() {
             unused(EntryLocation::KnownViolations),
         ],
         warnings: Vec::new(),
-        ambiguous_names: BTreeSet::new(),
+        versioned_names: BTreeSet::new(),
         ambiguous_versions: BTreeSet::new(),
     };
     insta::assert_snapshot!(report.to_string(), @"

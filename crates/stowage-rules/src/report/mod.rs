@@ -96,9 +96,10 @@ pub struct Report {
     violations: Vec<Violation>,
     unused_entries: Vec<UnusedEntry>,
     warnings: Vec<ConfigWarning>,
-    /// Names shared by more than one package in the graph, so the report shows their versions to
-    /// tell them apart.
-    ambiguous_names: BTreeSet<String>,
+    /// Names of packages shown with their versions: those shared by more than one package in the
+    /// graph, to tell them apart, and those of packages violating a rule which chooses its packages
+    /// by version, to say which is forbidden.
+    versioned_names: BTreeSet<String>,
     /// (name, version) pairs shared by more than one package in the graph, so the report shows
     /// their origins too.
     ambiguous_versions: BTreeSet<(String, String)>,
@@ -257,6 +258,14 @@ impl Report {
                 }
             }
         }
+        let mut versioned_names = ambiguous(analysis.graph(), |id| id.name.clone());
+        versioned_names.extend(
+            analysis
+                .findings()
+                .iter()
+                .filter(|finding| rules[finding.rule()].targets().chooses_by_version())
+                .map(|finding| analysis.graph().package(finding.target()).name().to_owned()),
+        );
         let unused_entries = analysis
             .unused_entries()
             .iter()
@@ -275,7 +284,7 @@ impl Report {
             violations,
             unused_entries,
             warnings,
-            ambiguous_names: ambiguous(analysis.graph(), |id| id.name.clone()),
+            versioned_names,
             ambiguous_versions: ambiguous(analysis.graph(), |id| {
                 (id.name.clone(), id.version.clone())
             }),

@@ -61,6 +61,17 @@ pub enum ConfigError {
         group: GroupId,
     },
 
+    /// A group's `version` isn't a version requirement, as written in a `Cargo.toml`.
+    #[error("{group}: `{version}` isn't a valid version requirement: {problem}")]
+    InvalidVersion {
+        /// The group.
+        group: GroupId,
+        /// The requirement as written.
+        version: String,
+        /// What's wrong with it.
+        problem: String,
+    },
+
     /// A group's `name`, or a rule's list of package names, is an empty list, so the group would
     /// match nothing.
     #[error("{group}: the list of package names is empty, so it would match nothing")]
@@ -76,20 +87,20 @@ pub enum ConfigError {
         group: GroupId,
     },
 
-    /// A group's `except` is a table with none of `name`, `group`, `workspace` and `bin`, so it
+    /// A group's `except` is a table with none of `name`, `version`, `group`, `workspace` and `bin`, so it
     /// would leave out every package.
     #[error(
-        "{group}: `except` has no `name`, `group`, `workspace` or `bin`, so it would leave out every package"
+        "{group}: `except` has no `name`, `version`, `group`, `workspace` or `bin`, so it would leave out every package"
     )]
     ExceptHasNoConditions {
         /// The group.
         group: GroupId,
     },
 
-    /// A group has none of `name`, `group`, `workspace` and `bin`, so it would match every
+    /// A group has none of `name`, `version`, `group`, `workspace` and `bin`, so it would match every
     /// package.
     #[error(
-        "{group} has no `name`, `group`, `workspace` or `bin`, so it would match every package; for every workspace member, write `{{ workspace = true }}`"
+        "{group} has no `name`, `version`, `group`, `workspace` or `bin`, so it would match every package; for every workspace member, write `{{ workspace = true }}`"
     )]
     GroupHasNoConditions {
         /// The group.
@@ -104,8 +115,8 @@ pub enum ConfigError {
     },
 
     /// A named group referred to by a group with `workspace = true`, or by a rule's `from`,
-    /// holds none of the workspace members meeting the referring group's `workspace` and `bin`
-    /// conditions, so it has no effect. Reported only when the referring group as a whole
+    /// holds none of the workspace members meeting the referring group's `workspace`,
+    /// `bin` and `version` conditions, so it has no effect. Reported only when the referring group as a whole
     /// matches at least one member.
     #[error(
         "{group}: group `{name}` doesn't hold any workspace member in the group; is it the right group?"
@@ -118,7 +129,7 @@ pub enum ConfigError {
     },
 
     /// A name pattern in a group with `workspace = true`, or in a rule's `from`, doesn't match any
-    /// of the workspace members meeting the group's `workspace` and `bin` conditions, so it has no
+    /// of the workspace members meeting the group's `workspace`, `bin` and `version` conditions, so it has no
     /// effect. It's most likely misspelt. Reported only when the group as a whole matches at least
     /// one member.
     #[error(
@@ -453,6 +464,7 @@ impl ConfigError {
         match self {
             Self::InvalidGroupName { group } => Some(group),
             Self::InvalidPattern { group, .. }
+            | Self::InvalidVersion { group, .. }
             | Self::PrefixNegation { group, .. }
             | Self::EmptyPattern { group }
             | Self::EmptyNameList { group }
