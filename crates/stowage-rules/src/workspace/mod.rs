@@ -693,7 +693,7 @@ fn member_platform(member: &PackageMetadata<'_>) -> Platform {
 ///
 /// Cargo builds only `member`'s own dev-dependencies. `CargoSet` also follows those of every proc
 /// macro and build-dependency of a package on the target platform, though it doesn't turn on their
-/// features.
+/// features: <https://github.com/guppy-rs/guppy/issues/845>.
 fn host_kind(
     link: &PackageLink<'_>,
     member: &PackageMetadata<'_>,
