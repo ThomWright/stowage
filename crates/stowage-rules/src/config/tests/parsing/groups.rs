@@ -653,4 +653,3 @@ fn packages_and_groups_of_external_packages_may_match_nothing() {
     "#;
     assert_eq!(warnings(toml), []);
 }
-

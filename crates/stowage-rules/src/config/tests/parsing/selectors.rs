@@ -165,4 +165,3 @@ fn a_group_may_be_called_workspace() {
     "#;
     assert_eq!(warnings(toml), []);
 }
-

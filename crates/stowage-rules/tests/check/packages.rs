@@ -364,4 +364,3 @@ fn the_coloured_report_highlights_headlines_and_targets() {
     2 violations of 2 rules, 1 unused allow entry
     ");
 }
-

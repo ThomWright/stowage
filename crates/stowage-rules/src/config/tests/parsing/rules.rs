@@ -193,4 +193,3 @@ fn rules_and_groups_using_an_invalid_group_get_no_extra_error() {
         }]
     );
 }
-

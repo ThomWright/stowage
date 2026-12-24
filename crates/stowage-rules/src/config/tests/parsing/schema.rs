@@ -228,4 +228,3 @@ fn schema_errors_have_a_span() {
     };
     assert_eq!(error.span().map(|span| &toml[span]), Some("tag"));
 }
-

@@ -470,4 +470,3 @@ fn packages_with_the_same_name_and_version_are_shown_with_their_origin() {
     2 violations of 1 rule
     ");
 }
-

@@ -299,4 +299,3 @@ fn each_version_of_a_target_is_a_separate_violation() {
         ]
     );
 }
-

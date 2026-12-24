@@ -154,4 +154,3 @@ fn package_rule_schema_errors_point_at_the_problem() {
       |         ^^^^^^^^
     "#);
 }
-

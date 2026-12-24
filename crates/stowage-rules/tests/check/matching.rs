@@ -404,4 +404,3 @@ fn violations_are_ordered_by_source_then_target() {
         ]
     );
 }
-

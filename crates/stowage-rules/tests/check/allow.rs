@@ -315,4 +315,3 @@ fn a_check_passes_with_no_violations_and_no_unused_entries() {
     // Warnings alone don't fail: an empty config has no rules.
     assert!(passed("", &ORDERS));
 }
-

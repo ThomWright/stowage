@@ -225,4 +225,3 @@ fn allow_errors_say_which_entry_is_wrong() {
         at 11: { from = "API", to = "serde", reason = "r" }, 10: { from = "api", to = "serde", reason = "" }
     "#);
 }
-
