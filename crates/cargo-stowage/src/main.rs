@@ -171,6 +171,18 @@ fn baseline(inputs: &Inputs, print: bool) -> anyhow::Result<ExitCode> {
     let entries = report.to_known_violations();
     // Separates the result from the progress messages.
     anstream::eprintln!();
+    for warning in report.warnings() {
+        anstream::eprintln!("warning: {warning}");
+    }
+    let unused = report.unused_entries().len();
+    if unused > 0 {
+        let noun = if unused == 1 {
+            "unused entry"
+        } else {
+            "unused entries"
+        };
+        anstream::eprintln!("{unused} {noun} will still fail the check");
+    }
     // Nothing brings a workspace member in, so there's no entry for one.
     let members = report
         .violations()
