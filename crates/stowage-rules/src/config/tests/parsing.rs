@@ -2078,3 +2078,23 @@ fn a_version_is_one_of_the_conditions_checked_against_workspace_members() {
         at 8: { name = "api", version = "0.2" }
     "#);
 }
+
+#[test]
+fn allow_entries_are_not_checked_when_inline_selector_matches_no_members() {
+    let invalid = Config::parse_for(
+        r#"
+        [[forbid]]
+        name = "bad-from"
+        from = "typo-crate"
+        to = "serde"
+        reason = "r"
+        allow = [{ from = "typo-crate", to = "serde", reason = "exception" }]
+        "#,
+        &packages(),
+    )
+    .expect_err("config is invalid");
+    insta::assert_snapshot!(invalid.messages_with_places(), @r#"
+    `from` of rule `bad-from` doesn't match any workspace member; was a package renamed?
+        at 4: "typo-crate"
+    "#);
+}

@@ -217,7 +217,11 @@ impl Rule {
                 errors,
             )?;
             if key == "from" || group.claims_members() {
-                errors.extend(group.member_errors(&id, members));
+                let member_errors = group.member_errors(&id, members);
+                if !member_errors.is_empty() {
+                    errors.extend(member_errors);
+                    return None;
+                }
             }
             Some(group)
         };
