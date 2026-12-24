@@ -195,10 +195,7 @@ impl TryFrom<KnownViolationFields> for KnownViolationDef {
                 return Err("missing fields `from` and `to`, or `package` and `brought-in-by`");
             }
             _ => {
-                return Err(
-                    "a known violation has `from` and `to`, or `package` and `brought-in-by`, not \
-                     both",
-                );
+                return Err("`from`/`to` can't be mixed with `package`/`brought-in-by`");
             }
         };
         Ok(Self {

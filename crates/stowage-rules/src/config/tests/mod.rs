@@ -268,7 +268,7 @@ mod loading {
         missing field `to`
         missing field `from`
         missing fields `from` and `to`, or `package` and `brought-in-by`
-        a known violation has `from` and `to`, or `package` and `brought-in-by`, not both
+        `from`/`to` can't be mixed with `package`/`brought-in-by`
         "
         );
     }
