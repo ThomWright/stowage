@@ -134,7 +134,7 @@ dependencies = [
 [[package]]
 name = "guppy"
 version = "0.19.1"
-source = "git+https://github.com/guppy-rs/guppy?rev=778f20029ba1a9343e405b4c14b61aa9eb6e0e29#778f20029ba1a9343e405b4c14b61aa9eb6e0e29"
+source = "git+https://github.com/guppy-rs/guppy?rev=109a29959eac34f8668cb955a8361b8b45b9b073#109a29959eac34f8668cb955a8361b8b45b9b073"
 dependencies = [
  "ahash",
  "camino",
@@ -145,7 +145,6 @@ dependencies = [
  "guppy-workspace-hack",
  "indexmap",
  "itertools",
- "once_cell",
  "pathdiff",
  "petgraph",
  "semver",
@@ -431,8 +430,8 @@ checksum = "adb6935a6f5c20170eeceb1a3835a49e12e19d792f6dd344ccc76a985ca5a6ca"
 
 [[package]]
 name = "target-spec"
-version = "3.7.0"
-source = "git+https://github.com/guppy-rs/guppy?rev=778f20029ba1a9343e405b4c14b61aa9eb6e0e29#778f20029ba1a9343e405b4c14b61aa9eb6e0e29"
+version = "3.8.0"
+source = "git+https://github.com/guppy-rs/guppy?rev=109a29959eac34f8668cb955a8361b8b45b9b073#109a29959eac34f8668cb955a8361b8b45b9b073"
 dependencies = [
  "cfg-expr",
  "guppy-workspace-hack",
