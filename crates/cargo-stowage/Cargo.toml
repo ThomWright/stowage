@@ -1,6 +1,10 @@
 [package]
 name = "cargo-stowage"
 description = "Checks a Cargo workspace's dependency rules, as cargo stowage check"
+readme = "README.md"
+keywords = ["dependencies", "architecture", "layers", "lint"]
+categories = ["command-line-utilities", "development-tools::cargo-plugins"]
+exclude = ["/tests"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

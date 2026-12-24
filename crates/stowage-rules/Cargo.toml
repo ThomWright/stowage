@@ -1,6 +1,10 @@
 [package]
 name = "stowage-rules"
 description = "Declarative dependency rules for Cargo workspaces"
+readme = "README.md"
+keywords = ["dependencies", "architecture", "layers", "lint"]
+categories = ["development-tools::testing", "development-tools"]
+exclude = ["/proptest-regressions", "/tests"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
