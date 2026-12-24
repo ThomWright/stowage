@@ -343,24 +343,11 @@ fn cargo_tree(fixture_name: &str, member: &str, kinds: &str) -> BTreeSet<String>
 
 /// Every fixture with no dependencies on bin-only packages, which `cargo tree` lists but Cargo
 /// ignores.
-const FIXTURES: [&str; 16] = [
-    "dev-cycle",
-    "dev-features",
-    "feature-chains",
-    "feature-loop",
-    "features",
-    "groups",
-    "host-dev-deps",
-    "invalid-config",
-    "kinds",
-    "no-config",
-    "no-rules",
-    "orders",
-    "orders-broken",
-    "sources",
-    "unused-entry",
-    "versions",
-];
+fn fixtures() -> impl Iterator<Item = &'static str> {
+    super::fixtures::NAMES
+        .into_iter()
+        .filter(|&name| name != "bin-only")
+}
 
 /// Describes the packages in `features`, as [`cargo_tree`] does.
 fn packages(graph: &Graph, features: &BTreeMap<Node, BTreeSet<String>>) -> BTreeSet<String> {
@@ -380,10 +367,10 @@ fn packages(graph: &Graph, features: &BTreeMap<Node, BTreeSet<String>>) -> BTree
 }
 
 /// Compares both builds against `cargo tree`, for every workspace member of every fixture in
-/// [`FIXTURES`].
+/// [`fixtures`].
 #[test]
 fn resolution_matches_cargo_tree() {
-    for fixture_name in FIXTURES {
+    for fixture_name in fixtures() {
         let graph = fixture(fixture_name).graph();
         for resolution in graph.resolutions() {
             let member = graph.package(resolution.source).name();
@@ -405,7 +392,7 @@ fn resolution_matches_cargo_tree() {
 /// the edges which rules are checked against.
 #[test]
 fn the_edges_which_are_not_dev_only_join_the_nodes_of_the_normal_build() {
-    for fixture_name in FIXTURES {
+    for fixture_name in fixtures() {
         let graph = fixture(fixture_name).graph();
         for resolution in graph.resolutions() {
             let source = Node {
@@ -430,7 +417,7 @@ fn the_edges_which_are_not_dev_only_join_the_nodes_of_the_normal_build() {
 
 #[test]
 fn every_optional_dependency_is_turned_on_by_a_chain_of_features() {
-    for fixture_name in FIXTURES {
+    for fixture_name in fixtures() {
         let workspace = fixture(fixture_name);
         let graph = workspace.graph();
         for resolution in graph.resolutions() {
