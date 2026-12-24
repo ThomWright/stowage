@@ -402,9 +402,14 @@ fn resolve_all(
     members: &[PackageMetadata<'_>],
     indexes: &HashMap<guppy::PackageId, PackageIndex>,
 ) -> Result<Vec<Resolution>, guppy::Error> {
+    if members.is_empty() {
+        return Ok(Vec::new());
+    }
     // Each workspace member's resolution is independent of the others, so they're shared out
-    // between threads, one for each available core.
-    let threads = thread::available_parallelism().map_or(1, NonZeroUsize::get);
+    // between threads, one for each available core, up to the number of members.
+    let threads = thread::available_parallelism()
+        .map_or(1, NonZeroUsize::get)
+        .min(members.len());
     // Workspace members' dependency trees vary a lot in size, so rather than a fixed share each,
     // every thread takes the next member as it finishes one.
     let next = AtomicUsize::new(0);
