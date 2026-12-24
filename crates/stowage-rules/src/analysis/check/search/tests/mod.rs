@@ -100,7 +100,9 @@ fn reports_of_kinds(
 ) -> BTreeMap<PackageIndex, Path> {
     let targets: BTreeSet<PackageIndex> = targets.iter().copied().map(at).collect();
     let is_target = |package| targets.contains(&package);
-    let steps = steps(&resolution(edges.iter().copied()), reach, |_| true);
+    let resolution = resolution(edges.iter().copied());
+    let deps = super::dependencies(&resolution);
+    let steps = steps(&resolution, &deps, reach, |_| true);
     search(&steps, is_target, &kinds.iter().copied().collect())
 }
 
@@ -423,7 +425,9 @@ mod ways_in {
         let members: BTreeSet<PackageIndex> =
             [SOURCE].iter().chain(&MEMBERS).copied().map(at).collect();
         let is_target = |package| targets.contains(&package);
-        let steps = steps(&resolution(edges.iter().copied()), reach, |_| true);
+        let resolution = resolution(edges.iter().copied());
+        let deps = super::super::dependencies(&resolution);
+        let steps = steps(&resolution, &deps, reach, |_| true);
         ways_in(
             &steps,
             is_target,
@@ -755,11 +759,9 @@ mod properties {
         }
 
         fn steps(&self) -> Vec<Step> {
-            steps(
-                &resolution_on(self.platform, self.edges.iter().copied()),
-                self.reach,
-                |_| true,
-            )
+            let resolution = resolution_on(self.platform, self.edges.iter().copied());
+            let deps = super::super::dependencies(&resolution);
+            steps(&resolution, &deps, self.reach, |_| true)
         }
 
         fn search(&self) -> BTreeMap<PackageIndex, Path> {

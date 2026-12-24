@@ -76,8 +76,9 @@ pub(in crate::analysis) fn search_rule(
     if !has_target {
         return RuleSearch::default();
     }
+    let dependencies = dependencies(resolution);
     let forbidden = |package| target(package) == Target::Forbidden;
-    let all_steps = steps(resolution, reach, |_| true);
+    let all_steps = steps(resolution, &dependencies, reach, |_| true);
     // Covered targets are reported too, to find the entries which are used.
     let paths = search(
         &all_steps,
@@ -111,7 +112,7 @@ pub(in crate::analysis) fn search_rule(
         found.used.extend(known);
         // What's left once the known ways in to this target are removed. They may be on paths to
         // other targets too, so each target is searched for on its own.
-        let steps = steps(resolution, reach, |edge| {
+        let steps = steps(resolution, &dependencies, reach, |edge| {
             !(is_way_in(edge, target, &is_member)
                 && known_way_in(edge.from.package, target).is_some())
         });
@@ -135,6 +136,16 @@ type State = (Node, Option<PathKind>);
 /// A step of the search: from one state, along an edge, to the next.
 type Step = (State, Edge, State);
 
+/// Groups `resolution`'s edges by their `from` node, preserving edge order.
+fn dependencies(resolution: &Resolution) -> BTreeMap<Node, Vec<Edge>> {
+    let mut dependencies: BTreeMap<Node, Vec<Edge>> = BTreeMap::new();
+    // The edges are a sorted set, so each node's edges are in order too.
+    for edge in &resolution.edges {
+        dependencies.entry(edge.from).or_default().push(*edge);
+    }
+    dependencies
+}
+
 /// Returns every step of a breadth-first search from the source package of `resolution`, in the
 /// order found, along the edges for which `follow` returns true.
 ///
@@ -149,12 +160,12 @@ type Step = (State, Edge, State);
 /// is still searched through by one closer to it. Each state is searched once, but every step into
 /// it is kept. States are searched in the order they're found, and each node's edges followed in
 /// order, so the first step into each state ends the shortest path to it, of the first edges.
-fn steps(resolution: &Resolution, reach: Reach, follow: impl Fn(&Edge) -> bool) -> Vec<Step> {
-    let mut dependencies: BTreeMap<Node, Vec<Edge>> = BTreeMap::new();
-    // The edges are a sorted set, so each node's edges are in order too.
-    for edge in resolution.edges.iter().filter(|edge| follow(edge)) {
-        dependencies.entry(edge.from).or_default().push(*edge);
-    }
+fn steps(
+    resolution: &Resolution,
+    dependencies: &BTreeMap<Node, Vec<Edge>>,
+    reach: Reach,
+    follow: impl Fn(&Edge) -> bool,
+) -> Vec<Step> {
     let start: State = (
         Node {
             package: resolution.source,
@@ -167,7 +178,12 @@ fn steps(resolution: &Resolution, reach: Reach, follow: impl Fn(&Edge) -> bool) 
     let mut queue = VecDeque::from([start]);
     while let Some(state) = queue.pop_front() {
         let (node, kind) = state;
-        for edge in dependencies.get(&node).into_iter().flatten() {
+        for edge in dependencies
+            .get(&node)
+            .into_iter()
+            .flatten()
+            .filter(|edge| follow(edge))
+        {
             let first_hop = kind.is_none();
             if edge.kind == EdgeKind::Dev && !first_hop {
                 continue;
