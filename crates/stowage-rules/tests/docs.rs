@@ -2,8 +2,8 @@
 //! or the report.
 //!
 //! Configs are checked against the `orders` fixture workspace, whose package names appear in
-//! the examples, and the README's report against `orders-broken`. The guide's known violation is
-//! loaded with the rule it's for in `src/config/tests/mod.rs`, since only the crate can
+//! the examples, and the README's report against `orders-broken`. The guide's known violations are
+//! loaded with the rule they're for in `src/config/tests/mod.rs`, since only the crate can
 //! load a config from text with its known violations.
 
 mod common;

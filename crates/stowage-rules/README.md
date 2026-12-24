@@ -63,7 +63,7 @@ To go further:
 
 ## Large workspaces
 
-Loading a workspace takes longer the more workspace members it has. Tests build in the dev profile, which doesn't optimise, and loading is several times slower there than in release. For example, measured on a laptop with 2 cores, a workspace with 566 members loaded in 10 seconds.
+Loading a workspace takes longer the more workspace members it has. Tests build in the dev profile, which doesn't optimise, and loading is several times slower there than in release. For example, measured on a laptop with 2 cores, a workspace with 566 workspace members loaded in 10 seconds.
 
 To speed it up, optimise Stowage, the [guppy](https://crates.io/crates/guppy) graph library it uses to resolve each workspace member, and `ahash`, the hash function guppy uses, in the workspace's root `Cargo.toml`:
 
@@ -76,7 +76,7 @@ opt-level = 3
 opt-level = 3
 ```
 
-That brings the 566-member workspace down to 3 seconds, close to a release build. The costs:
+That brings the workspace with 566 workspace members down to 3 seconds, close to a release build. The costs:
 
 - **Slower clean builds** – about 5 to 10 seconds more on the same laptop, to optimise these packages. Rebuilds after changing your own code don't pay it.
 - **Harder debugging inside these packages** – a debugger shows optimised code, with variables optimised out. Your own packages aren't affected.

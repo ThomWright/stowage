@@ -2,7 +2,7 @@
 
 Checks a Cargo workspace's dependency rules from the command line.
 
-The rules are in a `stowage.toml` at the workspace root. [The guide](https://github.com/ThomWright/stowage/blob/main/crates/stowage-rules/docs/guide.md) explains how to write them. To check them from a test instead, use [`stowage-rules`](https://github.com/ThomWright/stowage/tree/main/crates/stowage-rules).
+The rules are in a `stowage.toml` at the workspace root, or in its `.config` directory. [The guide](https://github.com/ThomWright/stowage/blob/main/crates/stowage-rules/docs/guide.md) explains how to write them. To check them from a test instead, use [`stowage-rules`](https://github.com/ThomWright/stowage/tree/main/crates/stowage-rules).
 
 Stowage is in early development and not yet published.
 
