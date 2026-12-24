@@ -715,8 +715,10 @@ fn host_kind(
         Some(EdgeKind::Normal)
     } else if from.has_build_script() && is_built(link.build()) {
         Some(EdgeKind::Build)
+    } else if from.id() == member.id() && is_built(link.dev()) {
+        Some(EdgeKind::Dev)
     } else {
-        (from.id() == member.id()).then_some(EdgeKind::Dev)
+        None
     }
 }
 
