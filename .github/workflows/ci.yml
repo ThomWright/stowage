@@ -89,3 +89,13 @@ jobs:
       - uses: DavidAnson/markdownlint-cli2-action@v25
         with:
           globs: "**/*.md"
+
+  taplo:
+    name: taplo
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: taplo
+      - run: taplo fmt --check

@@ -1,0 +1,5 @@
+exclude = ["target/**", ".local/**"]
+
+[formatting]
+indent_string = "    "
+column_width = 100
