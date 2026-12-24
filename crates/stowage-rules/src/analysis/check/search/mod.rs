@@ -283,6 +283,10 @@ fn ways_in(
         steps_into.entry(*to).or_default().push(*from);
     }
 
+    let member_steps: Vec<&Step> = steps
+        .iter()
+        .filter(|(_, edge, _)| is_member(edge.from.package))
+        .collect();
     let targets: BTreeSet<PackageIndex> = ends.iter().map(|(node, _)| node.package).collect();
     let mut found = BTreeMap::new();
     for target in targets {
@@ -301,7 +305,7 @@ fn ways_in(
             }
         }
         let mut ways = WaysIn::new();
-        for (_, edge, to) in steps {
+        for &(_, edge, to) in &member_steps {
             // `leading` holds only states on a forbidden path to this target, so a step into
             // one of them brings this target in, even through another target.
             if is_way_in(edge, target, &is_member) && leading.contains(to) {
