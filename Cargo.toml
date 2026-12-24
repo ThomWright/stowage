@@ -46,7 +46,7 @@ annotate-snippets = "0.12.18"
 anstream = "1.0.1"
 anstyle = "1.0.15"
 anyhow = "1.0.105"
-clap = { version = "4.6.10", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive", "env"] }
 # Pinned because Stowage uses `FeatureSet::links`, which is hidden from guppy's docs and may
 # change in any release. Pinned to a commit after 0.19.1 for guppy-rs/guppy#768 (links in a cycle
 # split by a set) and guppy-rs/guppy#845 (`CargoSet` following dev-dependencies Cargo doesn't

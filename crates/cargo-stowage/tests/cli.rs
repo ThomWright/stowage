@@ -28,12 +28,20 @@ fn fixture_dir(name: &str) -> PathBuf {
 /// Runs `cargo stowage` in `dir` with `args`, passing `stowage` first, as Cargo does when it runs a
 /// subcommand.
 fn stowage(dir: &Path, args: &[&str]) -> Outcome {
+    stowage_with_env(dir, args, &[])
+}
+
+/// Runs `cargo stowage` in `dir` with `args` and `env`, passing `stowage` first, as Cargo does when
+/// it runs a subcommand.
+fn stowage_with_env(dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Outcome {
     let output = Command::new(env!("CARGO_BIN_EXE_cargo-stowage"))
         .arg("stowage")
         .args(args)
         .current_dir(dir)
         // Colours would be forced on for tests which don't expect them.
         .env_remove("CLICOLOR_FORCE")
+        .env_remove("CARGO_TERM_COLOR")
+        .envs(env.iter().copied())
         .output()
         .expect("cargo-stowage runs");
     Outcome {
@@ -288,6 +296,30 @@ fn the_result_is_coloured_when_colour_is_always_on() {
         let outcome = check(&fixture_dir(fixture), &["--color", "always"]);
 
         assert!(outcome.stderr.contains(&expected), "{:?}", outcome.stderr);
+    }
+}
+
+#[test]
+fn cargo_term_color_sets_the_default_and_color_overrides_it() {
+    let green = "\x1b[32m";
+    let dir = fixture_dir("orders");
+
+    for (env_value, args, coloured) in [
+        ("always", &[][..], true),
+        ("never", &[][..], false),
+        ("always", &["--color", "never"], false),
+        ("never", &["--color", "always"], true),
+    ] {
+        let args = [&["check"], args].concat();
+        let outcome = stowage_with_env(&dir, &args, &[("CARGO_TERM_COLOR", env_value)]);
+
+        assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
+        assert_eq!(
+            outcome.stderr.contains(&format!("{green}5 rules passed")),
+            coloured,
+            "CARGO_TERM_COLOR={env_value} {args:?}: {:?}",
+            outcome.stderr
+        );
     }
 }
 

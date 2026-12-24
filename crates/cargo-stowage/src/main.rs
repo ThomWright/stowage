@@ -40,7 +40,13 @@ struct Stowage {
     command: Command,
 
     /// When to colour reports and errors
-    #[arg(long, value_name = "WHEN", global = true, default_value_t = ColorChoice::Auto)]
+    #[arg(
+        long,
+        value_name = "WHEN",
+        env = "CARGO_TERM_COLOR",
+        global = true,
+        default_value_t = ColorChoice::Auto
+    )]
     color: ColorChoice,
 }
 
