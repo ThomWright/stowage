@@ -48,10 +48,10 @@ anstyle = "1.0.15"
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 # Pinned because Stowage uses `FeatureSet::links`, which is hidden from guppy's docs and may
-# change in any release. Pinned to a commit after 0.19.1 for guppy-rs/guppy#768, which stops
-# `links` leaving out links in a dependency cycle split by a set. Go back to a release once one
-# includes it.
-guppy = { git = "https://github.com/guppy-rs/guppy", rev = "778f20029ba1a9343e405b4c14b61aa9eb6e0e29" }
+# change in any release. Pinned to a commit after 0.19.1 for guppy-rs/guppy#768 (links in a cycle
+# split by a set) and guppy-rs/guppy#845 (`CargoSet` following dev-dependencies Cargo doesn't
+# build). Go back to a release once one includes both.
+guppy = { git = "https://github.com/guppy-rs/guppy", rev = "109a29959eac34f8668cb955a8361b8b45b9b073" }
 insta = "1.49.0"
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 semver = "1.0.28"

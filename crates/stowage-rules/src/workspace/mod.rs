@@ -462,9 +462,9 @@ fn resolve(
         None
     };
 
-    let mut resolved = edges(&normal, member, indexes, false);
+    let mut resolved = edges(&normal, indexes, false);
     if let Some(dev) = &dev {
-        for edge in edges(dev, member, indexes, true) {
+        for edge in edges(dev, indexes, true) {
             let in_normal_build = Edge {
                 dev_only: false,
                 ..edge
@@ -486,10 +486,9 @@ fn resolve(
     })
 }
 
-/// Collects the edges of `cargo_set`, a build of `member`, each with `dev_only`.
+/// Collects the edges of `cargo_set`, each with `dev_only`.
 fn edges(
     cargo_set: &CargoSet<'_>,
-    member: &PackageMetadata<'_>,
     indexes: &HashMap<guppy::PackageId, PackageIndex>,
     dev_only: bool,
 ) -> BTreeSet<Edge> {
@@ -521,9 +520,7 @@ fn edges(
         add(&link, Platform::Target, Platform::Host, EdgeKind::Build);
     }
     for link in cargo_set.host_links() {
-        if let Some(kind) = host_kind(&link, member, cargo_set.host_features()) {
-            add(&link, Platform::Host, Platform::Host, kind);
-        }
+        add(&link, Platform::Host, Platform::Host, host_kind(&link));
     }
 
     edges
@@ -693,37 +690,14 @@ fn member_platform(member: &PackageMetadata<'_>) -> Platform {
     }
 }
 
-/// Returns the kind of a link followed by `CargoSet` from a package on the host platform, with
-/// `features` on there, or `None` if Cargo doesn't follow it when building `member`.
-///
-/// Cargo builds only `member`'s own dev-dependencies. `CargoSet` also follows those of every proc
-/// macro and build-dependency of a package on the target platform, though it doesn't turn on their
-/// features: <https://github.com/guppy-rs/guppy/issues/845>.
-fn host_kind(
-    link: &PackageLink<'_>,
-    member: &PackageMetadata<'_>,
-    features: &FeatureSet<'_>,
-) -> Option<EdgeKind> {
-    let from = link.from();
-    let is_on = |label| matches!(features.contains((from.id(), label)), Ok(true));
-    // Reached only through a link which Cargo doesn't follow.
-    if !is_on(FeatureLabel::Base) {
-        return None;
-    }
-    let is_built = |declared: DependencyReq<'_>| {
-        let status = declared.status();
-        !status.required_status().is_never()
-            || (!status.optional_status().is_never()
-                && is_on(FeatureLabel::OptionalDependency(link.dep_name())))
-    };
-    if is_built(link.normal()) {
-        Some(EdgeKind::Normal)
-    } else if from.has_build_script() && is_built(link.build()) {
-        Some(EdgeKind::Build)
-    } else if from.id() == member.id() && is_built(link.dev()) {
-        Some(EdgeKind::Dev)
+/// Returns the kind of a link followed by `CargoSet` from a package on the host platform.
+fn host_kind(link: &PackageLink<'_>) -> EdgeKind {
+    if link.normal().is_present() {
+        EdgeKind::Normal
+    } else if link.from().has_build_script() && link.build().is_present() {
+        EdgeKind::Build
     } else {
-        None
+        EdgeKind::Dev
     }
 }
 
