@@ -93,7 +93,8 @@ fn whole_findings_folded(violations: &[Violation]) -> BTreeSet<FindingKey> {
     causes
         .into_iter()
         .filter(|(key, causes)| {
-            let [Some(cause)] = causes.iter().collect::<Vec<_>>()[..] else {
+            let mut iter = causes.iter();
+            let (Some(Some(cause)), None) = (iter.next(), iter.next()) else {
                 return false;
             };
             sources.get(&(key.0, *cause)) == sources.get(key)
