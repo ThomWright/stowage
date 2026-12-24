@@ -734,12 +734,13 @@ impl Group {
     }
 }
 
-/// Returns whether `name` is allowed as the name of a group or rule: letters, digits, `-` and `_`.
+/// Returns whether `name` is allowed as the name of a group or rule: ASCII letters, digits, `-`
+/// and `_`.
 pub(crate) fn is_valid_name(name: &str) -> bool {
     !name.is_empty()
         && name
             .chars()
-            .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 impl NamePattern {
@@ -783,7 +784,7 @@ impl NamePattern {
         }
         if let Some(character) = pattern
             .chars()
-            .find(|&c| !(c.is_alphanumeric() || matches!(c, '-' | '_' | '*' | '?')))
+            .find(|&c| !(c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '*' | '?')))
         {
             return Err(ConfigError::InvalidPattern {
                 group: group(),
@@ -805,5 +806,5 @@ impl NamePattern {
 
 /// Returns the form of a package name used for comparison, as described on [`NamePattern`].
 pub(crate) fn normalise(name: &str) -> String {
-    name.to_lowercase().replace('_', "-")
+    name.to_ascii_lowercase().replace('_', "-")
 }

@@ -67,7 +67,7 @@ pub enum ConfigError {
     /// A name pattern contains a character that can't appear in a package name and isn't a
     /// wildcard.
     #[error(
-        "{group}: name pattern `{pattern}` contains `{character}`; patterns may only contain letters, digits, `-`, `_`, `*` and `?`"
+        "{group}: name pattern `{pattern}` contains `{character}`; patterns may only contain ASCII letters, digits, `-`, `_`, `*` and `?`"
     )]
     InvalidPattern {
         /// The group the pattern is in.

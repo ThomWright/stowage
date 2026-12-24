@@ -385,3 +385,25 @@ fn only_groups_with_workspace_true_are_checked_against_the_members() {
         }]
     );
 }
+
+#[test]
+fn non_ascii_characters_are_rejected_in_names_and_patterns() {
+    assert!(!super::is_valid_name("café"));
+    assert!(!super::is_valid_name("α-group"));
+    assert!(super::is_valid_name("api_v2-core"));
+
+    let defs: BTreeMap<Spanned<String>, GroupDef> =
+        toml::from_str(r#"g = { name = "café" }"#).expect("group has the right shape");
+    let (_, errors) = Groups::new(defs);
+    assert_eq!(
+        errors
+            .into_iter()
+            .map(|problem| problem.error)
+            .collect::<Vec<_>>(),
+        [ConfigError::InvalidPattern {
+            group: GroupId::Named("g".to_owned()),
+            pattern: "café".to_owned(),
+            character: 'é',
+        }]
+    );
+}

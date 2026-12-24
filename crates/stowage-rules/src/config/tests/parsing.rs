@@ -1725,7 +1725,7 @@ reason = "r"
     3 | b = { group = "a" }
       | -
 
-    error: `from` of rule `tools-stay-out`: `except` pattern `é` doesn't leave out any workspace member in the group; is it misspelt?
+    error: `from` of rule `tools-stay-out`: name pattern `é` contains `é`; patterns may only contain ASCII letters, digits, `-`, `_`, `*` and `?`
       |
     7 | from = { workspace = true, except = ["api", "é"] }
       |                                             ^^^
@@ -1903,7 +1903,7 @@ fn errors_in_groups_name_the_group_and_say_where_the_problem_is() {
     insta::assert_snapshot!(invalid.messages_with_places(), @r#"
     group `chain` refers to unknown group `absent`
         at 4: "absent"
-    group `d`: name pattern `x y` contains ` `; patterns may only contain letters, digits, `-`, `_`, `*` and `?`
+    group `d`: name pattern `x y` contains ` `; patterns may only contain ASCII letters, digits, `-`, `_`, `*` and `?`
         at 15: "x y"
     group `e`: name pattern is empty
         at 16: ""
@@ -1987,7 +1987,7 @@ fn errors_in_rules_name_the_rule_and_say_where_the_problem_is() {
         at 10: "no sql", 3: "no sql"
     `from` of rule `inline` doesn't match any workspace member; was a package renamed?
         at 17: "domian"
-    `to` of rule `inline`: name pattern `sqlx core` contains ` `; patterns may only contain letters, digits, `-`, `_`, `*` and `?`
+    `to` of rule `inline`: name pattern `sqlx core` contains ` `; patterns may only contain ASCII letters, digits, `-`, `_`, `*` and `?`
         at 18: "sqlx core"
     `to` of rule `inline`: name pattern `!serde` starts with `!`, but a `!` prefix doesn't negate; to leave packages out of a group, use `except`
         at 18: "!serde"
