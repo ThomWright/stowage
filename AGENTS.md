@@ -26,6 +26,6 @@ Conventions for working in this repository. The [glossary](crates/stowage-rules/
 
   How to write and adopt rules, and what's checked. Say that something "fails the check", not "fails the test". Leave out how reports are laid out, grouped or folded: a report explains itself.
 
-- **Say "workspace member", not "member" alone** – in docs and user-facing text
+- **Say "workspace member", not "member" alone** – when it could be misread, in docs and user-facing text
 
-  "Member" alone is easy to misread. Identifiers such as `workspace_member` or a local `members` are fine.
+  Fine to drop "workspace" when the context already makes it clear (e.g. a follow-up sentence). Identifiers such as `workspace_member` or a local `members` are fine.
