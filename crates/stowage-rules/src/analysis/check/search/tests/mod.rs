@@ -159,6 +159,20 @@ mod examples {
     }
 
     #[test]
+    fn a_later_path_of_the_same_kind_on_the_other_platform_does_not_replace_the_shorter_one() {
+        let short = [dev(on_target(S), on_target(T))];
+        let long = [
+            dev(on_target(S), on_target(A)),
+            dev_only(build(on_target(A), on_host(T))),
+        ];
+        let edges = [&short[..], &long[..]].concat();
+        assert_eq!(
+            reports(&edges, &[T], Reach::Transitive),
+            BTreeMap::from([(at(T), path(PathKind::Dev, &short))])
+        );
+    }
+
+    #[test]
     fn a_kind_closer_to_shipped_code_beats_a_shorter_path() {
         let build_path = [build(on_target(S), on_host(T))];
         let normal_path = [
