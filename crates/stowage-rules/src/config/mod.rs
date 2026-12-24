@@ -146,12 +146,7 @@ impl Config {
     ) -> Result<Self, LoadConfigError> {
         let path = path.as_ref();
         let config = read(path)?;
-        let known_violations_path = Self::known_violations_path(path);
-        let known_violations = if exists(&known_violations_path)? {
-            Some(read(&known_violations_path)?)
-        } else {
-            None
-        };
+        let known_violations = read_optional(&Self::known_violations_path(path))?;
         Self::from_sources(
             path,
             &config,
@@ -334,6 +329,18 @@ fn exists(path: &Path) -> Result<bool, LoadConfigError> {
         path: path.to_owned(),
         error,
     })
+}
+
+/// Reads the text of the file at `path`, returning `None` if there's no file there.
+fn read_optional(path: &Path) -> Result<Option<String>, LoadConfigError> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(LoadConfigError::Read {
+            path: path.to_owned(),
+            error,
+        }),
+    }
 }
 
 /// Reads the text of the file at `path`.
