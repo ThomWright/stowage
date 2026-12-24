@@ -108,7 +108,7 @@ fn an_invalid_config_fails_the_check_with_every_error() {
     insta::assert_snapshot!(failure.to_string(), @r#"
     /workspace/stowage.toml is invalid:
 
-    error: rule name `no tools` may only contain letters, digits, `-` and `_`
+    error: rule name `no tools` may only contain ASCII letters, digits, `-` and `_`
      --> /workspace/stowage.toml:4:8
       |
     4 | name = "no tools"

@@ -1911,7 +1911,7 @@ fn errors_in_groups_name_the_group_and_say_where_the_problem_is() {
         at 17: []
     group `g` has no `name`, `version`, `group`, `workspace` or `bin`, so it would match every package; for every workspace member, write `{ workspace = true }`
         at 18: g
-    group name `g h` may only contain letters, digits, `-` and `_`
+    group name `g h` may only contain ASCII letters, digits, `-` and `_`
         at 3: "g h"
     group `h`: `except` is an empty list, so it leaves nothing out; remove it
         at 19: []
@@ -1971,7 +1971,7 @@ fn errors_in_rules_name_the_rule_and_say_where_the_problem_is() {
     )
     .expect_err("config is invalid");
     insta::assert_snapshot!(invalid.messages_with_places(), @r#"
-    rule name `no sql` may only contain letters, digits, `-` and `_`
+    rule name `no sql` may only contain ASCII letters, digits, `-` and `_`
         at 3: "no sql"
     `from` of rule `no sql`: the list of groups is empty, so it would match nothing
         at 4: []
@@ -1981,7 +1981,7 @@ fn errors_in_rules_name_the_rule_and_say_where_the_problem_is() {
         at 6: []
     rule `no sql` has an empty `reason`; say why the dependency is forbidden
         at 7: " "
-    rule name `no sql` may only contain letters, digits, `-` and `_`
+    rule name `no sql` may only contain ASCII letters, digits, `-` and `_`
         at 10: "no sql"
     rule name `no sql` is used by more than one rule
         at 10: "no sql", 3: "no sql"

@@ -57,8 +57,8 @@ pub enum ConfigError {
     #[error(transparent)]
     Schema(SchemaError),
 
-    /// A group name contains something other than letters, digits, `-` and `_`.
-    #[error("group name `{group}` may only contain letters, digits, `-` and `_`")]
+    /// A group name contains something other than ASCII letters, digits, `-` and `_`.
+    #[error("group name `{group}` may only contain ASCII letters, digits, `-` and `_`")]
     InvalidGroupName {
         /// The group's name.
         group: String,
@@ -218,8 +218,8 @@ pub enum ConfigError {
         group: GroupId,
     },
 
-    /// A rule name contains something other than letters, digits, `-` and `_`.
-    #[error("rule name `{rule}` may only contain letters, digits, `-` and `_`")]
+    /// A rule name contains something other than ASCII letters, digits, `-` and `_`.
+    #[error("rule name `{rule}` may only contain ASCII letters, digits, `-` and `_`")]
     InvalidRuleName {
         /// The rule's name.
         rule: String,
